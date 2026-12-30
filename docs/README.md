@@ -82,5 +82,5 @@ useful as the code moves. If you rename something they mention, update them too.
 
 - [What kweb supports](parity/kweb-status.md): the kinds of `<input>` and every
   CSS property. `parity/kweb-status/make.py` writes it; do not edit it by hand.
-- [Feature comparison](parity/feature-comparison.md): Opus BR beside Chrome and
+- [Feature comparison](FEATURE_COMPARISON.md): Opus BR beside Chrome and
   Firefox.
