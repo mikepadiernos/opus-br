@@ -39,7 +39,7 @@ interface and the state that belongs to it, such as which tabs a window has.
 | `crates/opus-br-core/src/webext/` | The WebExtension platform |
 | `crates/opus-br-core/src/webext/js/` | The `browser.*` API and the scripts injected into pages |
 | `crates/opus-br-core/examples/` | Developer tools: `amo-install`, `dnr-check`, `kwallet-check` |
-| `crates/opus-br-bus/` | How Opus BR connects to the D-Bus buses (with zbus), shared by `opus-br-core`, `kweb-capture` and `kweb-push`: in a Flatpak also through `xdg-dbus-proxy` before 0.1.6, which zbus no longer minds by itself; and how the desktop's portals are asked |
+| `crates/opus-br-bus/` | How Opus BR connects to the D-Bus buses (with zbus), shared by `opus-br-core`, `kweb-capture` and `kweb-push`; and how the desktop's portals are asked |
 | `crates/opus-br/src/` | The QML singletons and the C ABI |
 | `crates/opus-br/src/js/` | Page scripts: fingerprint protection, wake lock, Web MIDI, scrollbars, Google sign-in identity, what the Page Info window asks a page |
 | `crates/opus-br/cpp/` | The C++ layer |
@@ -48,8 +48,7 @@ interface and the state that belongs to it, such as which tabs a window has.
 | `crates/opus-br/icons/` | Opus BR's own icons, used as a fallback icon theme, and a link to the application icon: compiled in, it's the window's icon when none is installed |
 | `crates/opus-br/build.rs` | Compiles the QML module and resources, including every plugin file |
 | `data/` | Desktop file, application icon and AppStream metainfo |
-| `packaging/appimage/` | `build-appimage.sh`, and `install-appimage.sh`, which installs or updates an AppImage for the user |
-| `flatpak/` | The Flatpak manifest, the crate list it builds offline from (`update-cargo-sources.py` remakes it), and `make-site.sh`, which turns a build into the repository users update from; `.github/workflows/flatpak.yml` runs both on a release |
+| `packaging/` | Drafts of the AUR and openSUSE packages, and the scripts that update the content blocker's resources and Widevine's address |
 
 ## Start-up
 
@@ -97,7 +96,7 @@ are a `OpusBrBuf`, released with `opus_br_buf_free`.
 |---|---|
 | `cpp/bootstrap.cpp` | Start-up, the application-wide input filter `OpusBrInputFilter` (Alt menu bar, mouse gestures), favicon tracking |
 | `cpp/glue.cpp` | `OpusBrSchemeHandler` (`opus:`, `moz-extension:`), `OpusBrInterceptor` (every request), cookie store hooks, DNS over HTTPS, the certificate lookup for `opus:certificate` |
-| `cpp/print.cpp` | Qt's print dialog, then CUPS through `lp` or `lpr` |
+| `cpp/print.cpp` | Qt's print dialog, then CUPS through `lp` |
 | `cpp/profiles.cpp` | The profile picker (cards, and the dialog that crops a profile's picture), and the dialog asking for the parent password |
 | `cpp/pointerlock.cpp` | Pointer lock for pages on Wayland: the compositor locks the pointer and reports its moves (pointer-constraints, relative-pointer), which `js/pointerlock.js` hands to the page |
 | `cpp/activation.cpp` | An xdg-activation token for a window Opus BR asks another program to show (Show in Folder) |
@@ -147,13 +146,13 @@ instead (`qml/ExtBridge.qml`).
 | `plugins` | Parses and checks plugin manifests; installs, lists and removes plugin files |
 | `translate` | Offline translation for the Translate plugin: Firefox's models, run by the `fxtranslate` engine. Only the list of models and the models a user picks are downloaded, each checked against its hash ([plugins.md](plugins.md)) |
 | `plasma/` | The Plasma Integration plugin's side of the desktop: downloads in the panel's progress (`jobs`), KDE Connect (`kdeconnect`), KRunner finding open tabs (`krunner`), media controls (`mpris`, with `players` choosing which page's media the desktop controls) |
-| `desktopcolors`, `privatecolors` | The desktop's colours inside a Flatpak when they change while Opus BR runs (the sandbox keeps the `kdeglobals` it started with); the purple of private windows, and the colour scheme that gives their titlebar the same |
+| `privatecolors` | The purple of private windows, and the colour scheme that gives their titlebar the same |
 | `midi` | MIDI devices for Web MIDI, through ALSA's sequencer, loaded when needed |
 | `instance` | One Opus BR to a profile: what's started on an open profile hands its URLs to the Opus BR that has it, and ends |
 | `kwin`, `screensaver` | KWin scripting (picture-in-picture staying on top); screen inhibition |
 | `crashlog` | The log file and crash reports in `logs/<profile>/`; scrambling addresses (all of them once a private window has opened, see `opus-br/src/crash.rs`) |
 | `zmachine` | A Z-machine, version 3, and the story it runs, Zork I (`resources/zork1/`, MIT): the game behind the prompt of a crashed or failed tab's screen |
-| `filemanager` | Show in Folder: asking the file manager (`org.freedesktop.FileManager1`, which the Flatpak may talk to), or the portal from inside a sandbox that doesn't allow that, to open a file's folder with the file selected. With the portal, the connection is kept until the request has ended: xdg-desktop-portal stops answering if the caller leaves while the file manager is still starting. The activation token for its window on Wayland comes from `cpp/activation.cpp` |
+| `filemanager` | Show in Folder: asking the file manager (`org.freedesktop.FileManager1`), or the portal if none answers, to open a file's folder with the file selected. With the portal, the connection is kept until the request has ended: xdg-desktop-portal stops answering if the caller leaves while the file manager is still starting. The activation token for its window on Wayland comes from `cpp/activation.cpp` |
 | `net` | Opus BR's own requests (lists, suggestions, add-ons, what extensions fetch through Opus BR): whose certificates they accept, how long they wait, and the way out they take. `Route` is that way, from "privacy.proxy": one answer for Chromium's switches, Opus BR's own client, the certificate lookup and yt-dlp. A proxy that is asked for and can't be used is no way out at all, never the direct one |
 | `util` | Small helpers: timestamps as Falkon stores them, atomic file writes, a URL's host, safe names for files others named, and the names of QtWebEngine's spelling dictionaries (`resolve_spell_languages`; kweb's are `crates/kweb-spelling`) |
 | `external` | Starting outside programs with Opus BR's environment and files kept from them: native messaging hosts and an external download manager (arguments split like a shell's, never run through one) |
@@ -261,8 +260,7 @@ Effects from other threads go through `apply_effects_async`.
 
 `runtime.connectNative` produces `Effect::Native(NativeOp::Connect)`. `native_hosts.rs` finds and
 starts the host with `webext/native.rs`, whose threads hand messages to
-`Runtime::native_message` and `native_closed`. Hosts get none of Opus BR's open files, and none of the
-AppImage's environment.
+`Runtime::native_message` and `native_closed`. Hosts get none of Opus BR's open files.
 
 ### Saving a session
 
@@ -333,7 +331,6 @@ may come after Opus BR has gone. Tests never reach the real wallet: `OPUS_BR_TES
 | Blocking third-party cookies also denies those frames all storage | Chromium has one check for both, and Qt's cookie filter can't tell them apart. `src/js/third_party_storage.js` gives such frames `localStorage` and `sessionStorage` in memory only, so embedded players don't crash. IndexedDB and the Cache API stay refused |
 | A redirect from the request interceptor never finishes on a page a service worker answers for | The tab stays blank. So page loads are decided first, in `WebTab.onNavigationRequested` through `ffi::page_load_redirect`, which rejects them and loads the new address. The interceptor keeps redirecting only what can't be loaded again, like form posts. Either way the tab says which one it is (`tabId` for extensions' `webRequest` listeners): a request doesn't |
 | A page's Trusted Types policy binds content scripts too | QtWebEngine doesn't leave its script worlds out of `require-trusted-types-for 'script'` as Firefox and Chrome do, so `script.src = runtime.getURL(…)` and `innerHTML = …` throw on YouTube and the like. `js/trusted_types.js` lets an extension's own files through as script addresses, by a policy made in that world when first needed. Other strings stay refused, as does everything on a page that lists its policies (`trusted-types …`) |
-| The AppImage only has the KDE plugins it was given | `build-appimage.sh` lists them, as it doesn't use the system's. Without `kio_file`, KDE's file dialog stays empty, and the scanner can't see what's only loaded at runtime |
 | Only a shown tab may hold a certificate warning open | Chromium holds the site's other requests meanwhile (`WebTab.shownInPane`) |
 | `web.url` is the page a tab is going to, not the one it shows | For a load Opus BR starts itself (a typed address, an address it cleaned of tracking parameters, an extension's `tabs.update`), it changes before the new page is there, while the old one still runs and still talks to Opus BR. A page can have Opus BR start such a load. So "which site is this" for anything a page asks for or is handed (saved logins and addresses, permissions kept per site, where an extension may run its script) goes by the loaded document: `WebTab.shownUrl()`, `ExtCall.documentOf(view)`, `Main.showsCheckedPage`. What is handed to a page says whose it is (`origin`), and the page's script checks that (`forms.js`) |
 | What the web channel shows a page, the page can also write | Properties of a published object are the page's to set, and a property holding an object hands over that object. So `ExtBridge.channel`, the published one, has signals and functions and no property but a read-only `viewKind`; the view's key, tab and window are on `ExtBridge` itself, which the channel doesn't reach. A view registers `bridge.channel`, never `bridge` |

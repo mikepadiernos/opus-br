@@ -73,8 +73,7 @@ BrowserWindow.qml
 holds one strip per pane. The tab bar's place comes from the `tabs.position` setting. Opus BR draws the tabs
 itself; with `tabs.styleDrawn`, a horizontal tab's shape comes from the application style instead
 (`StyledTab.qml`, qqc2-desktop-style's `StyleItem`), and Opus BR keeps its own when that isn't installed.
-When Qt can't load the style the desktop names (`kdeglobals`' `widgetStyle`: not installed, or only on
-the system for the Flatpak), it quietly draws with Breeze; Settings → Tabs says so under the setting
+When Qt can't load the style the desktop names (`kdeglobals`' `widgetStyle`), as it isn't installed, it quietly draws with Breeze; Settings → Tabs says so under the setting
 (`cpp/desktopstyle.cpp`, the QML singleton `DesktopStyle`).
 
 A tab's drag is `TabButton.qml`'s `dragHandler`. Along its strip it reorders the tab. In split view,
@@ -152,7 +151,7 @@ settings it may not change, and plugins it may not switch, aren't listed.
 | Master password | `MasterPasswordDialog.qml` |
 | Save, rename and manage sessions, name one for tabs sent to it | `SessionDialogs.qml` |
 | Customize Toolbar | `CustomizeToolbarDialog.qml` |
-| Where to save a page, a tab's file, a download or a medium of Page Info's list | `SaveDialog.qml`, one made for each question by `Main.askSaveAs` (asked again, a dialog proposes the last file picked where dialogs come from the desktop portal, as in the Flatpak) |
+| Where to save a page, a tab's file, a download or a medium of Page Info's list | `SaveDialog.qml`, one made for each question by `Main.askSaveAs` (asked again, a dialog proposes the last file picked where dialogs come from the desktop portal) |
 | Print | `crates/opus-br/cpp/print.cpp` (Qt's own dialog) |
 | Rename a tab group, open a file | `BrowserWindow.qml` |
 

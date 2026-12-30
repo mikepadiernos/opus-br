@@ -1150,7 +1150,7 @@ QQC2.ApplicationWindow {
             answered: (path, picked) => {
                 // The name's ending decides between a single file and a page with its
                 // files: it is what the file will be taken for, and the desktop
-                // portal's dialog (the Flatpak's) doesn't say which kind was picked.
+                // portal's dialog doesn't say which kind was picked.
                 const kind = /\.mht(ml)?$/i.test(path) ? 2 : picked === 2 ? 0 : picked
                 app.rememberSaveAs(bw.privateMode, path, kind)
                 if (t && t.view) t.view.save(path, bw.saveFormatOf(kind))

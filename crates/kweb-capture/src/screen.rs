@@ -1,6 +1,6 @@
 //! A screen or a window, shared by the desktop's portal (`org.freedesktop.portal.ScreenCast`), as
 //! Firefox does on Wayland: the desktop asks the user which (its picker is the question), and gives
-//! the pictures by PipeWire. In the Flatpak and outside it alike. The session ends with the track's
+//! the pictures by PipeWire. The session ends with the track's
 //! source, or when the user stops it from the desktop (PipeWire's stream ends).
 //!
 //! Tests: `KWEB_TEST_SCREEN=monitor` (or `window`) shares a made-up screen without the portal,

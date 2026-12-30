@@ -451,8 +451,7 @@ fn connect() -> Result<UnixStream, Error> {
         Err(_) => {}
         connected => return connected,
     }
-    // It is started by the first who wants it (and ends by itself). In the Flatpak it is not
-    // there to be started.
+    // It is started by the first who wants it (and ends by itself).
     let _ = Command::new("speech-dispatcher")
         .args(["--spawn", "--communication-method", "unix_socket", "--socket-path"])
         .arg(&socket)

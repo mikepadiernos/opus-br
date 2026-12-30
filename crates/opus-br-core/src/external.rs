@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// A command for `program` with what Opus BR set for itself taken out of its
-/// environment (the AppImage's library and Qt paths in particular would break
-/// a program using its own Qt), and Opus BR's open files not handed down.
+/// environment (Qt paths in particular would break a program
+/// using its own Qt), and Opus BR's open files not handed down.
 pub fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     for var in [
@@ -21,11 +21,6 @@ pub fn command(program: &Path) -> Command {
         "OPUS_BR_DATA_DIR",
     ] {
         c.env_remove(var);
-    }
-    if std::env::var_os("APPIMAGE").is_some() {
-        for var in ["LD_LIBRARY_PATH", "LD_PRELOAD", "APPDIR", "APPIMAGE", "ARGV0", "OWD"] {
-            c.env_remove(var);
-        }
     }
     // Nor is what Opus BR has open theirs, such as the profile's files: Chromium doesn't
     // mark all of it to close when a program starts. (Marked rather than closed

@@ -115,6 +115,5 @@ QVariantMap DesktopStyle::missing() const
     return {
         {QStringLiteral("wanted"), wanted},
         {QStringLiteral("used"), used},
-        {QStringLiteral("flatpak"), QFile::exists(QStringLiteral("/.flatpak-info"))},
     };
 }

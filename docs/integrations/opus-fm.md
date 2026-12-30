@@ -52,8 +52,7 @@ referring page, and the cookies for the address.
 
 > [!WARNING]
 >
-> This path has not been tried in Opus BR. The helper runs outside the browser,
-> so it is not expected to start from the Flatpak.
+> This path has not been tried in Opus BR.
 
 Use one of the two ways, not both: a download could otherwise be offered twice.
 

@@ -13,7 +13,7 @@
 # result, use/release/opus-br.
 #   SPEEDOMETER=<dir>  a copy of https://github.com/WebKit/Speedometer to train with ("none": without it)
 #   PGO_STEP=gen|train|use  only this step
-#   PGO_PACKAGE=1      for a package (the Flatpak, the AppImage): only Opus BR is built with the profile, not `shot`,
+#   PGO_PACKAGE=1      for a package: only Opus BR is built with the profile, not `shot`,
 #                      and the counting build, some gigabytes, is deleted once the profile is made
 #   LLVM_PROFDATA=<program>  LLVM's llvm-profdata, where it is not found by itself
 #   CARGO=<program>    another cargo

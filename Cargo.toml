@@ -8,7 +8,7 @@ exclude = ["third_party"]
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-# The oldest Rust known to build Opus BR: the Flatpak SDK's (1.98.1). Dependencies need 1.96.
+# The oldest Rust known to build Opus BR (1.98.1). Dependencies need 1.96.
 rust-version = "1.98"
 repository = "https://github.com/mikepadiernos/opus-br"
 homepage = "https://github.com/mikepadiernos/opus-br"

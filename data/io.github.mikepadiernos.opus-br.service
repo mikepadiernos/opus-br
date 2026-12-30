@@ -1,3 +1,0 @@
-[D-BUS Service]
-Name=io.github.mikepadiernos.opus-br
-Exec=opus-br --keep-push-messages

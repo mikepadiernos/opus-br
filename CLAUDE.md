@@ -45,16 +45,17 @@ crates/kweb/servo-patches/prepare.sh   # once, and after a patch changes
 cargo build
 OPUS_BR_DATA_DIR=/tmp/opus-br ./target/debug/opus-br
 scripts/check.sh                       # everything CI checks
+./install.sh                           # build and install under ~/.local
 ```
 
 The parts of `scripts/check.sh`, for a smaller check:
 
 ```bash
 rustfmt --check --edition 2021 $(git ls-files 'crates/*.rs')
-python3 flatpak/update-cargo-sources.py --check
 cargo test --workspace --locked
 node --test crates/opus-br-core/src/webext/js/*.test.js \
   crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
+scripts/install-test.sh                # install.sh, without a build
 ```
 
 A first build compiles Servo and takes long. Use `cargo test -p opus-br-core`
@@ -67,20 +68,19 @@ Homebrew's, set `QMAKE=/usr/bin/qmake6`.
 - Every `unsafe` block has a `// SAFETY:` comment saying why it holds.
 - Write files that hold secrets with `opus_br_core::util::write_private` and
   other kept files with `write_atomic`.
-- After `Cargo.lock` changes, run `flatpak/update-cargo-sources.py`.
 - A change to Servo gets a row in `crates/kweb/servo-patches/README.md`.
 - Issue references are not zero-padded: `GH12`.
 - Documents are in `docs/`: names in capitals (`CAVEATS.md`) at its root,
   lowercase names in the folder for their purpose, where only the index is
   `README.md`. The repository root has only `README.md`, `CLAUDE.md`, and
-  `AGENTS.md`.
+  `AGENTS.md` among the documents.
+- `install.sh` writes only the files it lists in `installed_files` and removes
+  only those. A change to what it installs updates `scripts/install-test.sh`.
 - Documents taken over from Kite keep their layout and line length. Do not
   reformat them as a side effect; the shared Markdown rules apply to new ones.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `develop`, `review`, and `main`, on
-pull requests, and weekly for advisories. Its jobs are
-`Rust and JavaScript tests`, `Layout (rustfmt)`, and `Advisories (cargo audit)`.
-Publishing a release runs `appimage.yml` and `flatpak.yml`; the latter needs the
-secret `FLATPAK_GPG_PRIVATE_KEY` and GitHub Pages, which are not set up yet.
+`.github/workflows/ci.yml` runs on pushes to `develop`, `review`, and `main`,
+and on pull requests. Its jobs are `Rust and JavaScript tests`,
+`Layout (rustfmt)`, and `Installer`. There is no release workflow.

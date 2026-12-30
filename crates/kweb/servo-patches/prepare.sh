@@ -10,8 +10,8 @@
 #   crates/kweb/servo-patches/prepare.sh --pristine <dir>
 #                                                    only unpack the published crates into <dir>
 #
-# A crate is taken from the folder OPUS_BR_SOURCES names if it is there (an offline build's:
-# the Flatpak's, flatpak/kweb-sources.json), else from Cargo's download cache, else from
+# A crate is taken from the folder OPUS_BR_SOURCES names if it is there (an offline build's,
+# as the packages in packaging/ do), else from Cargo's download cache, else from
 # crates.io, and checked against the checksum in crates.txt each way.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

@@ -2,8 +2,7 @@
 //
 // KDE's platform theme hands Qt the style named in kdeglobals ([KDE] widgetStyle);
 // Qt takes the first style it can load, and quietly falls back to Breeze (or
-// Fusion) when that one isn't there: not installed, or, in the Flatpak, only on
-// the system, where the sandbox can't load it. Settings says so (Tabs page),
+// Fusion) when that one isn't there. Settings says so (Tabs page),
 // since tabs drawn by the application style then look like Breeze's.
 //
 // It also says how the style fills a pressed flat tool button, so that Opus BR's
@@ -30,9 +29,9 @@ class DesktopStyle : public QObject
 public:
     explicit DesktopStyle(QObject *parent = nullptr);
 
-    // {wanted, used, flatpak} when the desktop names a style Opus BR can't load:
-    // the desktop's style as kdeglobals names it, the style Opus BR draws with, and
-    // whether Opus BR runs in the Flatpak. {} when it draws with the desktop's style,
+    // {wanted, used} when the desktop names a style Opus BR can't load:
+    // the desktop's style as kdeglobals names it, and the style Opus BR draws with.
+    // {} when it draws with the desktop's style,
     // or when no style is named (outside Plasma, say).
     Q_INVOKABLE QVariantMap missing() const;
 

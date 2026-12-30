@@ -4607,7 +4607,6 @@ dependencies = [
 name = "kweb-bridge"
 version = "0.1.0"
 dependencies = [
- "libc",
  "log",
  "postcard",
  "rustix",
@@ -5908,9 +5907,7 @@ name = "opus-br-bus"
 version = "0.1.0"
 dependencies = [
  "futures-util",
- "log",
  "zbus",
- "zocket",
  "zruntime",
 ]
 

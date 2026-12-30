@@ -126,8 +126,8 @@ diff -ruN gst-mse/kweb/mse/gstappendpipeline.c changed/kweb/mse/gstappendpipelin
  #include <gst/app/gstappsrc.h>
  #include <gst/app/gstappsink.h>
  
-+/* (kweb) gst_state_change_return_get_name came with GStreamer 1.28; the Flatpak's
-+ * runtime has 1.26. */
++/* (kweb) gst_state_change_return_get_name came with GStreamer 1.28; some
++ * systems have 1.26. */
 +#if !GST_CHECK_VERSION(1, 28, 0)
 +static const gchar *
 +gst_state_change_return_get_name (GstStateChangeReturn ret)
