@@ -10,6 +10,9 @@ its own.
 | [opus-mc](opus-mc.md)                         | Mail, calendar, contacts, news, notes, and tasks            |
 | [Plasma Opus Kandies](plasma-opus-kandies.md) | Themes, icons, application style, launcher, and panel parts |
 
+The [suite unification proposal](suite.md) recommends how the applications could
+work as one.
+
 > [!IMPORTANT]
 >
 > What each page lists under **What works today** uses interfaces that exist. It
