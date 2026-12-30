@@ -41,7 +41,7 @@ for pattern in patterns:
         sys.exit(f"not expected: {pattern}")
     by_letters[letters] = pattern
 with open(out, "w", encoding="utf-8") as file:
-    print(*comments, "%", "% (Kite: sorted by their letters with scripts/hyphenation-patterns.py.)", sep="\n", file=file)
+    print(*comments, "%", "% (Opus BR: sorted by their letters with scripts/hyphenation-patterns.py.)", sep="\n", file=file)
     for setting, number in least.items():
         print(setting, number, file=file)
     for letters in sorted(by_letters, key=lambda letters: letters.encode()):

@@ -18,5 +18,5 @@ libc = "0.2"
 serde = { workspace = true }
 sha2 = "0.10"
 # (The desktop's portal, for sharing the screen.)
-kite-bus = { path = "../kite-bus" }
+opus-br-bus = { path = "../opus-br-bus" }
 zbus.workspace = true

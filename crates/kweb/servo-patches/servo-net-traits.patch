@@ -47,7 +47,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +//! site's if any page around it is; and a page that is loaded again is still the doing of who
 +//! led there first.
 +//!
-+//! What is around a page, and who led there, the constellation notes here, in Kite's process.
++//! What is around a page, and who led there, the constellation notes here, in Opus BR's process.
 +//!
 +//! And where a cookie is kept that is `Partitioned`: for the page at the top it was set under
 +//! (`place`).
@@ -99,7 +99,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +        return None;
 +    };
 +    // (A start page of the user's own: `servo_url`'s origin.rs.)
-+    if scheme == "kite" {
++    if scheme == "opus" {
 +        return None;
 +    }
 +    Some(match host {
@@ -695,7 +695,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
  /// Handle to a resource thread
  pub type CoreResourceThread = GenericSender<CoreResourceMsg>;
  
-+/// (kweb) The network's thread for the pages of a webview, in Kite's process: by whether they
++/// (kweb) The network's thread for the pages of a webview, in Opus BR's process: by whether they
 +/// are private, and their container.
 +static CORE_THREADS: std::sync::Mutex<Vec<((bool, Option<String>), CoreResourceThread)>> =
 +    std::sync::Mutex::new(Vec::new());
@@ -964,7 +964,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
  pub fn registered_domain_name(url: &ServoUrl) -> Option<Host> {
      match url.origin() {
 +        // (kweb: a start page's name is none that a machine could have as well.)
-+        ImmutableOrigin::Tuple(scheme, ..) if scheme == "kite" => None,
++        ImmutableOrigin::Tuple(scheme, ..) if scheme == "opus" => None,
          ImmutableOrigin::Tuple(_, Host::Domain(domain), _) => {
              Some(Host::Domain(String::from(reg_suffix(&domain))))
          },
@@ -1316,7 +1316,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
-+//! (kweb) The keeper of all service workers: a thread of Kite's process that everything about
++//! (kweb) The keeper of all service workers: a thread of Opus BR's process that everything about
 +//! them goes through, one thing after the other, so that nothing here waits for a page.
 +//!
 +//! The algorithms are those of <https://w3c.github.io/ServiceWorker/#algorithms>; jobs of a
@@ -4870,7 +4870,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +
 +//! (kweb) Service workers (<https://w3c.github.io/ServiceWorker/>).
 +//!
-+//! Which there are, and in what state, only Kite's process knows: the [`keeper`] there. It
++//! Which there are, and in what state, only Opus BR's process knows: the [`keeper`] there. It
 +//! fetches their scripts, keeps them in the profile, has a worker started when there is
 +//! something for it to do and ended when there is not, and says which worker answers for
 +//! which page. A worker itself runs in the process of its site, beside the site's pages, as a
@@ -4878,8 +4878,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +//!
 +//! Pages (and workers) ask the keeper for things with a number ([`Ask`]) and are told the
 +//! answer under it ([`Told::Answer`]); of all else that happens to a registration they are
-+//! told as it does. Whatever a process says is checked by what Kite knows of it: its pages
-+//! ([`ClientKey::Page`]), and the workers that Kite started in it.
++//! told as it does. Whatever a process says is checked by what Opus BR knows of it: its pages
++//! ([`ClientKey::Page`]), and the workers that Opus BR started in it.
 +//!
 +//! What a page posts to its worker, or the worker to a page, never leaves their process: only
 +//! that there is a message, and its number, goes by way of the keeper, which has the worker
@@ -5327,7 +5327,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +        .only(|number| kweb_bridge::is_callers(*number));
 +
 +/// A page is nobody's: what the server says of it sandboxes it. (Whose a page is goes by its
-+/// address and its frame otherwise, which Kite knows without being told; that it is less than
++/// address and its frame otherwise, which Opus BR knows without being told; that it is less than
 +/// that, a page process may say of its own.)
 +pub static NOBODYS: Word<PipelineId> =
 +    Word::with("service workers: a page of nobody's", keeper::page_is_nobodys)
@@ -5400,7 +5400,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +
 +//! (kweb) The registrations as they are kept in the profile: for each origin a folder under
 +//! `serviceworkers/` (a container's under its own, `containers/<name>/serviceworkers/`), with
-+//! `registrations.json` and the workers' scripts, each in a file of its own. Only Kite's
++//! `registrations.json` and the workers' scripts, each in a file of its own. Only Opus BR's
 +//! process reads or writes here.
 +
 +use std::collections::{BTreeMap, HashSet};
@@ -5779,7 +5779,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +//!
 +//! A cookie is a third party's when its site isn't the site of the page shown at the
 +//! top of its webview, which the network side notes as each top-level page loads.
-+//! What only the network side asks for is a plain static of Kite's process; what pages ask
++//! What only the network side asks for is a plain static of Opus BR's process; what pages ask
 +//! for goes over `kweb_bridge`, as they may be in processes of their own ([`known`]).
 +
 +use std::collections::{HashMap, HashSet};
@@ -5860,7 +5860,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +    TOP_HOST.ask(webview).flatten()
 +}
 +
-+/// (In Kite's process.)
++/// (In Opus BR's process.)
 +pub(crate) fn top_host_here(webview: WebViewId) -> Option<String> {
 +    TOP_HOSTS.read().unwrap().get(&webview).cloned()
 +}
@@ -6086,8 +6086,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +//!
 +//! Each site's pages have a process of their own (`servo-constellation/page_processes.rs`).
 +//! Script checks what a page may do; but a page that has got hold of its process can have it
-+//! ask for anything, and so all that keeps the sites apart is checked again in Kite, by what
-+//! Kite knows itself: whose the process is, and which pages it has (`kweb_bridge::theirs`).
++//! ask for anything, and so all that keeps the sites apart is checked again in Opus BR, by what
++//! Opus BR knows itself: whose the process is, and which pages it has (`kweb_bridge::theirs`).
 +
 +use std::collections::{HashMap, HashSet};
 +use std::sync::{LazyLock, Mutex, MutexGuard, RwLock};
@@ -6122,9 +6122,9 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +
 +/// The site of an origin; None for an opaque one.
 +pub fn site_of_origin(origin: &ImmutableOrigin) -> Option<String> {
-+    // (A start page of the user's own, among Kite's pages.)
-+    if origin.scheme() == Some("kite") {
-+        return Some("kite:".to_owned());
++    // (A start page of the user's own, among Opus BR's pages.)
++    if origin.scheme() == Some("opus") {
++        return Some("opus:".to_owned());
 +    }
 +    let url = ServoUrl::parse(&origin.ascii_serialization()).ok()?;
 +    registered_domain_name(&url).map(|host| host.to_string())
@@ -6196,10 +6196,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +        })
 +}
 +
-+/// What Kite gave a process to load for a page.
++/// What Opus BR gave a process to load for a page.
 +#[derive(Clone, Debug)]
 +pub struct Load {
-+    /// Whose page led there; None: the user, or Kite itself.
++    /// Whose page led there; None: the user, or Opus BR itself.
 +    pub begun_by: Option<ImmutableOrigin>,
 +    pub referrer: Referrer,
 +    /// The way there, if another process had begun with it: its last is what sent it on.
@@ -6293,7 +6293,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +        return Err("ask for something in the name of another's page".into());
 +    }
 +    // The page says which tab it is in, not the process: what goes by the tab (whose cookies are
-+    // another site's there, what is blocked, over which page Kite asks for a password) went by
++    // another site's there, what is blocked, over which page Opus BR asks for a password) went by
 +    // whatever number the process named beside a page of its own.
 +    let page = request
 +        .pipeline_id
@@ -6315,7 +6315,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +        }
 +    }
 +
-+    // Local files, and Kite's own schemes, are for pages of the same. (An extension's files are
++    // Local files, and Opus BR's own schemes, are for pages of the same. (An extension's files are
 +    // not: whoever answers for them says which a site may have. Nor those of the PDF viewer,
 +    // which any site's document may be shown with, and in which there is nothing of anybody's.)
 +    let url = request.url.url();
@@ -6400,7 +6400,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +        if !is_their_page(whose, &there) {
 +            return Err(format!("have the page at {}", site_of(&there)));
 +        }
-+        // The way there: what Kite knows of it, and then this process's own.
++        // The way there: what Opus BR knows of it, and then this process's own.
 +        let known = load.as_ref().map(|load| load.by_way_of.as_slice()).unwrap_or_default();
 +        if request.url_list.len() < known.len() ||
 +            known
@@ -6797,7 +6797,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +//! A page keeps the one it was loaded with, and gives it back to its webview when it is
 +//! shown again from the back/forward cache (which makes no request).
 +//!
-+//! Kept in Kite's process, which the pages ask where they are in others.
++//! Kept in Opus BR's process, which the pages ask where they are in others.
 +
 +use std::collections::HashMap;
 +use std::sync::{Arc, LazyLock, RwLock};
@@ -6955,7 +6955,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +//! (<https://developer.mozilla.org/docs/Web/Privacy/Guides/State_Partitioning>, "Storage access
 +//! heuristics").
 +//!
-+//! All of this is Kite's process's: who has opened what the constellation knows, and what the
++//! All of this is Opus BR's process's: who has opened what the constellation knows, and what the
 +//! user does it hears before any page.
 +
 +use std::path::{Path, PathBuf};

@@ -64,7 +64,7 @@ pub struct Subscription {
     #[serde(default, with = "crate::base64url::maybe", skip_serializing_if = "Option::is_none")]
     pub server_key: Option<Vec<u8>>,
     pub made: u64,
-    /// When the user was last at the site, as far as Kite was told.
+    /// When the user was last at the site, as far as Opus BR was told.
     pub visited: u64,
     #[serde(default)]
     pub last_push: u64,

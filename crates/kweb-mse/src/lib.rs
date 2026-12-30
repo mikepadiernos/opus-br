@@ -105,7 +105,7 @@ pub fn register() -> Result<(), glib::BoolError> {
 /// fault mended: when it cut a temporal unit into frames (for a decoder that takes frames,
 /// vaav1dec) and part of the unit after a frame was damaged, it told GStreamer's parser
 /// base both that it had used bytes and that it skipped the whole buffer, and the base
-/// asserts that never happens: the program ended (Kite 1.1.2 on a video, 2026-12-17;
+/// asserts that never happens: the program ended (Opus BR 1.1.2 on a video, 2026-12-17;
 /// GStreamer 1.26 and 1.28 alike).
 pub fn register_parsers() -> Result<(), glib::BoolError> {
     static ONCE: Once = Once::new();

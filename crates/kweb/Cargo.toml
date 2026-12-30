@@ -6,7 +6,7 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 license.workspace = true
-description = "kweb — Kite's web engine, built on Servo"
+description = "kweb — Opus BR's web engine, built on Servo"
 
 [features]
 # Sound and video, played by GStreamer (Servo's media backend). Needs GStreamer's
@@ -28,7 +28,7 @@ mime_guess = "2.0.5"
 # ("webgl": WebGL 1 and 2, which every browser has; without it `WebGLRenderingContext`
 # was missing, one of the names bot checks hold against a Firefox user agent.)
 # ("webgpu": WebGPU, on wgpu. What talks to the graphics card is a process of its own,
-# started when a page asks for it: servo-webgpu, docs/kweb.md.)
+# started when a page asks for it: servo-webgpu, docs/kweb-engine/kweb.md.)
 # ("aws-lc-rs": the cryptography for TLS, a switch of its own since 0.9.)
 # ("harfrust": what puts text into glyphs, Servo's default since 0.9; "harfbuzz" is the
 # other one.)
@@ -52,7 +52,7 @@ servo-media-gstreamer = { version = "0.9.0", optional = true }
 # (For what the network says of a request, for developer tools: its `kweb_observer`.)
 servo-net = "0.9.0"
 servo-base = "0.9.0"
-# (The processes pages run in, and what Kite's says to them: `page_process.rs`.)
+# (The processes pages run in, and what Opus BR's says to them: `page_process.rs`.)
 kweb-bridge = { path = "../kweb-bridge" }
 # (What screen readers are told of pages: `access.rs`.)
 kweb-access = { path = "../kweb-access" }
@@ -95,5 +95,5 @@ flate2 = "1"
 # (tests/index_keys.rs)
 servo-storage-traits = "0.9.0"
 # (examples/shot.rs: the speech models.)
-kite-core = { path = "../kite-core" }
+opus-br-core = { path = "../opus-br-core" }
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,4 +1,4 @@
-//! Kite and a page process, both this test: it starts itself again for the other side.
+//! Opus BR and a page process, both this test: it starts itself again for the other side.
 
 use std::io::Read;
 use std::os::fd::OwnedFd;
@@ -6,7 +6,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use kweb_bridge::{Handed, Known, Order, Question, Setting, SharedSet, SharedSetOfKite, Whose, Word};
+use kweb_bridge::{Handed, Known, Order, Question, Setting, SharedSet, SharedSetOfOpusBr, Whose, Word};
 
 static TOLD: Word<(u64, String)> = Word::new("told");
 static LONG: Word<Vec<u8>> = Word::new("long");
@@ -14,9 +14,9 @@ static FILE: Word<(Handed, u8, Handed)> = Word::new("file");
 static SUM: Question<Vec<u32>, u32> = Question::new("sum");
 static TWICE: Question<u32, u32> = Question::with("twice", |number| number * 2);
 static SET: Setting<SharedSet> = Setting::new("set");
-static SET_OF_KITE: SharedSetOfKite = SharedSetOfKite::new(&SET);
+static SET_OF_OPUS_BR: SharedSetOfOpusBr = SharedSetOfOpusBr::new(&SET);
 static CAUGHT_UP: Order<u64> = Order::new("caught up", |mark| {
-    // (Another thread than the one that hears Kite, as pages' are.)
+    // (Another thread than the one that hears Opus BR, as pages' are.)
     std::thread::spawn(move || {
         kweb_bridge::wait_until_told(mark);
         TOLD.tell((0, format!("set {}, {:?}", SET.read(|set| set.is_some_and(|set| set.contains("a") && !set.contains("b"))), LATER.get())));
@@ -115,7 +115,7 @@ fn both_ways() {
     SAY.give_to_owner_of(5, "not you".into());
     LATER.set(2);
     assert_eq!(next(), "example.org later 2");
-    SET_OF_KITE.insert("a");
+    SET_OF_OPUS_BR.insert("a");
     CAUGHT_UP.give(kweb_bridge::told_so_far(number) + 2);
     LATER.set(0);
     assert_eq!(next(), "example.org set true, Some(0)");

@@ -5,7 +5,7 @@
 //! (`*://*.example.org/*`), `@include` and `@exclude` lines hold globs over the whole
 //! address. A script applies where one of its patterns matches (or it has none), one of
 //! its includes matches (or it has none) and none of its excludes does. That is how
-//! Chromium reads the header, which is what Kite's scripts were written for.
+//! Chromium reads the header, which is what Opus BR's scripts were written for.
 
 use url::Url;
 

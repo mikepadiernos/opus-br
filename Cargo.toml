@@ -1,17 +1,17 @@
 [workspace]
 resolver = "2"
-members = ["crates/kite-core", "crates/kite-bus", "crates/kite", "crates/kweb", "crates/kweb-mse", "crates/kweb-capture", "crates/kweb-rtc", "crates/kweb-print", "crates/kweb-spelling", "crates/kweb-editing", "crates/kweb-eme", "crates/kweb-gamepad", "crates/kweb-speech", "crates/kweb-bridge", "crates/kweb-sandbox", "crates/kweb-sound", "crates/kweb-files", "crates/kweb-access", "crates/kweb-push", "crates/kweb-codecs", "crates/kweb-dictation"]
-# (Servo's crates as kweb patches them: dependencies, not parts of Kite.)
+members = ["crates/opus-br-core", "crates/opus-br-bus", "crates/opus-br", "crates/kweb", "crates/kweb-mse", "crates/kweb-capture", "crates/kweb-rtc", "crates/kweb-print", "crates/kweb-spelling", "crates/kweb-editing", "crates/kweb-eme", "crates/kweb-gamepad", "crates/kweb-speech", "crates/kweb-bridge", "crates/kweb-sandbox", "crates/kweb-sound", "crates/kweb-files", "crates/kweb-access", "crates/kweb-push", "crates/kweb-codecs", "crates/kweb-dictation"]
+# (Servo's crates as kweb patches them: dependencies, not parts of Opus BR.)
 exclude = ["third_party"]
 
 [workspace.package]
-version = "1.1.15"
+version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-# The oldest Rust known to build Kite: the Flatpak SDK's (1.98.1). Dependencies need 1.96.
+# The oldest Rust known to build Opus BR (1.98.1). Dependencies need 1.96.
 rust-version = "1.98"
-repository = "https://github.com/n4n0GH/Kite"
-homepage = "https://n4n0gh.github.io/Kite-Website/"
+repository = "https://github.com/mikepadiernos/opus-br"
+homepage = "https://github.com/mikepadiernos/opus-br"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -19,14 +19,14 @@ serde_json = { version = "1", features = ["preserve_order"] }
 anyhow = "1"
 thiserror = "2"
 url = "2"
-# (Its own runtime, which crates/kite-bus says more of; no Tokio.)
+# (Its own runtime, which crates/opus-br-bus says more of; no Tokio.)
 zbus = { version = "6.10", default-features = false, features = ["default-rt", "proxy", "service"] }
 
 # Optimise dependencies in dev builds: the network interceptor runs the
 # adblock engine (regex-heavy) on the UI thread for every request, and
 # unoptimised it takes >100 ms on long URLs like YouTube's video segments,
 # which stutters video playback. Argon2 key derivation is deliberately
-# expensive too. Kite's own crates stay quick to rebuild.
+# expensive too. Opus BR's own crates stay quick to rebuild.
 [profile.dev.package."*"]
 opt-level = 3
 

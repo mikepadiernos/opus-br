@@ -462,7 +462,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +/// (kweb) Where a canvas's frame is to show, and which that is.
 +#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 +pub struct Presented {
-+    /// The canvas element, by what Kite's process knows it by.
++    /// The canvas element, by what Opus BR's process knows it by.
 +    pub shown_by: PlaceholderId,
 +    /// What the painter waits for, where it does.
 +    pub epoch: Option<Epoch>,

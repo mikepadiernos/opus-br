@@ -2,22 +2,22 @@
 //!
 //! Servo draws a page with WebRender into a rendering context. kweb's first one was
 //! Servo's `SoftwareRenderingContext`: WebRender drew on the CPU (Mesa's llvmpipe), and
-//! each picture was read back and copied to Kite's window. A page with many blended or
+//! each picture was read back and copied to Opus BR's window. A page with many blended or
 //! blurred layers (thelibre.news) could not be drawn fast enough while it moved.
 //!
 //! [`GpuContext`] draws on the graphics card, into framebuffers of its own (a texture
 //! each, with a depth and stencil buffer), taken in turn. How the picture reaches the
-//! window depends on what Kite's window draws with:
+//! window depends on what Opus BR's window draws with:
 //!
-//! - **Shared** ([`QtShare`]): Kite's window draws with OpenGL on EGL (Wayland). The
-//!   context is made on Kite's EGL display, and Qt draws the texture itself: no copy at
+//! - **Shared** ([`QtShare`]): Opus BR's window draws with OpenGL on EGL (Wayland). The
+//!   context is made on Opus BR's EGL display, and Qt draws the texture itself: no copy at
 //!   all. The texture is handed over as an EGL image with a fence ([`SharedFrame`]); Qt
 //!   waits for it on the graphics card, and gives the texture back when it draws a newer
 //!   one. The context does **not** share its objects with Qt's (it did until 2026-12-19):
 //!   Mesa puts a new context on its share group's list before it is complete, and a
 //!   thread that replaces a buffer in the group meanwhile, as WebRender does with every
 //!   picture, reads a null pointer there (`_mesa_check_shared_resource_usage`, Mesa
-//!   26.2.8 and later). Opening a window of Kite's could end it so.
+//!   26.2.8 and later). Opening a window of Opus BR's could end it so.
 //! - **Read back**: anything else (X11 with GLX, a failure to share). The context is on a
 //!   display of its own, and the picture is read back after each frame as before: the
 //!   drawing itself is still the graphics card's.
@@ -36,9 +36,9 @@ use servo::DeviceIntRect;
 use servo::{RenderingContext, RgbaImage};
 use surfman::{Adapter, Connection, Context, ContextAttributeFlags, ContextAttributes, Device, GLApi, GLVersion, Surface, SurfaceTexture};
 
-/// Kite's EGL display and Qt's global share context, as Qt made them, for a context whose
+/// Opus BR's EGL display and Qt's global share context, as Qt made them, for a context whose
 /// pictures Qt's window can draw (see the module's notes). Both are pointers that live
-/// as long as Kite's application does.
+/// as long as Opus BR's application does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QtShare {
     pub egl_display: usize,
@@ -161,12 +161,12 @@ impl GpuContext {
         // (surfman sets LIBGL_ALWAYS_SOFTWARE and DRI_PRIME for the whole process when it
         // makes a descriptor: they are put back as they were, for Qt and QtWebEngine.)
         let (device, mut context, gl_api) = match share {
-            // On Kite's own display (Wayland's backend of surfman: its general one cannot
+            // On Opus BR's own display (Wayland's backend of surfman: its general one cannot
             // take a context made elsewhere), with the config of Qt's context, then wrapped as
             // surfman's general types, which Servo's interface wants.
             // (The context is made here with EGL itself, for its config; surfman then wraps
             // it, and it is destroyed in `drop`.)
-            // SAFETY: Qt's EGL display and context (`QtShare`), alive while Kite runs; the
+            // SAFETY: Qt's EGL display and context (`QtShare`), alive while Opus BR runs; the
             // context made from them is destroyed once, on every way out below or in `drop`.
             Some(share) => unsafe {
                 use surfman::wayland::{connection, context};
@@ -356,7 +356,7 @@ pub(crate) fn with_environment_kept<T>(make: impl FnOnce() -> T) -> T {
     let made = make();
     for (name, value) in KEPT.iter().zip(before) {
         // SAFETY: (as surfman's own setting) changed here only, on the engine's thread,
-        // while Kite's other threads do not read these.
+        // while Opus BR's other threads do not read these.
         unsafe {
             match value {
                 Some(value) => std::env::set_var(name, value),
@@ -441,7 +441,7 @@ mod egl {
     /// A fence after what the thread's current context was told to draw so far; 0: none
     /// could be made. (Sent on with the context's next flush.)
     pub(super) fn create_fence(display: usize) -> usize {
-        // SAFETY: the display is Qt's, alive while Kite runs; a context is current.
+        // SAFETY: the display is Qt's, alive while Opus BR runs; a context is current.
         unsafe { eglCreateSync(display as Display, EGL_SYNC_FENCE, std::ptr::null()) as usize }
     }
 
@@ -463,7 +463,7 @@ mod egl {
     pub(super) fn create_context(share: QtShare) -> Option<usize> {
         let display = share.egl_display as Display;
         let qt = share.egl_context as Context;
-        // SAFETY: Qt's EGL display and context, alive while Kite runs; the attribute lists
+        // SAFETY: Qt's EGL display and context, alive while Opus BR runs; the attribute lists
         // end with EGL_NONE and the answers are this frame's locals; the bound API is put
         // back as it was.
         unsafe {
