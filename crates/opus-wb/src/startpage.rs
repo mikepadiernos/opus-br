@@ -187,7 +187,7 @@ pub fn render(message: &str, undo: &str, in_private: bool) -> String {
 :root {{ --bg:#eff0f1; --fg:#232629; --card:#fcfcfc; --muted:#707d8a; --accent:#3daee9; }}
 @media (prefers-color-scheme: dark) {{ :root {{ --bg:#1b1e20; --fg:#fcfcfc; --card:#2a2e32; --muted:#a1a9b1; }} }}
 body {{ margin:0; font-family: "Noto Sans", sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; align-items:center; min-height:100vh; }}
-h1 {{ font-weight:300; margin:12vh 0 24px; font-size:42px; letter-spacing:1px; }}
+h1 {{ font-weight:300; margin:12vh 0 24px; font-size:42px; letter-spacing:1px; text-align:center; }}
 h1 span {{ color:var(--accent); }}
 form {{ width:min(640px, 90vw); }}
 input {{ width:100%; box-sizing:border-box; font-size:18px; padding:12px 18px; border-radius:24px; border:1px solid color-mix(in srgb, var(--fg) 20%, transparent); background:var(--card); color:var(--fg); outline:none; }}
@@ -221,7 +221,7 @@ button.tile:hover {{ border-color:var(--accent); }}
 .foot {{ margin:32px 0; font-size:13px; }}
 .foot a {{ color:var(--muted); }}
 </style></head><body>
-<h1>K<span>i</span>te</h1>
+<h1>Plasma <span>Opus</span> Web Browser</h1>
 <form onsubmit="location.href='opus:search?q='+encodeURIComponent(this.q.value);return false;">
 <input name="q" autofocus placeholder="Search with {engine} or enter address" autocomplete="off">
 </form>
