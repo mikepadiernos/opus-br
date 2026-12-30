@@ -1,0 +1,362 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage-traits/client_storage.rs b/servo-storage-traits/client_storage.rs
+--- a/servo-storage-traits/client_storage.rs
++++ b/servo-storage-traits/client_storage.rs
+@@ -72,6 +72,17 @@
+         receiver
+     }
+ 
++    /// (kweb) The names of the databases in this bottle, each with its folder.
++    pub fn databases(
++        &self,
++        bottle_id: i64,
++    ) -> GenericReceiver<Result<Vec<(String, PathBuf)>, String>> {
++        let (sender, receiver) = generic_channel::channel().unwrap();
++        let message = ClientStorageThreadMessage::Databases { bottle_id, sender };
++        self.sender.send(message).unwrap();
++        receiver
++    }
++
+     pub fn persisted(
+         &self,
+         origin: ImmutableOrigin,
+@@ -256,6 +267,11 @@
+         name: String,
+         sender: GenericSender<Result<(), String>>,
+     },
++    /// (kweb) See `ClientStorageThreadHandle::databases`.
++    Databases {
++        bottle_id: i64,
++        sender: GenericSender<Result<Vec<(String, PathBuf)>, String>>,
++    },
+     Persisted {
+         origin: ImmutableOrigin,
+         sender: GenericCallback<Result<bool, String>>,
+@@ -269,5 +285,14 @@
+         origin: ImmutableOrigin,
+         sender: GenericCallback<Result<(u64, u64), String>>,
+     },
++    /// (kweb) The origins that have a place here (`ascii_serialization`). The embedder's to ask,
++    /// no page's.
++    Origins(GenericSender<Vec<String>>),
++    /// (kweb) Deletes all databases of these origins, or of all. Asked by the IndexedDB thread,
++    /// which has let go of them (`IndexedDBThreadMsg::Forget`).
++    Forget {
++        origins: Option<Vec<String>>,
++        sender: GenericSender<Result<(), String>>,
++    },
+     Exit(GenericSender<()>),
+ }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage-traits/indexeddb.rs b/servo-storage-traits/indexeddb.rs
+--- a/servo-storage-traits/indexeddb.rs
++++ b/servo-storage-traits/indexeddb.rs
+@@ -15,7 +15,7 @@
+ use servo_url::origin::ImmutableOrigin;
+ use uuid::Uuid;
+ 
+-use crate::client_storage::StorageProxyMap;
++use crate::client_storage::{ClientStorageThreadHandle, StorageProxyMap};
+ 
+ // TODO Box<dyn Error> is not serializable, fix needs to be found
+ pub type DbError = String;
+@@ -34,6 +34,8 @@
+     QuotaExceeded,
+     /// The transaction was aborted
+     Abort,
++    /// (kweb) Two records have a key in an index that is to have each once.
++    NotUnique,
+ 
+     DbErr(DbError),
+ }
+@@ -51,6 +53,7 @@
+             BackendError::StoreNotFound => write!(f, "StoreNotFound"),
+             BackendError::QuotaExceeded => write!(f, "QuotaExceeded"),
+             BackendError::Abort => write!(f, "Abort"),
++            BackendError::NotUnique => write!(f, "NotUnique"),
+             BackendError::DbErr(err) => write!(f, "{err}"),
+         }
+     }
+@@ -139,8 +142,10 @@
+             // Step 11 skipped
+             // TODO: Likely a tiny bit wrong (use js number comparison)
+             (IndexedDBKeyType::Number(a), IndexedDBKeyType::Number(b)) => a.partial_cmp(b),
+-            // TODO: Likely a tiny bit wrong (use js string comparison)
+-            (IndexedDBKeyType::String(a), IndexedDBKeyType::String(b)) => a.partial_cmp(b),
++            // (kweb) By code units, as JavaScript does it, and as they are on disk.
++            (IndexedDBKeyType::String(a), IndexedDBKeyType::String(b)) => {
++                Some(a.encode_utf16().cmp(b.encode_utf16()))
++            },
+             // TODO: Likely a little wrong (use js binary comparison)
+             (IndexedDBKeyType::Binary(a), IndexedDBKeyType::Binary(b)) => a.partial_cmp(b),
+             (IndexedDBKeyType::Date(a), IndexedDBKeyType::Date(b)) => a.partial_cmp(b),
+@@ -280,38 +285,69 @@
+ pub enum PutItemResult {
+     Key(IndexedDBKeyType),
+     CannotOverwrite,
++    /// (kweb) An index has a key of it already, of another record, and is to have each once.
++    NotUnique,
++    /// (kweb) The store has given all the numbers it can.
++    NoMoreNumbers,
++}
++
++/// (kweb) To which record a cursor goes from the one it is at. (Upstream it got all that are in
++/// its range, with their values, at each step.)
++#[derive(Clone, Debug, Deserialize, MallocSizeOf, Serialize)]
++pub struct CursorStep {
++    pub backwards: bool,
++    /// Whether it skips records with the same key.
++    pub unique: bool,
++    /// Not to one before these.
++    pub key: Option<IndexedDBKeyType>,
++    pub primary_key: Option<IndexedDBKeyType>,
++    /// Where it is: none at the beginning.
++    pub position: Option<IndexedDBKeyType>,
++    pub object_store_position: Option<IndexedDBKeyType>,
++    /// How many records on.
++    pub count: u32,
++    pub with_value: bool,
+ }
+ 
+ #[derive(Debug, Deserialize, MallocSizeOf, Serialize)]
++/// (kweb) `index`: the name of the one in which the keys are looked for, if not in the store.
+ pub enum AsyncReadOnlyOperation {
+     /// Gets the value associated with the given key in the associated idb data
+     GetKey {
+         callback: GenericCallback<BackendResult<Option<IndexedDBKeyType>>>,
+         key_range: IndexedDBKeyRange,
++        index: Option<String>,
+     },
+     GetItem {
+         callback: GenericCallback<BackendResult<Option<Vec<u8>>>>,
+         key_range: IndexedDBKeyRange,
++        index: Option<String>,
+     },
+ 
+     GetAllKeys {
+         callback: GenericCallback<BackendResult<Vec<IndexedDBKeyType>>>,
+         key_range: IndexedDBKeyRange,
++        index: Option<String>,
+         count: Option<u32>,
+     },
+     GetAllItems {
+         callback: GenericCallback<BackendResult<Vec<Vec<u8>>>>,
+         key_range: IndexedDBKeyRange,
++        index: Option<String>,
+         count: Option<u32>,
+     },
+ 
+     Count {
+         callback: GenericCallback<BackendResult<u64>>,
+         key_range: IndexedDBKeyRange,
++        index: Option<String>,
+     },
+     Iterate {
++        /// (kweb) (One, or none if it is at its end.)
+         callback: GenericCallback<BackendResult<Vec<IndexedDBRecord>>>,
+         key_range: IndexedDBKeyRange,
++        index: Option<String>,
++        step: CursorStep,
+     },
+ }
+ 
+@@ -369,6 +405,11 @@
+         unique: bool,
+         multi_entry: bool,
+     },
++    /// (kweb) Rename the object store. (Upstream the page alone knew its new name.)
++    RenameObjectStore {
++        callback: GenericCallback<BackendError>,
++        new_name: String,
++    },
+     /// Rename an index
+     RenameIndex {
+         callback: GenericCallback<BackendError>,
+@@ -398,7 +439,8 @@
+             AsyncSchemaOperation::CreateIndex { .. } |
+             AsyncSchemaOperation::RenameIndex { .. } |
+             AsyncSchemaOperation::DeleteIndex { .. } => {},
+-            AsyncSchemaOperation::CreateObjectStore { callback, .. } => {
++            AsyncSchemaOperation::CreateObjectStore { callback, .. } |
++            AsyncSchemaOperation::RenameObjectStore { callback, .. } => {
+                 let _ = callback.send(error);
+             },
+             AsyncSchemaOperation::DeleteObjectStore { callback, .. } => {
+@@ -431,6 +473,8 @@
+ pub enum CreateObjectResult {
+     Created,
+     AlreadyExists,
++    /// (kweb) The records there are have a key in common that the new index is to have once.
++    NotUnique,
+ }
+ 
+ #[derive(Clone, Debug, Deserialize, MallocSizeOf, Serialize)]
+@@ -486,6 +530,9 @@
+     },
+     /// Ask script to recheck whether a transaction can commit now.
+     TxnMaybeCommit { db_name: String, txn: u64 },
++    /// (kweb) The database was done away with under this connection (`IndexedDBThreadMsg::Forget`),
++    /// which is closed: <https://w3c.github.io/IndexedDB/#closing-connection> with the forced flag.
++    ForcedClose { name: String, id: Uuid },
+ }
+ 
+ #[derive(Clone, Debug, Deserialize, MallocSizeOf, Serialize)]
+@@ -508,15 +555,8 @@
+     GetDatabases(
+         GenericCallback<BackendResult<Vec<DatabaseInfo>>>,
+         ImmutableOrigin,
+-    ),
+-    /// Upgrades the version of the database
+-    UpgradeVersion(
+-        /// Sender to send new version as the result of the operation
+-        GenericSender<BackendResult<u64>>,
+-        ImmutableOrigin,
+-        String, // Database
+-        u64,    // Serial number for the transaction
+-        u64,    // Version to upgrade to
++        // (kweb) Where those are that nobody has opened yet.
++        StorageProxyMap,
+     ),
+     /// Get object store info
+     GetObjectStore(
+@@ -565,6 +605,17 @@
+         db_name: String,
+         mode: IndexedDBTxnMode,
+         scope: Vec<String>,
++        /// (kweb) The connection it is made with: it closes once its transactions have ended.
++        connection: Uuid,
++        /// (kweb) Whether it is to be on the disk by when it is complete.
++        strict: bool,
++    },
++    /// (kweb) The page has called `commit()`: what it has asked for up to here is done and kept,
++    /// also if the page goes before that.
++    CommitCalled {
++        origin: ImmutableOrigin,
++        db_name: String,
++        txn: u64,
+     },
+     /// Request script to recheck transaction commit eligibility.
+     TxnMaybeCommit {
+@@ -597,6 +648,8 @@
+         Uuid,
+         // The Storage proxy map.
+         StorageProxyMap,
++        // (kweb) The number of the process that asks, which its gate writes here (0 is Kite's own).
++        u64,
+     ),
+ 
+     /// Deletes the database
+@@ -618,6 +671,7 @@
+     ),
+ 
+     /// Abort pending database upgrades
++    /// (kweb) And closes these connections, for their page has gone.
+     AbortPendingUpgrades {
+         pending_upgrades: HashMap<String, HashSet<Uuid>>,
+         origin: ImmutableOrigin,
+@@ -658,6 +712,27 @@
+         origin: ImmutableOrigin,
+         db_name: String,
+         txn: u64,
++        /// (kweb) How many requests were answered, and whether one of them failed.
++        answered: u64,
++        failed: bool,
++    },
++    /// (kweb) What a transaction did is kept, or none of it.
++    EngineTxnCommitted {
++        origin: ImmutableOrigin,
++        db_name: String,
++        txn: u64,
++        result: BackendResult<()>,
++    },
++    /// (kweb) The page process of this number has ended, and what it had open is closed.
++    PageProcessEnded(u64),
++
++    /// (kweb) Does away with all databases of these origins (`ascii_serialization`), or of all:
++    /// their connections are closed, and what they are kept in is deleted by the client storage
++    /// this names. Answered when they are gone. The embedder's to ask, no page's.
++    Forget {
++        origins: Option<Vec<String>>,
++        client_storage: ClientStorageThreadHandle,
++        sender: GenericSender<()>,
+     },
+ 
+     /// Measure memory used by this thread and send the report over the provided channel.
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage-traits/lib.rs b/servo-storage-traits/lib.rs
+--- a/servo-storage-traits/lib.rs
++++ b/servo-storage-traits/lib.rs
+@@ -10,7 +10,9 @@
+ use crate::cache_storage::CacheStorageThreadMessage;
+ use crate::client_storage::{ClientStorageThreadHandle, ClientStorageThreadMessage};
+ use crate::indexeddb::IndexedDBThreadMsg;
+-use crate::webstorage_thread::{OriginDescriptor, WebStorageThreadMsg, WebStorageType};
++use crate::webstorage_thread::{
++    Forgotten, OriginDescriptor, WebStorageThreadMsg, WebStorageType,
++};
+ 
+ pub mod cache_storage;
+ pub mod client_storage;
+@@ -97,6 +99,37 @@
+             ));
+         let _ = receiver.recv();
+     }
++
++    /// (kweb) Forgets the local storage of one origin, exactly, and its session storage in all
++    /// tabs; where there was something.
++    pub fn forget_webstorage(&self, origin: ImmutableOrigin) -> Forgotten {
++        let (sender, receiver) = generic_channel::channel().unwrap();
++        let _ = self
++            .web_storage_thread
++            .send(WebStorageThreadMsg::ForgetOrigin(sender, origin));
++        receiver.recv().unwrap_or_default()
++    }
++
++    /// (kweb) The origins that may have databases (IndexedDB), as `ascii_serialization` has them.
++    pub fn database_origins(&self) -> Vec<String> {
++        let (sender, receiver) = generic_channel::channel().unwrap();
++        let _ = self
++            .client_storage_thread
++            .send(ClientStorageThreadMessage::Origins(sender));
++        receiver.recv().unwrap_or_default()
++    }
++
++    /// (kweb) Does away with the databases of these origins, or of all: open connections are
++    /// closed, which their pages are told. Returns when they are gone.
++    pub fn forget_databases(&self, origins: Option<Vec<String>>) {
++        let (sender, receiver) = generic_channel::channel().unwrap();
++        let _ = self.idb_thread.send(IndexedDBThreadMsg::Forget {
++            origins,
++            client_storage: self.client_storage_handle(),
++            sender,
++        });
++        let _ = receiver.recv();
++    }
+ }
+ 
+ impl GenericSend<ClientStorageThreadMessage> for StorageThreads {
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage-traits/webstorage_thread.rs b/servo-storage-traits/webstorage_thread.rs
+--- a/servo-storage-traits/webstorage_thread.rs
++++ b/servo-storage-traits/webstorage_thread.rs
+@@ -15,6 +15,13 @@
+     Local,
+ }
+ 
++/// (kweb) Where an origin had something in its web storage that is now forgotten.
++#[derive(Clone, Debug, Default, Deserialize, Serialize)]
++pub struct Forgotten {
++    pub local: bool,
++    pub sessions_of: Vec<WebViewId>,
++}
++
+ #[derive(Clone, Debug, Deserialize, MallocSizeOf, Serialize)]
+ pub struct OriginDescriptor {
+     pub name: String,
+@@ -106,6 +113,10 @@
+     /// clears storage data for given storage type and sites, affecting all matching origins
+     ClearDataForSites(GenericSender<()>, WebStorageType, Vec<String>),
+ 
++    /// (kweb) Forgets the local storage of this origin, exactly, and its session storage in all
++    /// tabs, and says where there was something. The embedder's to ask, no page's.
++    ForgetOrigin(GenericSender<Forgotten>, ImmutableOrigin),
++
+     /// send a reply when done cleaning up thread resources and then shut it down
+     Exit(GenericSender<()>),
+ 

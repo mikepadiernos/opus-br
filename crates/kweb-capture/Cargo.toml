@@ -1,0 +1,22 @@
+[package]
+name = "kweb-capture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license.workspace = true
+description = "The camera and the microphone for kweb's pages, by GStreamer"
+
+[dependencies]
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-audio = "0.25"
+gstreamer-video = "0.25"
+kweb-bridge = { path = "../kweb-bridge" }
+libc = "0.2"
+serde = { workspace = true }
+sha2 = "0.10"
+# (The desktop's portal, for sharing the screen.)
+kite-bus = { path = "../kite-bus" }
+zbus.workspace = true

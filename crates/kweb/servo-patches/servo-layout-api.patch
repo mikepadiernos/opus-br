@@ -1,0 +1,1329 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-layout-api/Cargo.toml b/servo-layout-api/Cargo.toml
+--- a/servo-layout-api/Cargo.toml
++++ b/servo-layout-api/Cargo.toml
+@@ -59,6 +59,9 @@
+ [dependencies.html5ever]
+ version = "0.40.1"
+ 
++[dependencies.kweb-print]
++path = "../../../crates/kweb-print"
++
+ [dependencies.libc]
+ version = "0.2"
+ 
+@@ -120,6 +123,9 @@
+ [dependencies.stylo]
+ version = "0.25.0"
+ 
++[dependencies.stylo_dom]
++version = "0.25.0"
++
+ [dependencies.stylo_traits]
+ version = "0.25.0"
+ 
+@@ -133,6 +139,9 @@
+ [dependencies.webrender_api]
+ version = "0.70"
+ 
++[dependencies.kweb-access]
++path = "../../../crates/kweb-access"
++
+ [dev-dependencies.fonts]
+ version = "=0.9.0"
+ features = ["harfrust"]
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-layout-api/layout_damage.rs b/servo-layout-api/layout_damage.rs
+--- a/servo-layout-api/layout_damage.rs
++++ b/servo-layout-api/layout_damage.rs
+@@ -9,7 +9,7 @@
+     /// Individual layout actions that may be necessary after restyling. This is an extension
+     /// of `RestyleDamage` from stylo, which only uses the 4 lower bits.
+     #[derive(Clone, Copy, Debug,Default, Eq, PartialEq)]
+-    pub struct LayoutDamage: u16 {
++    pub struct LayoutDamage: u32 {
+         // Layout Modes
+         //
+         // These should be kept in sync with the layout modes defined in Stylo's `RestyleDamage`.
+@@ -35,6 +35,10 @@
+         /// Rebuild this box, all of its ancestors and all of its descendants. This is the
+         /// most a box can be damaged.
+         const BoxDamage = 0b1111_1111_1111_0000;
++        /// (kweb) A descendant was moved by its transform alone, which is bound in the display
++        /// list (`display_list/bound.rs`): how far this box can be scrolled is worked out anew,
++        /// and nothing is painted for it.
++        const DescendantMoved = 0b1_0000_0000_0000_0000;
+     }
+ }
+ 
+@@ -46,12 +50,12 @@
+ 
+ impl From<RestyleDamage> for LayoutDamage {
+     fn from(restyle_damage: RestyleDamage) -> Self {
+-        LayoutDamage::from_bits_retain(restyle_damage.bits())
++        LayoutDamage::from_bits_retain(restyle_damage.bits().into())
+     }
+ }
+ 
+ impl From<LayoutDamage> for RestyleDamage {
+     fn from(layout_damage: LayoutDamage) -> Self {
+-        RestyleDamage::from_bits_retain(layout_damage.bits())
++        RestyleDamage::from_bits_retain(layout_damage.bits() as u16)
+     }
+ }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-layout-api/layout_element.rs b/servo-layout-api/layout_element.rs
+--- a/servo-layout-api/layout_element.rs
++++ b/servo-layout-api/layout_element.rs
+@@ -123,6 +123,12 @@
+     /// the parent until all the children have been processed.
+     fn is_body_element_of_html_element_root(&self) -> bool;
+ 
++    /// (kweb) Whether this is a text field whose inner tree is to be made by script
++    /// now that layout makes its box (see `ReflowResult::pending_ua_widgets`).
++    fn wants_ua_widget(&self) -> bool {
++        false
++    }
++
+     /// Returns `true` if this [`LayoutNode`] is any kind of HTML element inside an HTML document
+     /// and `false` otherwise.
+     fn is_html_element_in_html_document(&self) -> bool;
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-layout-api/layout_node.rs b/servo-layout-api/layout_node.rs
+--- a/servo-layout-api/layout_node.rs
++++ b/servo-layout-api/layout_node.rs
+@@ -215,6 +215,10 @@
+     /// Whether or not this is an image element that is showing a broken image icon.
+     fn showing_broken_image_icon(&self) -> bool;
+ 
++    /// (kweb) If this is an image element without a picture to show, its alternative text,
++    /// if it has any.
++    fn shown_alternative_text(&self) -> Option<crate::ShownAlternativeText>;
++
+     /// Return the [`HTMLCanvas`] data for this node, if it is a canvas.
+     fn canvas_data(&self) -> Option<HTMLCanvasData>;
+ 
+@@ -224,6 +228,13 @@
+     /// Return the [`HTMLMediaData`] for this node, if it is a media element.
+     fn media_data(&self) -> Option<HTMLMediaData>;
+ 
++    /// (kweb) The picture this node shows as its content, with the picture's width and
++    /// height in CSS pixels: for the elements that stand for `::view-transition-old()`
++    /// and `::view-transition-new()`.
++    fn view_transition_image(&self) -> Option<(webrender_api::ImageKey, f32, f32)>;
++
++    /// (kweb) An `<object>` or `<embed>` that shows a document counts as an iframe element here.
++    ///
+     /// If this node is an iframe element, returns its browsing context ID. If this node is
+     /// not an iframe element, fails. Returns None if there is no nested browsing context.
+     fn iframe_browsing_context_id(&self) -> Option<BrowsingContextId>;
+@@ -232,6 +243,10 @@
+     /// not an iframe element, fails. Returns None if there is no nested browsing context.
+     fn iframe_pipeline_id(&self) -> Option<PipelineId>;
+ 
++    /// (kweb) The size that the document in this node's frame has of its own, for the frame of an
++    /// `<object>` or `<embed>`.
++    fn frame_natural_size(&self) -> crate::NaturalSizeOfResource;
++
+     /// Return the table span property if it is an element that supports it.
+     fn table_span(&self) -> Option<u32>;
+ 
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-layout-api/lib.rs b/servo-layout-api/lib.rs
+--- a/servo-layout-api/lib.rs
++++ b/servo-layout-api/lib.rs
+@@ -16,6 +16,7 @@
+ mod layout_element;
+ mod layout_node;
+ mod pseudo_element_chain;
++pub mod reader;
+ mod writing_mode_ext;
+ 
+ use std::any::Any;
+@@ -35,7 +36,7 @@
+ use bitflags::bitflags;
+ pub use container_timing_record::ContainerTimingRecord;
+ use embedder_traits::{Cursor, ScriptToEmbedderChan, Theme, UntrustedNodeAddress, ViewportDetails};
+-use euclid::{Point2D, Rect};
++use euclid::{Point2D, Rect, Size2D};
+ use fonts::{FontContext, WebFontDocumentContext, WebFontSetDifference};
+ pub use largest_contentful_paint_candidate::LCPCandidate;
+ pub use layout_damage::LayoutDamage;
+@@ -48,7 +49,7 @@
+ use libc::c_void;
+ use malloc_size_of::{MallocSizeOf as MallocSizeOfTrait, MallocSizeOfOps, malloc_size_of_is_0};
+ use malloc_size_of_derive::MallocSizeOf;
+-use net_traits::image_cache::{ImageCache, ImageCacheFactory, PendingImageId};
++use net_traits::image_cache::{ImageCache, ImageCacheFactory, PendingImageId, VectorImage};
+ use net_traits::request::InternalRequest;
+ use paint_api::CrossProcessPaintApi;
+ use paint_api::display_list::PaintTimingInfo;
+@@ -67,6 +68,7 @@
+ use servo_base::text::{RangeAny, Utf32CodeUnits, Utf32CodeUnitsOrNodeOffset};
+ use servo_url::{ImmutableOrigin, ServoUrl};
+ use style::Atom;
++use stylo_dom::ElementState;
+ use style::animation::DocumentAnimationSet;
+ use style::attr::AttrValue;
+ use style::context::QuirksMode;
+@@ -83,6 +85,7 @@
+ #[cfg(debug_assertions)]
+ use style::thread_state::{self, ThreadState};
+ use style::values::computed::Overflow;
++use style::values::computed::ui::CursorKind;
+ use style_traits::CSSPixel;
+ use uuid::Uuid;
+ use webrender_api::units::{DeviceIntSize, LayoutPoint, LayoutVector2D};
+@@ -167,6 +170,26 @@
+     SVGSVGElement,
+ }
+ 
++/// (kweb) How large the document that an `<object>` or `<embed>` shows is by itself, as far as it
++/// says: an SVG document has lengths in CSS pixels, or only a ratio of width to height, or
++/// neither, as other documents.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub struct NaturalSizeOfResource {
++    pub width: Option<f32>,
++    pub height: Option<f32>,
++    pub ratio: Option<f32>,
++}
++
++/// (kweb) The alternative text of an `<img>` that has no picture to show, which is shown in
++/// place of the picture.
++#[derive(Clone, Debug)]
++pub struct ShownAlternativeText {
++    pub text: String,
++    /// Whether the text is in a box of the picture's size if the page says that size, as it
++    /// is in quirks mode. Otherwise it is a text as that of a `<span>`.
++    pub boxed_if_sized: bool,
++}
++
+ pub struct HTMLCanvasData {
+     pub image_key: Option<ImageKey>,
+     pub width: u32,
+@@ -231,6 +254,21 @@
+     pub image_key: webrender_api::ImageKey,
+     pub width: i32,
+     pub height: i32,
++    /// (kweb) A frame in YUV: `image_key` is its Y plane, these the rest.
++    pub yuv: Option<MediaFrameYuv>,
++}
++
++/// (kweb) The U and V planes of a video frame in YUV, and how its samples are turned into
++/// colours (by the renderer, on the graphics card). I420: a picture of one 8-bit channel
++/// for each. NV12: one picture of two channels, U and V, in `u_key`; `v_key` is None.
++#[derive(Clone, Copy, Debug, MallocSizeOf, PartialEq)]
++pub struct MediaFrameYuv {
++    pub u_key: webrender_api::ImageKey,
++    pub v_key: Option<webrender_api::ImageKey>,
++    #[ignore_malloc_size_of = "a plain value"]
++    pub color_space: webrender_api::YuvColorSpace,
++    #[ignore_malloc_size_of = "a plain value"]
++    pub color_range: webrender_api::ColorRange,
+ }
+ 
+ pub struct MediaMetadata {
+@@ -240,6 +278,8 @@
+ 
+ pub struct HTMLMediaData {
+     pub current_frame: Option<MediaFrame>,
++    /// (kweb) The poster frame that is to be shown, if that is a drawing.
++    pub vector_poster: Option<VectorImage>,
+     pub metadata: Option<MediaMetadata>,
+     pub poster_or_src_url: Option<ServoUrl>,
+ }
+@@ -279,20 +319,396 @@
+     }
+ }
+ 
++/// (kweb) What script has layout do for a view transition
++/// (<https://drafts.csswg.org/css-view-transitions-1/>), display list by display list.
++///
++/// The renderer can keep what it draws of a stacking context as a picture (a
++/// "snapshot", WebRender's `SnapshotInfo`) under an image key, and draw that picture
++/// wherever an image goes. A transition has pictures taken of the page and of the
++/// elements with a `view-transition-name` as they were, changes the page, and then
++/// shows the old pictures going over into pictures of the new state, which are
++/// taken anew with every frame and drawn in place of the elements themselves.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct ViewTransitionPaint {
++    pub captures: Vec<ViewTransitionCapture>,
++    /// What is drawn over the page, the first lowest.
++    pub groups: Vec<ViewTransitionGroup>,
++    /// The element that stands for `::view-transition`, the root of the transition's
++    /// tree of pseudo-elements. Its box is no part of the page's picture: it is drawn
++    /// after the page and over it.
++    pub layer: Option<style::dom::OpaqueNode>,
++}
++
++/// A part of the page of which the renderer takes a picture as it draws it.
++#[derive(Clone, Debug, PartialEq)]
++pub struct ViewTransitionCapture {
++    /// The element; `None` for the page as a whole, as the viewport shows it.
++    pub node: Option<style::dom::OpaqueNode>,
++    pub key: ImageKey,
++    /// Whether the part is left out of the page where it is, and drawn into its
++    /// picture alone.
++    pub detached: bool,
++}
++
++/// The old and the new picture of one named part, drawn over one another.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct ViewTransitionGroup {
++    pub old: Option<ViewTransitionPicture>,
++    pub new: Option<ViewTransitionPicture>,
++}
++
++/// A picture, where it is drawn in the viewport (in CSS pixels) and how see-through.
++#[derive(Clone, Debug, PartialEq)]
++pub struct ViewTransitionPicture {
++    pub key: ImageKey,
++    pub rect: euclid::default::Rect<f32>,
++    pub opacity: f32,
++}
++
+ pub trait LayoutFactory: Send + Sync {
+     fn create(&self, config: LayoutConfig) -> Box<dyn Layout>;
+ }
+ 
++/// (kweb) The colours of a highlight (`::highlight(name)`): of what is behind the text,
++/// and of the text if the highlight gives it another than it has.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct HighlightColors {
++    pub background: style::color::AbsoluteColor,
++    pub text: Option<style::color::AbsoluteColor>,
++    /// A line under the text in the text's own colour, this many pixels thick (0: none):
++    /// what an input method composes has one.
++    pub underline: u8,
++    /// A red wavy line under the text: a word that is in no dictionary.
++    pub misspelled: bool,
++}
++
++/// (kweb) A stretch of the text of a text node that a highlight marks: from this
++/// character of the node's text to that, in these colours.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct HighlightSegment {
++    pub node: OpaqueNode,
++    pub start: u32,
++    pub end: u32,
++    pub colors: HighlightColors,
++}
++
++/// (kweb) The highlights of one text node, in the order they are drawn.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct NodeHighlights {
++    segments: Vec<HighlightSegment>,
++    /// They follow each other in the text as well: what marks words mostly does. The ones
++    /// of a line are found at once then.
++    in_order: bool,
++}
++
++impl NodeHighlights {
++    pub fn push(&mut self, segment: HighlightSegment) {
++        self.in_order = self
++            .segments
++            .last()
++            .is_none_or(|last| self.in_order && last.start <= segment.start && last.end <= segment.end);
++        self.segments.push(segment);
++    }
++
++    /// Those that touch the text from this character to that.
++    pub fn at(&self, first: u32, last: u32) -> impl Iterator<Item = &HighlightSegment> {
++        let segments = if self.in_order {
++            let start = self.segments.partition_point(|segment| segment.end < first);
++            let end = self.segments.partition_point(|segment| segment.start <= last);
++            self.segments.get(start..end).unwrap_or_default()
++        } else {
++            &self.segments
++        };
++        segments.iter().filter(move |segment| segment.end >= first && segment.start <= last)
++    }
++}
++
++/// (kweb) What changed at an element, for asking which `:has()` anchors of the style
++/// sheets may see it ([`has_anchors`]).
++#[derive(Clone, Debug)]
++pub enum HasQuery<'a> {
++    /// An attribute of this name was set, changed or removed.
++    Attribute(&'a html5ever::LocalName),
++    /// The element had or has this class, or this id.
++    Class(&'a Atom),
++    Id(&'a Atom),
++    /// Text in the element changed (which only `:empty` can tell).
++    Text,
++    /// Nodes came to the element's children or went (what structural pseudo-classes
++    /// such as `:empty` or `:first-child` see). The elements that came or went are
++    /// asked about with the queries below, one by one.
++    Children,
++    /// An element that came or went: one of its name, of its attributes' names, of
++    /// its states (classes and ids are asked with `Class` and `Id`).
++    Type(&'a html5ever::LocalName),
++    AttributeName(&'a html5ever::LocalName),
++    State(ElementState),
++}
++
++/// (kweb) A selector of the style sheets, as [`HasAnchors`] keeps it.
++pub type HasSelector = selectors::parser::Selector<style::selector_parser::SelectorImpl>;
++
++/// (kweb) Which elements a `:has()` hangs on must be matched anew after a change
++/// ([`has_anchors`]): none, all those marked as anchors, or those of them that may
++/// match one of these compound selectors, the ones a `:has()` the change touches is
++/// in (by the parts of them that a name, an id or a class decides).
++#[derive(Clone, Debug, Default)]
++pub enum HasAnchors {
++    #[default]
++    None,
++    All,
++    Some(Vec<(HasSelector, usize)>),
++}
++
++impl HasAnchors {
++    /// More compound selectors than this and every anchor is matched anew.
++    const MOST: usize = 64;
++
++    pub fn is_none(&self) -> bool {
++        matches!(self, HasAnchors::None)
++    }
++
++    pub fn all(&mut self) {
++        *self = HasAnchors::All;
++    }
++
++    /// The compound selectors the `:has()` of each of `dependencies` is in, of those
++    /// whose own compound the changed element may match (`matches`).
++    fn add(
++        &mut self,
++        dependencies: &[style::invalidation::element::invalidation_map::Dependency],
++        matches: &dyn Fn(&HasSelector, usize) -> bool,
++    ) {
++        for dependency in dependencies {
++            if matches!(self, HasAnchors::All) {
++                return;
++            }
++            if !matches(&dependency.selector, dependency.selector_offset) {
++                continue;
++            }
++            self.add_anchors_of(dependency);
++        }
++    }
++
++    /// The compound selectors that the `:has()` around the one of `dependency` is in. A
++    /// selector in an `:is()` in the `:has()` (`a:has(b:is(.c .d))`, for `.c`) leads to the
++    /// compound of that `:is()` first.
++    fn add_anchors_of(
++        &mut self,
++        dependency: &style::invalidation::element::invalidation_map::Dependency,
++    ) {
++        use style::invalidation::element::invalidation_map::DependencyInvalidationKind;
++
++        let Some(next) = dependency.next.as_ref() else {
++            self.all();
++            return;
++        };
++        let is_in_has_itself = matches!(
++            dependency.invalidation_kind(),
++            DependencyInvalidationKind::Relative(_)
++        );
++        for outer in next.slice() {
++            if matches!(self, HasAnchors::All) {
++                return;
++            }
++            if !is_in_has_itself {
++                self.add_anchors_of(outer);
++                continue;
++            }
++            let list = match self {
++                HasAnchors::Some(list) => list,
++                _ => {
++                    *self = HasAnchors::Some(Vec::new());
++                    let HasAnchors::Some(list) = self else { unreachable!() };
++                    list
++                },
++            };
++            if list.len() >= Self::MOST {
++                self.all();
++                return;
++            }
++            if !list.iter().any(|(selector, offset)| {
++                *offset == outer.selector_offset && selector == &outer.selector
++            }) {
++                list.push((outer.selector.clone(), outer.selector_offset));
++            }
++        }
++    }
++}
++
++/// (kweb) Which `:has()` anchors among these rules may see what `query` says changed,
++/// added to `anchors`. By what the style system keeps for the selectors inside
++/// `:has()` (which Gecko's invalidation goes by): the classes, ids, names and
++/// attribute names in them, the states they look at, and for each the selector the
++/// `:has()` is in; `matches` tells whether the changed element may match a compound
++/// selector inside a `:has()` (the one a class or a name of it is in). A page whose
++/// sheet has `.page:has(.open) .x` had the whole page matched anew for any attribute
++/// set anywhere; then for any `tabindex` set and any element added anywhere, once any
++/// `:has()` had `:hover` in it.
++pub fn has_anchors(
++    data: &style::stylist::CascadeData,
++    query: &HasQuery<'_>,
++    quirks_mode: QuirksMode,
++    anchors: &mut HasAnchors,
++    matches: &dyn Fn(&HasSelector, usize) -> bool,
++) {
++    let more = data.relative_invalidation_map_attributes();
++    if !more.used || matches!(anchors, HasAnchors::All) {
++        return;
++    }
++    let map = data.relative_selector_invalidation_map();
++    match query {
++        HasQuery::Attribute(name) | HasQuery::AttributeName(name) => {
++            if let Some(dependencies) = map.other_attribute_affecting_selectors.get(*name) {
++                anchors.add(dependencies, matches);
++            }
++            if matches!(query, HasQuery::Attribute(_)) {
++                let text: &str = name;
++                // `:lang()` and `:dir()` go by an attribute of this element or of
++                // any above it.
++                if matches!(text, "lang" | "dir") {
++                    anchors.all();
++                }
++                // `:link` goes by `href`. Every other state is set where the attribute is
++                // handled, and tells of itself (`HasQuery::State`).
++                if text == "href" {
++                    for dependency in &more.kweb_state_dependencies {
++                        if dependency.state.intersects(ElementState::VISITED_OR_UNVISITED) {
++                            anchors.add(std::slice::from_ref(&dependency.dep), matches);
++                        }
++                    }
++                }
++            }
++        },
++        HasQuery::Class(class) => {
++            if let Some(dependencies) = map.class_to_selector.get(class, quirks_mode) {
++                anchors.add(dependencies, matches);
++            }
++        },
++        HasQuery::Id(id) => {
++            if let Some(dependencies) = map.id_to_selector.get(id, quirks_mode) {
++                anchors.add(dependencies, matches);
++            }
++        },
++        HasQuery::Text | HasQuery::Children => {
++            // `:empty` goes by the changed element itself, `:first-child` and the
++            // like by its children, which are not looked at here.
++            use style::invalidation::element::invalidation_map::TSStateForInvalidation;
++            for ts in &more.kweb_ts_dependencies {
++                if TSStateForInvalidation::EMPTY.contains(ts.state) {
++                    anchors.add(std::slice::from_ref(&ts.dep), matches);
++                } else if matches!(query, HasQuery::Children) {
++                    anchors.add(std::slice::from_ref(&ts.dep), &|_, _| true);
++                }
++            }
++        },
++        HasQuery::Type(name) => {
++            if let Some(dependencies) = more.type_to_selector.get(*name) {
++                anchors.add(dependencies, matches);
++            }
++            anchors.add(&more.any_to_selector, matches);
++            for ts in &more.kweb_ts_dependencies {
++                anchors.add(std::slice::from_ref(&ts.dep), matches);
++            }
++        },
++        HasQuery::State(state) => {
++            // (`:read-only` is matched as the absence of `:read-write`.)
++            let mut state = *state;
++            if state.contains(ElementState::READWRITE) {
++                state.insert(ElementState::READONLY);
++            }
++            for dependency in &more.kweb_state_dependencies {
++                if dependency.state.intersects(state) {
++                    anchors.add(std::slice::from_ref(&dependency.dep), matches);
++                }
++            }
++        },
++    }
++}
++
++/// (kweb) What script gives layout of a document that is laid out for paper, for what it
++/// draws ([`Layout::print`]).
++pub struct PrintRequest {
++    pub document: TrustedNodeAddress,
++    /// The sheets; `None` for the document of a frame, which is one picture as large as the
++    /// frame is on the paper.
++    pub settings: Option<kweb_print::Settings>,
++    pub backgrounds: bool,
++    /// The elements that are links, and where they lead.
++    pub links: Vec<(OpaqueNode, PrintLink)>,
++    /// The elements in the document that links lead to.
++    pub places: Vec<OpaqueNode>,
++    /// The pictures that are not the image cache's: of canvases and videos.
++    pub pixels: Vec<(ImageKey, kweb_print::Image)>,
++    pub origin: ImmutableOrigin,
++    pub animating_images: Arc<RwLock<AnimatingImages>>,
++}
++
++/// (kweb) Where a link leads.
++pub enum PrintLink {
++    Address(String),
++    Place(OpaqueNode),
++}
++
++/// (kweb) A document on paper.
++pub struct Printed {
++    pub picture: kweb_print::Picture,
++    pub sheets: Vec<kweb_print::Sheet>,
++    pub scale: f32,
++    /// Pictures that are not loaded and left out.
++    pub pending_images: Vec<PendingImage>,
++}
++
++/// (kweb) What [`Layout::query_styles_under_use`] says of the elements that a `<use>` shows.
++pub struct StylesUnderUse {
++    /// The style of each. None if the styles that they have where they are will do: the same
++    /// rules match, and no `var()` means something else.
++    pub styles: Option<Vec<Option<ServoArc<ComputedValues>>>>,
++    /// The names of the properties that rules set for each, of those that are passed down.
++    /// The others each has from the `<use>`.
++    pub declared: Rc<[Rc<[&'static str]>]>,
++}
++
++impl Default for StylesUnderUse {
++    fn default() -> Self {
++        Self {
++            styles: None,
++            declared: Rc::new([]),
++        }
++    }
++}
++
+ pub trait Layout {
+     /// Get a reference to this Layout's Stylo `Device` used to handle media queries and
+     /// resolve font metrics.
+     fn device(&self) -> &Device;
+ 
++    /// (kweb) Which `:has()` anchors the document's style sheets (the browser's, the
++    /// user's, the page's) make see what any of `queries` says changed, added to
++    /// `anchors` ([`has_anchors`]).
++    fn has_anchors(
++        &self,
++        queries: &[HasQuery<'_>],
++        anchors: &mut HasAnchors,
++        matches: &dyn Fn(&HasSelector, usize) -> bool,
++    );
++
++    /// (kweb) The number the document's tree has now, which goes up with every change
++    /// to it: told before a style is asked for, so that the styles kept of elements that
++    /// are not displayed (worked out when asked for, and kept until something changes)
++    /// are dropped when the tree has changed.
++    fn note_dom_version(&self, version: u64);
++
+     /// Set the theme on this [`Layout`]'s [`Device`]. The caller should also trigger a
+     /// new layout when this happens, though it can happen later. Returns `true` if the
+     /// [`Theme`] actually changed or `false` otherwise.
+     fn set_theme(&mut self, theme: Theme) -> bool;
+ 
++    /// (kweb) The colour schemes the page supports (`<meta name="color-scheme">`, as the bits of
++    /// Stylo's `ColorSchemeFlags`): what an element whose `color-scheme` is `normal` uses. The
++    /// caller restyles. Returns `true` if they changed.
++    fn set_page_color_scheme(&mut self, bits: u8) -> bool;
++
+     /// Set the [`ViewportDetails`] on this [`Layout`]'s [`Device`]. The caller should also
+     /// trigger a new layout when this happens, though it can happen later. Returns `true`
+     /// if the [`ViewportDetails`] actually changed or `false` otherwise.
+@@ -345,6 +761,10 @@
+         scroll_states: &FxHashMap<ExternalScrollId, LayoutVector2D>,
+     );
+ 
++    /// (kweb) Tells the renderer of the scrolls that script made and that wait for the next
++    /// update of the rendering: something that goes on from there is asked of it.
++    fn send_scrolls_now(&self);
++
+     /// Get the scroll offset of the given scroll node with id of [`ExternalScrollId`] or `None` if it does
+     /// not exist in the tree.
+     fn scroll_offset(&self, id: ExternalScrollId) -> Option<LayoutVector2D>;
+@@ -355,6 +775,63 @@
+     /// Marks that this layout needs to produce a new display list for rendering updates.
+     fn set_needs_new_display_list(&self);
+ 
++    /// (kweb) What a view transition has the next display lists do: which parts of the
++    /// page the renderer takes pictures of, and which pictures are drawn over the page.
++    /// `None` when no transition is at work.
++    fn set_view_transition(&self, transition: Option<ViewTransitionPaint>);
++
++    /// (kweb) The containers of type `scroll-state` in the boxes as they were last
++    /// built, with what the scroll positions as they are say of them. See
++    /// [`scroll_states`].
++    fn scroll_state_containers(&self) -> Vec<ScrollStateContainer>;
++
++    /// (kweb) The elements with `scroll-initial-target: nearest` in the boxes as they
++    /// were last built, in the order of the tree.
++    fn scroll_initial_targets(&self) -> Vec<OpaqueNode>;
++
++    /// (kweb) What the styles of the page under `root` say of scroll markers and scroll
++    /// buttons: nothing, without a look, as long as no style has asked for any.
++    fn query_scroll_marker_parts(
++        &self,
++        root: TrustedNodeAddress,
++        animations: DocumentAnimationSet,
++        animation_timeline_value: f64,
++    ) -> Vec<ScrollMarkerParts>;
++
++    /// (kweb) The colours that `::highlight(name)` gives the text in this element, if
++    /// a rule of the page has that pseudo-element for it. See [`HighlightSegment`].
++    fn query_highlight_colors(
++        &self,
++        element: TrustedNodeAddress,
++        name: style::selector_parser::PtName,
++        animations: DocumentAnimationSet,
++        animation_timeline_value: f64,
++    ) -> Option<HighlightColors>;
++
++    /// (kweb) The text that the highlights of the CSS Custom Highlight API mark now,
++    /// the ones to be drawn first first. Returns whether that is another than before:
++    /// the page is to be drawn anew then.
++    fn set_highlights(&self, segments: Vec<HighlightSegment>) -> bool;
++
++    /// (kweb) Notes the scroll states for the style engine and returns the containers
++    /// whose state is another now.
++    fn set_scroll_states(
++        &mut self,
++        states: FxHashMap<OpaqueNode, style::stylesheets::container_rule::ContainerScrollState>,
++    ) -> Vec<UntrustedNodeAddress>;
++
++    /// (kweb) Whether something has scrolled since the last layout that moves an anchor
++    /// (CSS anchor positioning) against a box that is placed by it: the page is to be
++    /// laid out again, which the next reflow that styles anything does.
++    fn anchors_scrolled(&self) -> bool;
++
++    /// (kweb) The style sheet a view transition gives its pseudo-elements, as the
++    /// user agent's (<https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet>):
++    /// where each group is and how large, and the animations from the old state.
++    /// It takes the place of the one set before; `None` takes it away. It is in the
++    /// stylist from the next restyle on.
++    fn set_view_transition_style(&self, css: Option<String>);
++
+     /// Returns the [`NodeRenderingType`] for this node and pseudo. This is used to determine
+     /// if a node is being rendered, delegating its rendering, or not being rendered at all.
+     fn node_rendering_type(
+@@ -369,6 +846,12 @@
+         root: TrustedNodeAddress,
+         possible_descendant: TrustedNodeAddress,
+     ) -> bool;
++    /// (kweb) Whether this document has had something in it that is not shown for a
++    /// `content-visibility: hidden` around it (a closed `<details>`); whether that has no boxes;
++    /// and that the next layout is to make them for all of it.
++    fn has_skipped_contents(&self) -> bool;
++    fn leaves_out_skipped_contents(&self) -> bool;
++    fn lay_out_skipped_contents(&self);
+     fn query_padding(&self, node: TrustedNodeAddress) -> Option<PhysicalSides<Au>>;
+     fn query_box_area(
+         &self,
+@@ -377,6 +860,25 @@
+         exclude_transform_and_inline: bool,
+     ) -> Option<Rect<Au, CSSPixel>>;
+     fn query_box_areas(&self, node: TrustedNodeAddress, area: BoxAreaType) -> CSSPixelRectVec;
++    /// (kweb) Whether the box of `node` is known to be farther than `margin` (in CSS
++    /// pixels) from what its document's viewport shows, with all that is in it, without
++    /// working out where it is: the stacking context tree left it out. 0 says
++    /// nothing; another number says that it is, and is the name of the box that was
++    /// left out with it in it. Given as `known` the next time, it answers without a
++    /// look at the node for as long as that box is left out and nothing in it has
++    /// changed. For the many targets of intersection observers that are far away.
++    fn query_far_from_viewport(&self, node: TrustedNodeAddress, margin: f32, known: u64) -> u64;
++    /// (kweb) Where all elements and texts of the page are, for a screen reader. As the page
++    /// was last laid out: this lays nothing out.
++    fn for_reader(&self) -> reader::ForReader;
++    /// (kweb) Where the text of a text node is: a rectangle for each stretch of it on a
++    /// line, cut down to the characters of `range` (offsets into the node's own text).
++    /// An empty range gives where a caret at that offset would be, with no width.
++    fn query_text_rects(
++        &self,
++        node: TrustedNodeAddress,
++        range: std::ops::Range<Utf32CodeUnits>,
++    ) -> CSSPixelRectVec;
+     fn query_client_rect(&self, node: TrustedNodeAddress) -> Rect<i32, CSSPixel>;
+     fn query_current_css_zoom(&self, node: TrustedNodeAddress) -> f32;
+     fn query_element_inner_outer_text(&self, node: TrustedNodeAddress) -> String;
+@@ -397,6 +899,54 @@
+         animation_timeline_value: f64,
+     ) -> String;
+ 
++    /// (kweb) The computed style of each of these elements, worked out now for one that
++    /// has none (what is inside something that is not displayed is not styled until it
++    /// is asked for). For the copy an `<svg>` is drawn from.
++    fn query_element_styles(
++        &self,
++        nodes: &[TrustedNodeAddress],
++        animations: DocumentAnimationSet,
++        animation_timeline_value: f64,
++    ) -> Vec<Option<ServoArc<ComputedValues>>>;
++
++    /// (kweb) The styles that elements of a drawing have under a `<use>` that shows them, where
++    /// the page's rules count as in a shadow tree with the first of `nodes` on top. `nodes`
++    /// are in tree order, `parents` says which of them each is in (none for the first),
++    /// `styles` are the styles they have where they are, and `around` is that of the `<use>`.
++    /// `variables_differ` says whether the custom properties are others there, which counts if a
++    /// rule has a `var()`; `anyway`, whether the styles are others there for something else.
++    #[expect(clippy::too_many_arguments)]
++    fn query_styles_under_use(
++        &self,
++        nodes: &[TrustedNodeAddress],
++        parents: &[Option<usize>],
++        styles: &[Option<ServoArc<ComputedValues>>],
++        around: &ServoArc<ComputedValues>,
++        variables_differ: bool,
++        anyway: bool,
++        animations: DocumentAnimationSet,
++        animation_timeline_value: f64,
++    ) -> StylesUnderUse;
++
++    /// (kweb) The `data:` URL of the copy that the inline `<svg>` with this id was last
++    /// drawn from, if it was drawn.
++    fn svg_picture_shown(&self, svg_id: uuid::Uuid) -> Option<ServoUrl>;
++
++    /// (kweb) The computed style of each of these elements of an SVG document that is
++    /// a picture (`<img src=x.svg>`, a favicon), by that document's own style sheets
++    /// (`css`, the text of its `<style>` elements in order) and the user agent's, in a
++    /// viewport of the picture's size. Not the page's sheets: the document is one of its
++    /// own, whose root is the `<svg>`. For the copy that the SVG renderer is given,
++    /// which reads no nested rules, `var()`, `calc()` or `@media`.
++    fn query_standalone_svg_styles(
++        &self,
++        nodes: &[TrustedNodeAddress],
++        css: &[String],
++        url: ServoUrl,
++        viewport_width: f32,
++        viewport_height: f32,
++    ) -> Vec<Option<ServoArc<ComputedValues>>>;
++
+     fn query_accesskit_node(&self, node: TrustedNodeAddress) -> Option<accesskit::Node>;
+ 
+     fn query_resolved_font_style(
+@@ -428,6 +978,29 @@
+     )>;
+     fn hit_test(&self, flags: HitTestFlags, point: LayoutPoint) -> HitTestResult;
+     fn query_effective_overflow(&self, node: TrustedNodeAddress) -> Option<AxesOverflow>;
++    /// (kweb) The fonts an element's text is drawn with, as JSON, for the developer
++    /// tools' font viewer (`query::process_used_fonts_query`).
++    fn query_used_fonts(&self, node: TrustedNodeAddress) -> String;
++
++    /// (kweb) From now on the document is styled for the medium `print`, in a viewport of
++    /// this size, until [`Self::end_printing`]; also for another size. Script has all of
++    /// it styled anew after this, and after `end_printing`.
++    fn begin_printing(&mut self, size: Size2D<f32, CSSPixel>);
++    /// (kweb) How large the area for the document is on a sheet, with what its `@page`
++    /// rules say. For a document that was laid out since `begin_printing`.
++    fn sheet_area(
++        &self,
++        document: TrustedNodeAddress,
++        settings: &kweb_print::Settings,
++    ) -> Size2D<f32, CSSPixel>;
++    /// (kweb) How far to the right the document reaches.
++    fn printed_width(&self) -> f32;
++    /// (kweb) What the document draws, cut into sheets.
++    fn print(&self, request: PrintRequest) -> Option<Printed>;
++    /// (kweb) The document is one for the screen again.
++    fn end_printing(&mut self);
++    /// (kweb) It was styled for the screen again: from now on what changes may move.
++    fn printing_is_over(&mut self);
+     fn stylist_mut(&mut self) -> &mut Stylist;
+ 
+     /// Set whether the accessibility tree should be constructed for this Layout.
+@@ -493,6 +1066,21 @@
+ 
+ pub type CSSPixelRectVec = Vec<Rect<Au, CSSPixel>>;
+ 
++/// (kweb) A style sheet of the embedder's, of the user agent's origin: it comes after
++/// the engine's own (`servo.css`), so what it says of a form control's look is what
++/// counts unless a page says otherwise, and any style sheet of a page's, a reset among
++/// them, still wins over it. Kite's makes the controls look as the desktop's do. To be
++/// set before the first page is laid out (a layout thread reads it once).
++static EMBEDDER_STYLESHEET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++
++pub fn set_embedder_stylesheet(css: String) {
++    let _ = EMBEDDER_STYLESHEET.set(css);
++}
++
++pub fn embedder_stylesheet() -> Option<&'static str> {
++    EMBEDDER_STYLESHEET.get().map(String::as_str)
++}
++
+ /// Whether or not this node is being rendered or delegates rendering according
+ /// to the HTML standard.
+ #[derive(Copy, Clone)]
+@@ -570,7 +1158,8 @@
+     Element(UntrustedNodeAddress, AxesOverflow, WritingMode),
+ }
+ 
+-#[derive(Debug, PartialEq)]
++// (kweb: Clone, for the second layout that container queries ask for.)
++#[derive(Clone, Debug, PartialEq)]
+ pub enum QueryMsg {
+     BoxArea,
+     BoxAreas,
+@@ -600,7 +1189,8 @@
+ /// Please do not add any other types of reflows. In general, all reflow should
+ /// go through the *update the rendering* step of the HTML specification. Exceptions
+ /// should have careful review.
+-#[derive(Debug, PartialEq)]
++// (kweb: Clone, for the second layout that container queries ask for.)
++#[derive(Clone, Debug, PartialEq)]
+ pub enum ReflowGoal {
+     /// A reflow has been requesting by the *update the rendering* step of the HTML
+     /// event loop. This nominally driven by the display's VSync.
+@@ -649,9 +1239,170 @@
+     }
+ }
+ 
++/// (kweb) How large the containers of container queries are: what the layout found
++/// when it last laid them out, for the style engine to answer `@container` by.
++///
++/// Style comes before layout, so a container's size is known a pass late. The layout
++/// says which containers changed size ([`ReflowResult::container_sizes_changed`]), and
++/// script has what is inside them styled again and laid out again.
++pub mod container_sizes {
++    use std::sync::LazyLock;
++    use std::sync::atomic::{AtomicBool, Ordering};
++
++    use app_units::Au;
++    use parking_lot::RwLock;
++    use rustc_hash::{FxHashMap, FxHashSet};
++    use style::dom::OpaqueNode;
++
++    static SIZES: LazyLock<RwLock<FxHashMap<OpaqueNode, (Au, Au)>>> =
++        LazyLock::new(Default::default);
++    /// Whether any style has asked for a container's size: before that the layout has
++    /// no need to look for containers.
++    static ASKED: AtomicBool = AtomicBool::new(false);
++
++    /// The width and height of the content box of a container, for the style engine.
++    pub fn get(node: OpaqueNode) -> Option<(Au, Au)> {
++        ASKED.store(true, Ordering::Relaxed);
++        SIZES.read().get(&node).copied()
++    }
++
++    pub fn asked() -> bool {
++        ASKED.load(Ordering::Relaxed)
++    }
++
++    /// After a layout: `now` is every container of one document and its size, `known`
++    /// the containers this document had the last time. Returns those whose size is new.
++    pub fn update(
++        known: &mut FxHashSet<OpaqueNode>,
++        now: FxHashMap<OpaqueNode, (Au, Au)>,
++    ) -> Vec<OpaqueNode> {
++        let mut sizes = SIZES.write();
++        for gone in known.iter().filter(|node| !now.contains_key(node)) {
++            sizes.remove(gone);
++        }
++        let mut changed = vec![];
++        for (node, size) in &now {
++            if sizes.insert(*node, *size) != Some(*size) {
++                changed.push(*node);
++            }
++        }
++        *known = now.into_keys().collect();
++        changed
++    }
++
++    /// A document goes: so do its containers.
++    pub fn forget(known: &FxHashSet<OpaqueNode>) {
++        let mut sizes = SIZES.write();
++        for node in known {
++            sizes.remove(node);
++        }
++    }
++}
++
++/// (kweb) Container queries of the scroll state (`@container scroll-state(stuck: top)`):
++/// what the style engine is told of a container of type `scroll-state`, as it was
++/// noted the last time. Script notes it ([`Layout::set_scroll_states`]) after a layout
++/// and after a scroll, from what the layout knows ([`Layout::scroll_state_containers`])
++/// and what it knows itself, and has what is inside a container whose state is another
++/// now styled again.
++pub mod scroll_states {
++    use std::sync::LazyLock;
++
++    use parking_lot::RwLock;
++    use rustc_hash::{FxHashMap, FxHashSet};
++    use style::dom::OpaqueNode;
++    use style::stylesheets::container_rule::ContainerScrollState;
++
++    static STATES: LazyLock<RwLock<FxHashMap<OpaqueNode, ContainerScrollState>>> =
++        LazyLock::new(Default::default);
++
++    /// The scroll state of a container, for the style engine.
++    pub fn get(node: OpaqueNode) -> ContainerScrollState {
++        STATES.read().get(&node).copied().unwrap_or_default()
++    }
++
++    /// `now` is every container of one document that is in a state, `known` those this
++    /// document had the last time. Returns those whose state is new.
++    pub fn update(
++        known: &mut FxHashSet<OpaqueNode>,
++        now: FxHashMap<OpaqueNode, ContainerScrollState>,
++    ) -> Vec<OpaqueNode> {
++        let mut states = STATES.write();
++        let mut changed = vec![];
++        for gone in known.iter().filter(|node| !now.contains_key(node)) {
++            if states.remove(gone).is_some_and(|state| !state.is_empty()) {
++                changed.push(*gone);
++            }
++        }
++        for (node, state) in &now {
++            if states.insert(*node, *state).unwrap_or_default() != *state {
++                changed.push(*node);
++            }
++        }
++        *known = now.into_keys().collect();
++        changed
++    }
++
++    /// A document goes: so do its containers.
++    pub fn forget(known: &FxHashSet<OpaqueNode>) {
++        let mut states = STATES.write();
++        for node in known {
++            states.remove(node);
++        }
++    }
++}
++
++/// (kweb) A container of type `scroll-state` with a box, and what the layout knows of
++/// its scroll state.
++pub struct ScrollStateContainer {
++    pub node: OpaqueNode,
++    /// Where it is stuck and where it can be scrolled to.
++    pub state: style::stylesheets::container_rule::ContainerScrollState,
++    /// The box it scrolls what is in it with, if it does: for the root element the
++    /// viewport's.
++    pub scroll_id: Option<ExternalScrollId>,
++    /// Whether it says where it wants to be in a box that snaps (`scroll-snap-align`).
++    pub snaps: bool,
++}
++
++/// (kweb) Scroll markers and scroll buttons
++/// (<https://drafts.csswg.org/css-overflow-5/#scroll-navigation>): what the styles of a
++/// page call for, for one element. See [`Layout::query_scroll_marker_parts`].
++pub struct ScrollMarkerParts {
++    /// The scroll container; or, with `target_group`, the element that has
++    /// `scroll-target-group: auto`.
++    pub node: OpaqueNode,
++    /// `scroll-marker-group`: whether the container has a group of markers, before it
++    /// (`false`) or after it (`true`).
++    pub group: Option<bool>,
++    /// The elements in the container that have a `::scroll-marker` with content, in
++    /// the order of the tree: those that this is the nearest scroll container of.
++    pub markers: Vec<OpaqueNode>,
++    /// Which `::scroll-button()` of the container has content, by the name it is
++    /// written with: the bits of `ScrollButtonDirections`.
++    pub buttons: u16,
++    /// The element has `scroll-target-group: auto`: the links in it are scroll markers.
++    pub target_group: bool,
++}
++
+ /// Information derived from a layout pass that needs to be returned to the script thread.
+ #[derive(Default)]
+ pub struct ReflowResult {
++    /// (kweb) The containers of container queries whose size this layout found to be
++    /// another than the styles were worked out with: what is inside them is to be
++    /// styled and laid out again. See [`container_sizes`].
++    pub container_sizes_changed: Vec<UntrustedNodeAddress>,
++    /// (kweb) The elements with a `::before`, an `::after` or a marker that shows a CSS
++    /// counter whose value is another now, and whose box this layout did not build: it
++    /// is to be built again.
++    pub counters_changed: Vec<UntrustedNodeAddress>,
++    /// (kweb) Text fields that this layout made a box for and whose inner tree is
++    /// not made yet: script makes it, and lays out again at once.
++    pub pending_ua_widgets: Vec<UntrustedNodeAddress>,
++    /// (kweb) No display list was made: an `<svg>` that nothing was drawn of yet has no copy to
++    /// be drawn from. Script makes the copy, and lays out again at once
++    /// (`ReflowRequest::new_svgs`).
++    pub waits_for_new_svgs: bool,
+     /// The phases that were run during this reflow.
+     pub reflow_phases_run: ReflowPhasesRun,
+     pub reflow_statistics: ReflowStatistics,
+@@ -684,6 +1435,9 @@
+     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+     pub struct ReflowPhasesRun: u8 {
+         const RanLayout = 1 << 0;
++        /// (kweb) Boxes animated by their transform alone were moved (their bound values
++        /// worked out anew): their geometry is another.
++        const MovedBoundBoxes = 1 << 1;
+         const BuiltStackingContextTree = 1 << 2;
+         const BuiltDisplayList = 1 << 3;
+         const UpdatedScrollNodeOffset = 1 << 4;
+@@ -692,13 +1446,18 @@
+         /// progressing to a new animated image frame.
+         const UpdatedImageData = 1 << 5;
+         const UpdatedAccessibilityTree = 1 << 6;
++        /// (kweb) New values for property bindings were sent, without a display list.
++        const UpdatedAnimatedValues = 1 << 7;
+     }
+ }
+ 
+ impl ReflowPhasesRun {
+     pub fn needs_frame(&self) -> bool {
+         self.intersects(
+-            Self::BuiltDisplayList | Self::UpdatedScrollNodeOffset | Self::UpdatedImageData,
++            Self::BuiltDisplayList |
++                Self::UpdatedScrollNodeOffset |
++                Self::UpdatedImageData |
++                Self::UpdatedAnimatedValues,
+         )
+     }
+ }
+@@ -735,6 +1494,10 @@
+     pub dirty_root: Option<TrustedNodeAddress>,
+     /// Whether the document's stylesheets have changed since the last script reflow.
+     pub stylesheets_changed: bool,
++    /// (kweb) Whether one of them has changed in itself (a rule through the CSSOM, its
++    /// `media`), and not only come or gone. Layout knows what those that come and go can
++    /// change, and everything is styled anew only for the others.
++    pub stylesheets_changed_in_place: bool,
+     /// Restyle snapshot map.
+     pub pending_restyles: Vec<(TrustedNodeAddress, PendingRestyle)>,
+ }
+@@ -753,6 +1516,22 @@
+     pub rooted_nodes_for_integrity_check: Option<FxHashSet<OpaqueNode>>,
+ }
+ 
++/// (kweb) The caret of editable content (`contenteditable`), worked out by script from
++/// the selection: text inputs paint theirs from their text's selection, editable content
++/// had none. A place between elements is given as an edge of a box (a `<br>` has one of
++/// no width, as tall as its line); an element with nothing in it as its own start.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum EditingCaret {
++    /// In a text node, before the character at this offset (of its own text).
++    InText(OpaqueNode, Utf32CodeUnits),
++    /// At the start of the element's first box.
++    BoxStart(OpaqueNode),
++    /// At the end of the element's box.
++    BoxEnd(OpaqueNode),
++    /// In an element with nothing shown in it: where its first line would start.
++    Empty(OpaqueNode),
++}
++
+ /// Information needed for a script-initiated reflow.
+ #[derive(Debug)]
+ pub struct ReflowRequest {
+@@ -779,6 +1558,13 @@
+     /// Whether or not this document has system focus and is the focused frame
+     /// in the frame tree.
+     pub frame_focused: bool,
++    /// (kweb) The nodes at which a turn of the wheel comes to a listener that may cancel
++    /// the scroll (`servo-script/dom/window/wheel_listeners.rs`): their boxes are marked in
++    /// the display list.
++    pub nodes_that_may_cancel_wheel: Option<Arc<FxHashSet<OpaqueNode>>>,
++    /// (kweb) Where the caret of the editable content that has the focus is, if a
++    /// collapsed selection is in it: see [`EditingCaret`].
++    pub editing_caret: Option<EditingCaret>,
+     /// Whether LCP computation should be halted for this reflow.
+     /// From <https://www.w3.org/TR/largest-contentful-paint/#limitations>:
+     /// > The LargestContentfulPaint ... algorithm halts ... inputs.
+@@ -790,11 +1576,31 @@
+     /// <https://www.w3.org/TR/paint-timing/#paint-timing-info>
+     pub paint_timing_info: PaintTimingInfo,
+     /// The current font context.
+-    pub document_context: WebFontDocumentContext,
++    /// (kweb) Only with a restyle, which alone loads fonts (new `@font-face` rules of a
++    /// sheet that changed): putting it together (the request's client with its network
++    /// partition key, the policy container, the preloads) was a good part of what a
++    /// reflow that had nothing to do cost, and script asks for hundreds of those a
++    /// second where it reads styles.
++    pub document_context: Option<WebFontDocumentContext>,
+     /// If an accessibility tree update is necessary, all the information needed to do the update.
+     pub accessibility: Option<ReflowRequestAccessibility>,
+     /// The nodes in the top layer in painting order.
+     pub new_top_layer: Vec<OpaqueNode>,
++    /// (kweb) What to do about `<svg>`s that nothing was drawn of yet.
++    pub new_svgs: NewSvgs,
++}
++
++/// (kweb) An `<svg>` is drawn from a copy that script makes once layout has met the element. A
++/// display list made before that shows an empty place, and may be on the screen for a frame.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub enum NewSvgs {
++    /// A display list is made all the same.
++    #[default]
++    Draw,
++    /// If this layout meets one, no display list is made (`ReflowResult::waits_for_new_svgs`).
++    WaitFor,
++    /// Script knows of one that an earlier layout met: no display list is made.
++    Known,
+ }
+ 
+ impl ReflowRequest {
+@@ -803,6 +1609,13 @@
+             .as_ref()
+             .is_some_and(|restyle| restyle.stylesheets_changed)
+     }
++
++    /// (kweb) See [`ReflowRequestRestyle::stylesheets_changed_in_place`].
++    pub fn stylesheets_changed_in_place(&self) -> bool {
++        self.restyle
++            .as_ref()
++            .is_some_and(|restyle| restyle.stylesheets_changed_in_place)
++    }
+ }
+ 
+ /// A pending restyle.
+@@ -981,6 +1794,23 @@
+ pub struct HitTestResult {
+     pub items: Vec<HitTestResultItem>,
+     pub dom_position_for_selection: Option<(OpaqueNode, Utf32CodeUnitsOrNodeOffset)>,
++    /// (kweb) The place in the document that the point stands for, not only in text: with
++    /// this script finds where a selection begins and ends that is not in a text field
++    /// (`Window::hit_test_from_point_in_viewport`).
++    pub place_for_selection: Option<(OpaqueNode, PlaceForSelection)>,
++}
++
++/// (kweb) Which place [`HitTestResult::place_for_selection`] means by its node.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum PlaceForSelection {
++    /// In the text node, before the character at this offset.
++    InText(Utf32CodeUnits),
++    /// Before the node: a picture, or a field.
++    Before,
++    /// After the node: a picture, or a field.
++    After,
++    /// In an element with nothing in it that could be selected.
++    Inside,
+ }
+ 
+ /// Describe an item that matched a hit-test query.
+@@ -995,6 +1825,61 @@
+     /// The [`Cursor`] that's defined on the item that is hit by this
+     /// hit test result.
+     pub cursor: Cursor,
++    /// (kweb) For an `<svg>` of the page: what is in it is drawn as one picture, and script
++    /// finds out what of it is under the point (`dom::svg::hit`).
++    pub svg: Option<HitTestSvg>,
++}
++
++/// (kweb) See [`HitTestResultItem::svg`].
++#[derive(Debug)]
++pub struct HitTestSvg {
++    /// Its content box, from the corner of its border box.
++    pub content: Rect<f32, CSSPixel>,
++    /// Whether it is under the point also where nothing in it is. Not so with
++    /// `pointer-events: none`, or hidden; what is in it may have other values.
++    pub is_hit_itself: bool,
++}
++
++/// The [`Cursor`] a value of the `cursor` property stands for.
++pub fn cursor(kind: CursorKind, auto_cursor: Cursor) -> Cursor {
++    match kind {
++        CursorKind::Auto => auto_cursor,
++        CursorKind::None => Cursor::None,
++        CursorKind::Default => Cursor::Default,
++        CursorKind::Pointer => Cursor::Pointer,
++        CursorKind::ContextMenu => Cursor::ContextMenu,
++        CursorKind::Help => Cursor::Help,
++        CursorKind::Progress => Cursor::Progress,
++        CursorKind::Wait => Cursor::Wait,
++        CursorKind::Cell => Cursor::Cell,
++        CursorKind::Crosshair => Cursor::Crosshair,
++        CursorKind::Text => Cursor::Text,
++        CursorKind::VerticalText => Cursor::VerticalText,
++        CursorKind::Alias => Cursor::Alias,
++        CursorKind::Copy => Cursor::Copy,
++        CursorKind::Move => Cursor::Move,
++        CursorKind::NoDrop => Cursor::NoDrop,
++        CursorKind::NotAllowed => Cursor::NotAllowed,
++        CursorKind::Grab => Cursor::Grab,
++        CursorKind::Grabbing => Cursor::Grabbing,
++        CursorKind::EResize => Cursor::EResize,
++        CursorKind::NResize => Cursor::NResize,
++        CursorKind::NeResize => Cursor::NeResize,
++        CursorKind::NwResize => Cursor::NwResize,
++        CursorKind::SResize => Cursor::SResize,
++        CursorKind::SeResize => Cursor::SeResize,
++        CursorKind::SwResize => Cursor::SwResize,
++        CursorKind::WResize => Cursor::WResize,
++        CursorKind::EwResize => Cursor::EwResize,
++        CursorKind::NsResize => Cursor::NsResize,
++        CursorKind::NeswResize => Cursor::NeswResize,
++        CursorKind::NwseResize => Cursor::NwseResize,
++        CursorKind::ColResize => Cursor::ColResize,
++        CursorKind::RowResize => Cursor::RowResize,
++        CursorKind::AllScroll => Cursor::AllScroll,
++        CursorKind::ZoomIn => Cursor::ZoomIn,
++        CursorKind::ZoomOut => Cursor::ZoomOut,
++    }
+ }
+ 
+ #[derive(Debug, Default, MallocSizeOf)]
+@@ -1099,7 +1984,7 @@
+     use std::sync::Arc;
+     use std::time::Duration;
+ 
+-    use pixels::{CorsStatus, ImageFrame, ImageMetadata, PixelFormat, RasterImage, Repeat};
++    use pixels::{CorsStatus, ImageFrame, ImageMetadata, OwnSize, PixelFormat, RasterImage, Repeat};
+ 
+     use crate::ImageAnimationState;
+ 
+@@ -1117,6 +2002,7 @@
+             metadata: ImageMetadata {
+                 width: 100,
+                 height: 100,
++                own_size: OwnSize::Whole,
+             },
+             format: PixelFormat::BGRA8,
+             id: None,
+@@ -1159,6 +2045,7 @@
+             metadata: ImageMetadata {
+                 width: 100,
+                 height: 100,
++                own_size: OwnSize::Whole,
+             },
+             format: PixelFormat::BGRA8,
+             id: None,
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-layout-api/reader.rs b/servo-layout-api/reader.rs
+--- a/servo-layout-api/reader.rs
++++ b/servo-layout-api/reader.rs
+@@ -0,0 +1,51 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) What a screen reader is told of the layout: where the elements and texts of a
++//! page are, and what the texts are as they are shown (`Layout::for_reader`).
++
++pub use kweb_access::page::{Line, Lines, Rect};
++use rustc_hash::FxHashMap;
++use style::dom::OpaqueNode;
++
++/// Whose text it is: the page's own, or what comes with an element.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub enum ReaderPart {
++    Own,
++    Before,
++    After,
++    Marker,
++}
++
++/// The box of an element.
++#[derive(Clone, Debug, Default)]
++pub struct ReaderBox {
++    /// Around all its parts, in the page as laid out, with nothing scrolled.
++    pub rect: Rect,
++    /// How far what is in it is from its corner.
++    pub inset: (f32, f32),
++    /// The box it is scrolled with; `None`: the page.
++    pub inside: Option<OpaqueNode>,
++    /// It does not go with the page when that is scrolled.
++    pub fixed: bool,
++    /// What is in it can be scrolled.
++    pub scrolls: bool,
++    pub lines: Lines,
++    pub starts_line: bool,
++}
++
++/// A text as it is shown.
++#[derive(Clone, Debug, Default)]
++pub struct ReaderText {
++    pub text: String,
++    pub lines: Vec<Line>,
++    pub inside: Option<OpaqueNode>,
++    pub fixed: bool,
++}
++
++#[derive(Default)]
++pub struct ForReader {
++    pub boxes: FxHashMap<OpaqueNode, ReaderBox>,
++    pub texts: FxHashMap<(OpaqueNode, ReaderPart), ReaderText>,
++}

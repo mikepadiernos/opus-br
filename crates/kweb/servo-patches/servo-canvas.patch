@@ -1,0 +1,1036 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-canvas/backend.rs b/servo-canvas/backend.rs
+--- a/servo-canvas/backend.rs
++++ b/servo-canvas/backend.rs
+@@ -49,7 +49,7 @@
+         transform: Transform2D<f64>,
+     );
+     fn draw_surface_with_shadow(
+-        &self,
++        &mut self,
+         surface: Self::SourceSurface,
+         dest: &Point2D<f32>,
+         shadow_options: ShadowOptions,
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-canvas/canvas_data.rs b/servo-canvas/canvas_data.rs
+--- a/servo-canvas/canvas_data.rs
++++ b/servo-canvas/canvas_data.rs
+@@ -5,10 +5,11 @@
+ use euclid::default::{Point2D, Rect, Size2D, Transform2D};
+ use malloc_size_of::MallocSizeOfOps;
+ use paint_api::CrossProcessPaintApi;
+-use pixels::Snapshot;
++use pixels::{Snapshot, SnapshotAlphaMode};
+ use profile_traits::mem::Report;
+ use servo_base::Epoch;
+ use servo_canvas_traits::canvas::*;
++use style::color::AbsoluteColor;
+ use webrender_api::ImageKey;
+ 
+ use crate::backend::GenericDrawTarget;
+@@ -27,6 +28,9 @@
+     draw_target: DrawTarget,
+     paint_api: CrossProcessPaintApi,
+     image_key: Option<ImageKey>,
++    /// (kweb) `getContext("2d", { alpha: false })`: the bitmap is black where nothing is drawn,
++    /// and never anything but opaque.
++    opaque: bool,
+ }
+ 
+ impl<DrawTarget: GenericDrawTarget> CanvasData<DrawTarget> {
+@@ -38,6 +42,41 @@
+             draw_target: DrawTarget::new(size.max(MIN_WR_IMAGE_SIZE).cast()),
+             paint_api,
+             image_key: None,
++            opaque: false,
++        }
++    }
++
++    pub(crate) fn set_opaque(&mut self) {
++        self.opaque = true;
++        self.fill_black(None, CompositionStyle::SourceOver);
++    }
++
++    /// (kweb) A rectangle on the canvas, or all of it (in the clip).
++    fn fill_black(
++        &mut self,
++        rect: Option<(&Rect<f32>, Transform2D<f64>)>,
++        composition_style: CompositionStyle,
++    ) {
++        let whole = Rect::from_size(self.draw_target.get_size().to_f32());
++        let (rect, transform) = rect.unwrap_or((&whole, Transform2D::identity()));
++        self.draw_target.fill_rect(
++            rect,
++            FillOrStrokeStyle::Color(AbsoluteColor::BLACK),
++            CompositionOptions {
++                alpha: 1.0,
++                composition_operation: CompositionOrBlending::Composition(composition_style),
++            },
++            transform,
++        );
++    }
++
++    /// (kweb) After something was drawn: only drawing over what is there leaves an opaque
++    /// canvas opaque. What came to be clear shows black.
++    pub(crate) fn stay_opaque(&mut self, composition_options: CompositionOptions) {
++        if self.opaque &&
++            composition_options.composition_operation != CompositionOrBlending::default()
++        {
++            self.fill_black(None, CompositionStyle::DestinationOver);
+         }
+     }
+ 
+@@ -129,10 +168,29 @@
+         text_bounds: Rect<f64>,
+         text_runs: Vec<TextRun>,
+         fill_or_stroke_style: FillOrStrokeStyle,
+-        _shadow_options: ShadowOptions,
++        shadow_options: ShadowOptions,
+         composition_options: CompositionOptions,
+         transform: Transform2D<f64>,
+     ) {
++        // (kweb) Text has a shadow too, as paths have (below): none was drawn.
++        if shadow_options.need_to_draw_shadow() {
++            let bounds = text_shadow_bounds(&text_bounds, &text_runs, 0.0).cast();
++            self.draw_with_shadow(
++                &bounds,
++                shadow_options,
++                composition_options,
++                transform,
++                |new_draw_target, transform| {
++                    new_draw_target.fill_text(
++                        text_runs,
++                        fill_or_stroke_style,
++                        composition_options,
++                        transform,
++                    );
++                },
++            );
++            return;
++        }
+         self.maybe_bound_shape_with_pattern(
+             fill_or_stroke_style,
+             composition_options,
+@@ -152,10 +210,31 @@
+         text_runs: Vec<TextRun>,
+         fill_or_stroke_style: FillOrStrokeStyle,
+         line_options: LineOptions,
+-        _shadow_options: ShadowOptions,
++        shadow_options: ShadowOptions,
+         composition_options: CompositionOptions,
+         transform: Transform2D<f64>,
+     ) {
++        // (kweb)
++        if shadow_options.need_to_draw_shadow() {
++            let bounds =
++                text_shadow_bounds(&text_bounds, &text_runs, stroke_reach(&line_options)).cast();
++            self.draw_with_shadow(
++                &bounds,
++                shadow_options,
++                composition_options,
++                transform,
++                |new_draw_target, transform| {
++                    new_draw_target.stroke_text(
++                        text_runs,
++                        fill_or_stroke_style,
++                        line_options,
++                        composition_options,
++                        transform,
++                    );
++                },
++            );
++            return;
++        }
+         self.maybe_bound_shape_with_pattern(
+             fill_or_stroke_style,
+             composition_options,
+@@ -211,6 +290,15 @@
+     }
+ 
+     pub(crate) fn clear_rect(&mut self, rect: &Rect<f32>, transform: Transform2D<f64>) {
++        if self.opaque {
++            let whole = Rect::from_size(self.draw_target.get_size().to_f32());
++            if transform == Transform2D::identity() && rect.contains_rect(&whole) {
++                // (Nothing of what waits to be drawn is seen any more.)
++                self.draw_target.clear_rect(rect, transform);
++            }
++            self.fill_black(Some((rect, transform)), CompositionStyle::SourceOver);
++            return;
++        }
+         self.draw_target.clear_rect(rect, transform);
+     }
+ 
+@@ -228,8 +316,11 @@
+         }
+ 
+         if shadow_options.need_to_draw_shadow() {
++            // (kweb) The line is half on the outside of the rectangle: the picture of
++            // it has room for that.
++            let reach = stroke_reach(&line_options) as f32;
+             self.draw_with_shadow(
+-                rect,
++                &rect.inflate(reach, reach),
+                 shadow_options,
+                 composition_options,
+                 transform,
+@@ -267,7 +358,7 @@
+         path: &Path,
+         fill_rule: FillRule,
+         style: FillOrStrokeStyle,
+-        _shadow_options: ShadowOptions,
++        shadow_options: ShadowOptions,
+         composition_options: CompositionOptions,
+         transform: Transform2D<f64>,
+     ) {
+@@ -275,6 +366,21 @@
+             return; // Paint nothing if gradient size is zero.
+         }
+ 
++        // (kweb) A filled path has a shadow, as a rectangle has: none was drawn.
++        if shadow_options.need_to_draw_shadow() {
++            let bounds = path.bounding_box().inflate(1.0, 1.0).cast();
++            self.draw_with_shadow(
++                &bounds,
++                shadow_options,
++                composition_options,
++                transform,
++                |new_draw_target, transform| {
++                    new_draw_target.fill(path, fill_rule, style, composition_options, transform);
++                },
++            );
++            return;
++        }
++
+         self.maybe_bound_shape_with_pattern(
+             style,
+             composition_options,
+@@ -293,7 +399,7 @@
+         path: &Path,
+         style: FillOrStrokeStyle,
+         line_options: LineOptions,
+-        _shadow_options: ShadowOptions,
++        shadow_options: ShadowOptions,
+         composition_options: CompositionOptions,
+         transform: Transform2D<f64>,
+     ) {
+@@ -301,6 +407,22 @@
+             return; // Paint nothing if gradient size is zero.
+         }
+ 
++        // (kweb) So has a stroked one.
++        if shadow_options.need_to_draw_shadow() {
++            let reach = stroke_reach(&line_options) + 1.0;
++            let bounds = path.bounding_box().inflate(reach, reach).cast();
++            self.draw_with_shadow(
++                &bounds,
++                shadow_options,
++                composition_options,
++                transform,
++                |new_draw_target, transform| {
++                    new_draw_target.stroke(path, style, line_options, composition_options, transform);
++                },
++            );
++            return;
++        }
++
+         self.maybe_bound_shape_with_pattern(
+             style,
+             composition_options,
+@@ -333,6 +455,9 @@
+         self.draw_target = self
+             .draw_target
+             .create_similar_draw_target(&Size2D::new(size.width, size.height).cast());
++        if self.opaque {
++            self.fill_black(None, CompositionStyle::SourceOver);
++        }
+ 
+         self.update_image_rendering(None);
+     }
+@@ -354,8 +479,15 @@
+     }
+ 
+     /// <https://html.spec.whatwg.org/multipage/#dom-context-2d-putimagedata>
+-    pub(crate) fn put_image_data(&mut self, snapshot: Snapshot, rect: Rect<u32>) {
++    pub(crate) fn put_image_data(&mut self, mut snapshot: Snapshot, rect: Rect<u32>) {
+         assert_eq!(rect.size, snapshot.size());
++        if self.opaque {
++            let format = snapshot.format();
++            snapshot.transform(SnapshotAlphaMode::Transparent { premultiplied: true }, format);
++            for pixel in snapshot.as_raw_bytes_mut().chunks_exact_mut(4) {
++                pixel[3] = 255;
++            }
++        }
+         let source_surface = self
+             .draw_target
+             .create_source_surface_from_data(snapshot)
+@@ -375,7 +507,7 @@
+     }
+ 
+     fn draw_with_shadow<F>(
+-        &self,
++        &mut self,
+         rect: &Rect<f32>,
+         shadow_options: ShadowOptions,
+         composition_options: CompositionOptions,
+@@ -384,7 +516,12 @@
+     ) where
+         F: FnOnce(&mut DrawTarget, Transform2D<f64>),
+     {
+-        let shadow_src_rect = transform.outer_transformed_rect(&rect.cast());
++        // (kweb) Whole pixels: the picture of the shape was a pixel short where its
++        // edge was within one.
++        let shadow_src_rect = transform.outer_transformed_rect(&rect.cast()).round_out();
++        if shadow_src_rect.is_empty() {
++            return;
++        }
+         // Because this comes from the rect on f32 precision, casting it down should be ok.
+         let mut new_draw_target = self.create_draw_target_for_shadow(&shadow_src_rect.cast());
+         let shadow_transform = transform
+@@ -529,3 +666,35 @@
+         )
+     }
+ }
++
++/// (kweb) How far a stroke reaches beyond the outline it follows: half its width, and
++/// at a pointed corner up to the mitre limit times that.
++fn stroke_reach(line_options: &LineOptions) -> f64 {
++    line_options.width / 2.0 * line_options.miter_limit.max(1.5)
++}
++
++/// (kweb) The part of the canvas a text is drawn in, for the picture its shadow is made
++/// from. `text_bounds` is right across and, down, mirrored at the baseline (it is
++/// measured with the letters' tops upward), so the height is taken from where the
++/// glyphs stand: a line of the font's size and a half above each and three quarters
++/// below, which holds any letter of the font, with `reach` more all round.
++fn text_shadow_bounds(text_bounds: &Rect<f64>, text_runs: &[TextRun], reach: f64) -> Rect<f64> {
++    let (mut top, mut bottom, mut widest) = (f64::MAX, f64::MIN, 0f64);
++    for run in text_runs {
++        let size = run.pt_size as f64;
++        widest = widest.max(size);
++        for glyph in &run.glyphs_and_positions {
++            let baseline = glyph.point.y as f64;
++            top = top.min(baseline - 1.5 * size);
++            bottom = bottom.max(baseline + 0.75 * size);
++        }
++    }
++    if top > bottom {
++        return *text_bounds;
++    }
++    let side = widest / 2.0 + reach;
++    Rect::new(
++        Point2D::new(text_bounds.min_x() - side, top - reach),
++        Size2D::new(text_bounds.width() + 2.0 * side, bottom - top + 2.0 * reach),
++    )
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-canvas/canvas_paint_thread.rs b/servo-canvas/canvas_paint_thread.rs
+--- a/servo-canvas/canvas_paint_thread.rs
++++ b/servo-canvas/canvas_paint_thread.rs
+@@ -42,7 +42,13 @@
+     pub fn start(
+         paint_api: CrossProcessPaintApi,
+         mem_profiler_chan: ProfilerChan,
+-    ) -> (Sender<ConstellationCanvasMsg>, GenericSender<CanvasMsg>) {
++    ) -> (
++        Sender<ConstellationCanvasMsg>,
++        GenericSender<CanvasMsg>,
++        Sender<CanvasMsg>,
++    ) {
++        // (kweb) What page processes send, once that is found to be theirs to send.
++        let (page_sender, page_receiver) = unbounded::<CanvasMsg>();
+         let (ipc_sender, ipc_receiver) = generic_channel::channel::<CanvasMsg>().unwrap();
+         let msg_receiver = ipc_receiver.route_preserving_errors();
+         let (create_sender, create_receiver) = unbounded();
+@@ -73,6 +79,15 @@
+                                 },
+                             }
+                         }
++                        recv(page_receiver) -> msg => {
++                            let Ok((canvas_id, command)) = msg else {
++                                break;
++                            };
++                            // (One that is given up already, or never was: nothing.)
++                            if canvas_paint_thread.canvases.contains_key(&canvas_id) {
++                                canvas_paint_thread.process_command(command, canvas_id);
++                            }
++                        }
+                         recv(create_receiver) -> msg => {
+                             match msg {
+                                 Ok(ConstellationCanvasMsg::Create { sender: creator, size }) => {
+@@ -98,7 +113,7 @@
+             })
+             .expect("Thread spawning failed");
+ 
+-        (create_sender, ipc_sender)
++        (create_sender, ipc_sender, page_sender)
+     }
+ 
+     #[servo_tracing::instrument(skip_all)]
+@@ -128,6 +143,30 @@
+         fields(message = message.to_string())
+     )]
+     fn process_command(&mut self, message: CanvasCommand, canvas_id: CanvasId) {
++        // (kweb) What is drawn on a canvas of a context with `alpha: false`, and how.
++        let drawn = match &message {
++            CanvasCommand::FillText(_, _, _, _, composition_options, _) |
++            CanvasCommand::StrokeText(_, _, _, _, _, composition_options, _) |
++            CanvasCommand::FillRect(_, _, _, composition_options, _) |
++            CanvasCommand::StrokeRect(_, _, _, _, composition_options, _) |
++            CanvasCommand::FillPath(_, _, _, _, composition_options, _) |
++            CanvasCommand::StrokePath(_, _, _, _, composition_options, _) |
++            CanvasCommand::DrawImage(_, _, _, _, _, composition_options, _) |
++            CanvasCommand::DrawEmptyImage(_, _, _, _, composition_options, _) => {
++                Some((canvas_id, *composition_options))
++            },
++            CanvasCommand::DrawImageInOther(other, _, _, _, _, composition_options, _) => {
++                Some((*other, *composition_options))
++            },
++            _ => None,
++        };
++        self.follow_command(message, canvas_id);
++        if let Some((canvas_id, composition_options)) = drawn {
++            self.canvas(canvas_id).stay_opaque(composition_options);
++        }
++    }
++
++    fn follow_command(&mut self, message: CanvasCommand, canvas_id: CanvasId) {
+         match message {
+             CanvasCommand::Recreate(size) => self.canvas(canvas_id).recreate(size),
+             CanvasCommand::Destroy => {
+@@ -313,6 +352,20 @@
+             CanvasCommand::UpdateImage(canvas_epoch) => {
+                 self.canvas(canvas_id).update_image_rendering(canvas_epoch);
+             },
++            // (kweb)
++            CanvasCommand::CommitFrame(placeholder, size, origin_clean, worker) => {
++                if pixels::placeholder::is_there(placeholder) {
++                    let picture = self.canvas(canvas_id).read_pixels(None);
++                    pixels::placeholder::commit(placeholder, size, origin_clean, Some(picture));
++                }
++                if let Some(worker) = worker {
++                    let _ = worker.send(WorkerAnimationFrameTick::FramePainted);
++                }
++            },
++            CanvasCommand::Reached(sender) => {
++                let _ = sender.send(());
++            },
++            CanvasCommand::SetOpaque => self.canvas(canvas_id).set_opaque(),
+             CanvasCommand::PopClips(clips) => self.canvas(canvas_id).pop_clips(clips),
+             CanvasCommand::ProcessBatchMessages(messages) => {
+                 for message in messages {
+@@ -626,6 +679,22 @@
+         }
+     }
+ 
++    fn stay_opaque(&mut self, composition_options: CompositionOptions) {
++        match self {
++            #[cfg(feature = "vello")]
++            Canvas::Vello(canvas_data) => canvas_data.stay_opaque(composition_options),
++            Canvas::VelloCPU(canvas_data) => canvas_data.stay_opaque(composition_options),
++        }
++    }
++
++    fn set_opaque(&mut self) {
++        match self {
++            #[cfg(feature = "vello")]
++            Canvas::Vello(canvas_data) => canvas_data.set_opaque(),
++            Canvas::VelloCPU(canvas_data) => canvas_data.set_opaque(),
++        }
++    }
++
+     fn recreate(&mut self, size: Option<Size2D<u64>>) {
+         match self {
+             #[cfg(feature = "vello")]
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-canvas/Cargo.toml b/servo-canvas/Cargo.toml
+--- a/servo-canvas/Cargo.toml
++++ b/servo-canvas/Cargo.toml
+@@ -58,6 +58,10 @@
+ version = "0.5"
+ optional = true
+ 
++[dependencies.glifo]
++version = "0.3.0"
++default-features = false
++
+ [dependencies.kurbo]
+ version = "0.13.1"
+ features = ["euclid"]
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-canvas/vello_backend.rs b/servo-canvas/vello_backend.rs
+--- a/servo-canvas/vello_backend.rs
++++ b/servo-canvas/vello_backend.rs
+@@ -373,7 +373,7 @@
+     }
+ 
+     fn draw_surface_with_shadow(
+-        &self,
++        &mut self,
+         _surface: Vec<u8>,
+         _dest: &Point2D<f32>,
+         _shadow_options: ShadowOptions,
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-canvas/vello_cpu_backend.rs b/servo-canvas/vello_cpu_backend.rs
+--- a/servo-canvas/vello_cpu_backend.rs
++++ b/servo-canvas/vello_cpu_backend.rs
+@@ -30,6 +30,52 @@
+     static SHARED_FONT_CACHE: RefCell<HashMap<FontIdentifier, peniko::FontData>> = RefCell::default();
+ }
+ 
++/// (kweb) How much wider and higher a letter gets that is made bold, for a font of this
++/// size: what WebRender does with the text of the page (`mozilla_glyphslot_embolden_less`).
++fn growth_of_bold(text_run: &TextRun) -> f32 {
++    if text_run.font.is_made_bold {
++        text_run.pt_size / 48.
++    } else {
++        0.
++    }
++}
++
++/// (kweb) Sets what makes the letters those of the font that was asked for: its size, its
++/// place on the axes of a variable font, and what is made up for want of a bold or an
++/// italic face.
++fn with_look_of_font<'a, B: glifo::GlyphRunBackend<'a>>(
++    run: glifo::GlyphRunBuilder<'a, B>,
++    text_run: &'a TextRun,
++) -> glifo::GlyphRunBuilder<'a, B> {
++    let mut run = run
++        .font_size(text_run.pt_size)
++        .normalized_coords(&text_run.font.axis_positions);
++    let growth = growth_of_bold(text_run) as f64;
++    if growth > 0. {
++        let on_each_side = kurbo::Diagonal2::new(growth / 2., growth / 2.);
++        run = run.font_embolden(glifo::FontEmbolden::new(on_each_side));
++    }
++    if text_run.font.is_made_slanted {
++        let angle = webrender_api::SyntheticItalics::enabled().to_radians() as f64;
++        run = run.glyph_transform(kurbo::Affine::skew(-angle.tan(), 0.));
++    }
++    run
++}
++
++/// (kweb) The glyphs of a run where they are to be drawn. (A letter made bold stays on the
++/// line and where it begins; it grows upwards and to the right.)
++fn glyphs_of(text_run: &TextRun) -> impl Iterator<Item = vello_cpu::Glyph> + Clone + '_ {
++    let shift = growth_of_bold(text_run) / 2.;
++    text_run
++        .glyphs_and_positions
++        .iter()
++        .map(move |glyph_and_position| vello_cpu::Glyph {
++            id: glyph_and_position.id,
++            x: glyph_and_position.point.x + shift,
++            y: glyph_and_position.point.y - shift,
++        })
++}
++
+ #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+ enum State {
+     /// Scene is drawing. It will be consumed when rendered.
+@@ -52,8 +98,10 @@
+     ctx: vello_cpu::RenderContext,
+     resources: vello_cpu::Resources,
+     pixmap: vello_cpu::Pixmap,
+-    clips: Vec<(Path, kurbo::Affine)>,
++    clips: Vec<(Path, kurbo::Affine, peniko::Fill)>,
+     state: State,
++    /// (kweb) How many `copy_surface` are among what waits to be drawn.
++    puts_in_scene: u32,
+ }
+ 
+ impl VelloCPUDrawTarget {
+@@ -68,22 +116,48 @@
+             f(self);
+             return;
+         }
+-        self.ctx.push_blend_layer(composition_operation.convert());
+-        f(self);
++        if self.clips.is_empty() {
++            self.ctx.push_blend_layer(composition_operation.convert());
++            f(self);
++            self.ctx.pop_layer();
++            return;
++        }
++        // (kweb) Within the clip, and with what the canvas has there. The layer has the shape of
++        // the clip (what is pushed is cut to it), so what is drawn in it is not cut again: its
++        // edges would be thinner than the clip's.
++        let transform = *self.ctx.transform();
++        self.ctx.set_transform(kurbo::Affine::IDENTITY);
++        let whole = kurbo::Rect::from_origin_size((0., 0.), self.size().cast());
++        self.ctx.push_layer(
++            Some(&whole.to_path(0.1)),
++            Some(composition_operation.convert()),
++            None,
++            None,
++            None,
++        );
++        self.ignore_clips(|self_| {
++            self_.ctx.set_transform(transform);
++            f(self_);
++        });
+         self.ctx.pop_layer();
+     }
+ 
++    /// (kweb) The clips are paths that everything drawn is cut to, one by one, as in other
++    /// browsers. They were layers with a content of their own, which came on the canvas when
++    /// the clip ended: what goes by the canvas's content (`clearRect`, `destination-out`,
++    /// `multiply` ...) found nothing there, and did nothing.
+     fn ignore_clips(&mut self, f: impl FnOnce(&mut Self)) {
+-        // pop all clip layers
+         for _ in &self.clips {
+-            self.ctx.pop_layer();
++            self.ctx.pop_clip_path();
+         }
+         f(self);
+-        // push all clip layers back
+-        for (path, affine) in &self.clips {
++        let fill_rule = *self.ctx.fill_rule();
++        for (path, affine, fill_rule) in &self.clips {
+             self.ctx.set_transform(*affine);
+-            self.ctx.push_clip_layer(&path.0);
++            self.ctx.set_fill_rule(*fill_rule);
++            self.ctx.push_clip_path(&path.0);
+         }
++        self.ctx.set_fill_rule(fill_rule);
+     }
+ 
+     fn ensure_drawing(&mut self) {
+@@ -118,6 +192,7 @@
+                 self_.ctx.render(&mut self_.pixmap, &mut self_.resources);
+                 self_.ctx.reset();
+                 self_.state = State::Rendered;
++                self_.puts_in_scene = 0;
+             });
+         }
+ 
+@@ -129,24 +204,66 @@
+     }
+ 
+     fn is_viewport_cleared(&mut self, rect: &Rect<f32>, transform: Transform2D<f64>) -> bool {
+-        let transformed_rect = transform.outer_transformed_rect(&rect.cast());
+-        if transformed_rect.is_empty() {
+-            return false;
+-        }
+-        let viewport: Rect<f64> = Rect::from_size(self.get_size().cast());
+-        let Some(clip) = self.clips.iter().try_fold(viewport, |acc, (path, affine)| {
+-            let mut bez = path.0.clone();
+-            bez.apply_affine(*affine);
+-            acc.intersection(&bez.bounding_box().into())
+-        }) else {
+-            // clip makes no visible side effects
++        // (kweb) Turned rectangles, and clips of any shape, were taken for the boxes around them.
++        let Some(inverse) = transform.inverse() else {
+             return false;
+         };
+-        transformed_rect.cast().contains_rect(&viewport) && // whole viewport is cleared
+-            clip.contains_rect(&viewport) // viewport is not clipped
++        let viewport: Rect<f64> = Rect::from_size(self.get_size().cast());
++        let rect = rect.cast::<f64>();
++        // (A thousandth of a pixel is no pixel's edge.)
++        let slack = 1e-3 / transform.determinant().abs().sqrt();
++        let rect = rect.inflate(slack, slack);
++        let corners = [
++            viewport.origin,
++            Point2D::new(viewport.max_x(), viewport.min_y()),
++            Point2D::new(viewport.max_x(), viewport.max_y()),
++            Point2D::new(viewport.min_x(), viewport.max_y()),
++        ];
++        corners.into_iter().all(|corner| {
++            let corner = inverse.transform_point(corner);
++            (rect.min_x()..=rect.max_x()).contains(&corner.x) &&
++                (rect.min_y()..=rect.max_y()).contains(&corner.y)
++        }) && // whole viewport is cleared
++            self.clips.iter().all(|(path, affine, _)| {
++                upright_rect(&path.0, *affine).is_some_and(|clip| {
++                    Rect::<f64>::from(clip).contains_rect(&viewport)
++                })
++            }) // viewport is not clipped
+     }
+ }
+ 
++/// (kweb) The path on the canvas, if it is one rectangle with its sides along the canvas's.
++fn upright_rect(path: &kurbo::BezPath, affine: kurbo::Affine) -> Option<kurbo::Rect> {
++    let mut points = Vec::with_capacity(5);
++    let mut elements = path.elements().iter().peekable();
++    while let Some(element) = elements.next() {
++        match element {
++            // (`rect()` begins another subpath after its rectangle.)
++            kurbo::PathEl::MoveTo(_) if !points.is_empty() && elements.peek().is_none() => {},
++            kurbo::PathEl::MoveTo(point) if points.is_empty() => points.push(affine * *point),
++            kurbo::PathEl::LineTo(point) if points.len() < 5 => points.push(affine * *point),
++            kurbo::PathEl::ClosePath => {},
++            _ => return None,
++        }
++    }
++    if points.len() == 5 && points[4] == points[0] {
++        points.pop();
++    }
++    let [a, b, c, d] = points[..] else {
++        return None;
++    };
++    let along = |first_is_level: bool| {
++        let (level, upright) = if first_is_level {
++            ([(a, b), (c, d)], [(b, c), (d, a)])
++        } else {
++            ([(b, c), (d, a)], [(a, b), (c, d)])
++        };
++        level.iter().all(|(from, to)| from.y == to.y) &&
++            upright.iter().all(|(from, to)| from.x == to.x)
++    };
++    (along(true) || along(false)).then(|| kurbo::Rect::from_points(a, c))
++}
++
+ fn worker_thread_count(size: &Size2D<u16>) -> u16 {
+     // TODO: Somewhat arbitrary chosen, should be based on a benchmark,
+     // measuring where we start to benefit from multithreading
+@@ -176,6 +293,7 @@
+             pixmap: vello_cpu::Pixmap::new(size.width, size.height),
+             clips: Vec::new(),
+             state: State::Rendered,
++            puts_in_scene: 0,
+         }
+     }
+ 
+@@ -200,6 +318,8 @@
+             return;
+         }
+         self.ensure_drawing();
++        // (kweb) The path has the transform: that of what was drawn last was put on top.
++        self.ctx.set_transform(kurbo::Affine::IDENTITY);
+         let rect: kurbo::Rect = rect.cast().into();
+         let mut clip_path = rect.to_path(0.1);
+         clip_path.apply_affine(transform.cast().into());
+@@ -214,26 +334,89 @@
+         self.ctx.pop_layer();
+     }
+ 
++    /// (kweb) `putImageData`: the pixels at `destination` become those of `surface`, whatever
++    /// was there. (They were painted over what was there, so that clear ones changed nothing,
++    /// and taken from where they lie on the canvas instead of from the picture's own corner:
++    /// anywhere but at 0,0 its last row and column were smeared over the place.)
++    ///
++    /// Where nothing is waiting to be drawn they are written where they go. Else they join
++    /// what waits, so that a page that draws and puts in turns does not have the whole
++    /// canvas drawn for each; but not without end, as many puts in a row are faster written.
+     fn copy_surface(
+         &mut self,
+         surface: Self::SourceSurface,
+         source: Rect<i32>,
+         destination: Point2D<i32>,
+     ) {
++        const PUTS_IN_SCENE: u32 = 16;
+         let canvas = Rect::from_size(self.size().to_i32());
+-        let Some(dest) = Rect::new(destination, source.size).intersection(&canvas) else {
++        let Some(area) = Rect::new(destination, source.size).intersection(&canvas) else {
+             return;
+         };
+-        let source_origin = source.origin + (dest.origin - destination);
+-        self.pixmap(); // sync pixmap
+-        pixels::copy_rgba8_image(
+-            Size2D::new(surface.width(), surface.height()).cast(),
+-            Rect::new(source_origin, dest.size).to_u32(),
+-            surface.data_as_u8_slice(),
+-            self.size(),
+-            dest.to_u32(),
+-            self.pixmap.data_as_u8_slice_mut(),
+-        );
++        let source_origin = source.origin + (area.origin - destination);
++
++        if self.state == State::Drawing {
++            if area == canvas {
++                // Nothing of what waits would be seen.
++                self.ignore_clips(|self_| {
++                    self_.ctx.reset();
++                    self_.state = State::Rendered;
++                });
++            } else if self.puts_in_scene >= PUTS_IN_SCENE {
++                self.pixmap();
++            }
++        }
++
++        if self.state == State::Rendered {
++            self.puts_in_scene = 0;
++            let stride = canvas.size.width as usize;
++            let (left, top) = (area.origin.x as usize, area.origin.y as usize);
++            let (width, from_stride) = (area.size.width as usize, surface.width() as usize);
++            let pixels = self.pixmap.data_mut();
++            let (from_left, from_top) = (source_origin.x as usize, source_origin.y as usize);
++            for (row, from) in surface
++                .data()
++                .chunks_exact(from_stride)
++                .skip(from_top)
++                .take(area.size.height as usize)
++                .enumerate()
++            {
++                let start = (top + row) * stride + left;
++                pixels[start..start + width].copy_from_slice(&from[from_left..from_left + width]);
++            }
++            return;
++        }
++
++        self.puts_in_scene += 1;
++        let origin: kurbo::Point = (area.origin - source_origin.to_vector()).cast::<f64>().into();
++        let rect = kurbo::Rect::from_origin_size(area.origin.cast::<f64>(), area.size.cast());
++        self.ignore_clips(|self_| {
++            self_.ctx.set_transform(kurbo::Affine::IDENTITY);
++            // (Cleared first, as `clear_rect` does it. `Compose::Copy` in a clipped layer does
++            // not work: https://github.com/linebender/vello/issues/1119)
++            self_.ctx.push_layer(
++                Some(&rect.to_path(0.1)),
++                Some(peniko::Compose::Clear.into()),
++                None,
++                None,
++                None,
++            );
++            self_.ctx.pop_layer();
++            self_.ctx.set_paint(vello_cpu::Image {
++                image: vello_cpu::ImageSource::Pixmap(surface),
++                sampler: peniko::ImageSampler {
++                    x_extend: peniko::Extend::Pad,
++                    y_extend: peniko::Extend::Pad,
++                    quality: peniko::ImageQuality::Low,
++                    alpha: 1.0,
++                },
++            });
++            self_
++                .ctx
++                .set_paint_transform(kurbo::Affine::translate(origin.to_vec2()));
++            self_.ctx.fill_rect(&rect);
++            self_.ctx.reset_paint_transform();
++        });
+     }
+ 
+     fn create_similar_draw_target(&self, size: &Size2D<i32>) -> Self {
+@@ -283,20 +466,86 @@
+         })
+     }
+ 
++    /// (kweb) <https://html.spec.whatwg.org/multipage/#drawing-model>: `surface` is the
++    /// picture of what is drawn, in the canvas's pixels at `dest`. Its shadow is that
++    /// picture's coverage in the shadow's colour, moved by the shadow's offsets and
++    /// blurred by half of `shadowBlur` as the standard deviation; the shadow goes on the
++    /// canvas first, then the picture. (This did nothing at all: with a shadow set,
++    /// neither the shadow nor the shape was drawn.) The picture has the global alpha in
++    /// it already, so both are put on the canvas as they are.
+     fn draw_surface_with_shadow(
+-        &self,
+-        _surface: Self::SourceSurface,
+-        _dest: &Point2D<f32>,
+-        _shadow_options: ShadowOptions,
+-        _composition_options: CompositionOptions,
++        &mut self,
++        surface: Self::SourceSurface,
++        dest: &Point2D<f32>,
++        shadow_options: ShadowOptions,
++        composition_options: CompositionOptions,
+     ) {
+-        log::warn!("no support for drawing shadows");
+-        /*
+-        We will need to do some changes to support drawing shadows with vello, as current abstraction is made for azure.
+-        In vello we do not need new draw target (we will use layers) and we need to pass whole rect.
+-        offsets will be applied to rect directly. shadow blur will be passed directly to let backend do transforms.
+-        */
+-        // self_.scene.draw_blurred_rounded_rect(self_.transform, rect, color, 0.0, sigma);
++        let (width, height) = (surface.width() as usize, surface.height() as usize);
++        if width == 0 || height == 0 {
++            return;
++        }
++        let as_it_is = CompositionOptions {
++            alpha: 1.0,
++            composition_operation: composition_options.composition_operation,
++        };
++        let size = Size2D::new(width as f64, height as f64);
++        let dest = Point2D::new(dest.x as f64, dest.y as f64);
++
++        let sigma = (shadow_options.blur / 2.0).clamp(0.0, 250.0);
++        let pad = (sigma * 3.0).ceil() as usize;
++        let (padded_width, padded_height) = (width + 2 * pad, height + 2 * pad);
++        if padded_width <= u16::MAX as usize && padded_height <= u16::MAX as usize {
++            let mut coverage = vec![0f32; padded_width * padded_height];
++            for (row, pixels) in surface.data().chunks_exact(width).enumerate() {
++                let start = (row + pad) * padded_width + pad;
++                for (to, pixel) in coverage[start..start + width].iter_mut().zip(pixels) {
++                    *to = pixel.a as f32 / 255.0;
++                }
++            }
++            blur_coverage(&mut coverage, padded_width, padded_height, sigma);
++            let color: peniko::Color = shadow_options.color.convert();
++            let [red, green, blue, alpha] = color.components;
++            let shadow = coverage
++                .iter()
++                .map(|coverage| {
++                    let alpha = (coverage * alpha).clamp(0.0, 1.0);
++                    let premultiplied = |c: f32| (c.clamp(0.0, 1.0) * alpha * 255.0).round() as u8;
++                    peniko::color::PremulRgba8 {
++                        r: premultiplied(red),
++                        g: premultiplied(green),
++                        b: premultiplied(blue),
++                        a: (alpha * 255.0).round() as u8,
++                    }
++                })
++                .collect();
++            let shadow = Arc::new(vello_cpu::Pixmap::from_parts(
++                shadow,
++                padded_width as u16,
++                padded_height as u16,
++            ));
++            let shadow_size = Size2D::new(padded_width as f64, padded_height as f64);
++            let shadow_at = Point2D::new(
++                dest.x + shadow_options.offset_x - pad as f64,
++                dest.y + shadow_options.offset_y - pad as f64,
++            );
++            self.draw_surface(
++                shadow,
++                Rect::new(shadow_at, shadow_size),
++                Rect::new(Point2D::zero(), shadow_size),
++                Filter::Nearest,
++                as_it_is,
++                Transform2D::identity(),
++            );
++        }
++
++        self.draw_surface(
++            surface,
++            Rect::new(dest, size),
++            Rect::new(Point2D::zero(), size),
++            Filter::Nearest,
++            as_it_is,
++            Transform2D::identity(),
++        );
+     }
+ 
+     fn fill(
+@@ -343,17 +592,8 @@
+                     let Some(font) = font_cache.get(identifier) else {
+                         return;
+                     };
+-                    self_
+-                        .ctx
+-                        .glyph_run(&mut self_.resources, font)
+-                        .font_size(text_run.pt_size)
+-                        .fill_glyphs(text_run.glyphs_and_positions.iter().map(
+-                            |glyph_and_position| vello_cpu::Glyph {
+-                                id: glyph_and_position.id,
+-                                x: glyph_and_position.point.x,
+-                                y: glyph_and_position.point.y,
+-                            },
+-                        ));
++                    let run = self_.ctx.glyph_run(&mut self_.resources, font);
++                    with_look_of_font(run, text_run).fill_glyphs(glyphs_of(text_run));
+                 });
+             }
+         })
+@@ -380,16 +620,17 @@
+ 
+     fn pop_clip(&mut self) {
+         if self.clips.pop().is_some() {
+-            self.ctx.pop_layer();
++            self.ctx.pop_clip_path();
+         }
+     }
+ 
+     fn push_clip(&mut self, path: &Path, fill_rule: FillRule, transform: Transform2D<f64>) {
+         let affine = transform.cast().into();
++        let fill_rule = fill_rule.convert();
+         self.ctx.set_transform(affine);
+-        self.ctx.set_fill_rule(fill_rule.convert());
+-        self.ctx.push_clip_layer(&path.0);
+-        self.clips.push((path.clone(), affine));
++        self.ctx.set_fill_rule(fill_rule);
++        self.ctx.push_clip_path(&path.0);
++        self.clips.push((path.clone(), affine, fill_rule));
+         self.ctx.set_fill_rule(peniko::Fill::NonZero);
+     }
+ 
+@@ -450,17 +691,8 @@
+                     let Some(font) = font_cache.get(identifier) else {
+                         return;
+                     };
+-                    self_
+-                        .ctx
+-                        .glyph_run(&mut self_.resources, font)
+-                        .font_size(text_run.pt_size)
+-                        .stroke_glyphs(text_run.glyphs_and_positions.iter().map(
+-                            |glyph_and_position| vello_cpu::Glyph {
+-                                id: glyph_and_position.id,
+-                                x: glyph_and_position.point.x,
+-                                y: glyph_and_position.point.y,
+-                            },
+-                        ));
++                    let run = self_.ctx.glyph_run(&mut self_.resources, font);
++                    with_look_of_font(run, text_run).stroke_glyphs(glyphs_of(text_run));
+                 });
+             }
+         })
+@@ -611,3 +843,78 @@
+         }
+     }
+ }
++
++/// (kweb) A Gaussian blur of a plane of coverage, for a canvas's shadows: three box
++/// blurs each way, whose widths are chosen for the deviation (the usual way; they come
++/// to the Gaussian within a few per cent), or the Gaussian's own weights where it is
++/// narrow and boxes would be one pixel wide.
++fn blur_coverage(plane: &mut [f32], width: usize, height: usize, sigma: f64) {
++    if sigma <= 0.0 {
++        return;
++    }
++    let mut line = vec![0f32; width.max(height)];
++    let mut pass = |plane: &mut [f32], blur_line: &dyn Fn(&[f32], &mut [f32])| {
++        let mut out = vec![0f32; width.max(height)];
++        for row in plane.chunks_exact_mut(width) {
++            blur_line(row, &mut out[..width]);
++            row.copy_from_slice(&out[..width]);
++        }
++        for x in 0..width {
++            for y in 0..height {
++                line[y] = plane[y * width + x];
++            }
++            blur_line(&line[..height], &mut out[..height]);
++            for y in 0..height {
++                plane[y * width + x] = out[y];
++            }
++        }
++    };
++    if sigma < 2.5 {
++        let radius = (sigma * 3.0).ceil() as isize;
++        let weights: Vec<f32> = (-radius..=radius)
++            .map(|i| (-((i * i) as f64) / (2.0 * sigma * sigma)).exp() as f32)
++            .collect();
++        let total: f32 = weights.iter().sum();
++        pass(plane, &|from, to| {
++            for (i, to) in to.iter_mut().enumerate() {
++                let mut sum = 0.0;
++                for (k, weight) in weights.iter().enumerate() {
++                    let at = i as isize + k as isize - radius;
++                    if at >= 0 && (at as usize) < from.len() {
++                        sum += from[at as usize] * weight;
++                    }
++                }
++                *to = sum / total;
++            }
++        });
++        return;
++    }
++    // The widths of three boxes for this deviation, all odd.
++    let ideal = (12.0 * sigma * sigma / 3.0 + 1.0).sqrt();
++    let mut lower = ideal.floor() as isize;
++    if lower % 2 == 0 {
++        lower -= 1;
++    }
++    let upper = lower + 2;
++    let lowers = ((12.0 * sigma * sigma - (3 * lower * lower + 12 * lower + 9) as f64) /
++        (-4.0 * lower as f64 - 4.0))
++        .round() as isize;
++    for n in 0..3 {
++        let radius = ((if n < lowers { lower } else { upper }) - 1) / 2;
++        let size = (2 * radius + 1) as f32;
++        pass(plane, &|from, to| {
++            let len = from.len() as isize;
++            let mut sum: f32 = (0..=radius.min(len - 1)).map(|i| from[i as usize]).sum();
++            for i in 0..len {
++                to[i as usize] = sum / size;
++                let (leaves, enters) = (i - radius, i + radius + 1);
++                if leaves >= 0 {
++                    sum -= from[leaves as usize];
++                }
++                if enters < len {
++                    sum += from[enters as usize];
++                }
++            }
++        });
++    }
++}

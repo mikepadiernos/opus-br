@@ -1,0 +1,794 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint-api/Cargo.toml b/servo-paint-api/Cargo.toml
+--- a/servo-paint-api/Cargo.toml
++++ b/servo-paint-api/Cargo.toml
+@@ -75,6 +75,9 @@
+ ]
+ default-features = false
+ 
++[dependencies.kweb-bridge]
++path = "../../../crates/kweb-bridge"
++
+ [dependencies.log]
+ version = "0.4.32"
+ 
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint-api/display_list.rs b/servo-paint-api/display_list.rs
+--- a/servo-paint-api/display_list.rs
++++ b/servo-paint-api/display_list.rs
+@@ -85,8 +85,19 @@
+     /// `touch-action: none` (and `pinch-zoom` alone). No single-finger direct
+     /// manipulation: do not scroll.
+     None,
++    /// (kweb) With one of `pan-left`, `pan-right`, `pan-up`, `pan-down`: the ways a
++    /// touch may begin a scroll (`PAN_LEFT` and its like, below). Once it has begun,
++    /// the scroll may turn round.
++    Ways(u8),
+ }
+ 
++/// (kweb) A touch may begin a scroll to the left: towards what is left of what is
++/// shown, the finger going to the right.
++pub const PAN_LEFT: u8 = 1;
++pub const PAN_RIGHT: u8 = 2;
++pub const PAN_UP: u8 = 4;
++pub const PAN_DOWN: u8 = 8;
++
+ impl From<style::values::specified::TouchAction> for TouchAction {
+     fn from(stylo: style::values::specified::TouchAction) -> Self {
+         use style::values::specified::TouchAction as T;
+@@ -96,6 +107,23 @@
+         if stylo.contains(T::AUTO) || stylo.contains(T::MANIPULATION) {
+             return TouchAction::Auto;
+         }
++        // (kweb) The one-way values.
++        if stylo.intersects(T::PAN_LEFT | T::PAN_RIGHT | T::PAN_UP | T::PAN_DOWN) {
++            let mut ways = 0;
++            if stylo.intersects(T::PAN_X | T::PAN_LEFT) {
++                ways |= PAN_LEFT;
++            }
++            if stylo.intersects(T::PAN_X | T::PAN_RIGHT) {
++                ways |= PAN_RIGHT;
++            }
++            if stylo.intersects(T::PAN_Y | T::PAN_UP) {
++                ways |= PAN_UP;
++            }
++            if stylo.intersects(T::PAN_Y | T::PAN_DOWN) {
++                ways |= PAN_DOWN;
++            }
++            return TouchAction::Ways(ways);
++        }
+         match (stylo.contains(T::PAN_X), stylo.contains(T::PAN_Y)) {
+             (true, true) => TouchAction::Auto,
+             (true, false) => TouchAction::PanX,
+@@ -218,6 +246,9 @@
+     pub transform_style: TransformStyle,
+     pub transform: FastLayoutTransform,
+     pub kind: ReferenceFrameKind,
++    /// (kweb) The key of the property binding that WebRender changes this frame's transform
++    /// by (a box animated by its transform alone: the layout's `display_list/bound.rs`).
++    pub binding: Option<u64>,
+ }
+ 
+ /// Data stored for nodes in the [ScrollTree] that actually scroll,
+@@ -249,6 +280,12 @@
+     /// Whether or not the scroll offset of this node has changed and it needs it's
+     /// cached transformations invalidated.
+     pub offset_changed: Cell<bool>,
++
++    /// (kweb) `overscroll-behavior`: a scroll along the x or y axis that this node
++    /// cannot take (it is at its end, or does not scroll that way) is not handed on to
++    /// what the node is in, where the property is `contain` or `none` for the axis.
++    pub keeps_scroll_x: bool,
++    pub keeps_scroll_y: bool,
+ }
+ 
+ impl ScrollableNodeInfo {
+@@ -537,6 +574,7 @@
+     pub fn scroll_node_or_ancestor_inner(
+         &mut self,
+         scroll_node_id: ScrollTreeNodeId,
++        from: ExternalScrollId,
+         scroll_location: ScrollLocation,
+         context: ScrollType,
+     ) -> Option<(ExternalScrollId, LayoutVector2D)> {
+@@ -546,11 +584,32 @@
+             if result.is_some() {
+                 return result;
+             }
++            // (kweb) `overscroll-behavior`: the scroll ends here.
++            if let SpatialTreeNodeInfo::Scroll(info) = &node.info {
++                let (along_x, along_y) = match scroll_location {
++                    ScrollLocation::Delta(delta) => (delta.x != 0.0, delta.y != 0.0),
++                    ScrollLocation::Start | ScrollLocation::End => (false, true),
++                };
++                if (along_x && info.keeps_scroll_x) || (along_y && info.keeps_scroll_y) {
++                    return None;
++                }
++            }
++            // (kweb) A `position: fixed` box hangs beside the page's own scrolling here, not below
++            // it: from a box in it with nothing to scroll (`overflow: auto`, as consent dialogs
++            // and popovers have) the page goes on, as everywhere else. It stood still.
++            if node.parent.is_none() {
++                let viewport = ExternalScrollId(0, from.1);
++                let viewport = self.node_with_external_scroll_node_id(viewport)?;
++                return self
++                    .get_node_mut(viewport)
++                    .scroll(scroll_location, context);
++            }
+             node.parent
+         };
+ 
+-        parent
+-            .and_then(|parent| self.scroll_node_or_ancestor_inner(parent, scroll_location, context))
++        parent.and_then(|parent| {
++            self.scroll_node_or_ancestor_inner(parent, from, scroll_location, context)
++        })
+     }
+ 
+     fn node_with_external_scroll_node_id(
+@@ -598,7 +657,12 @@
+         context: ScrollType,
+     ) -> Option<(ExternalScrollId, LayoutVector2D)> {
+         let scroll_node_id = self.node_with_external_scroll_node_id(external_id)?;
+-        let result = self.scroll_node_or_ancestor_inner(scroll_node_id, scroll_location, context);
++        let result = self.scroll_node_or_ancestor_inner(
++            scroll_node_id,
++            external_id,
++            scroll_location,
++            context,
++        );
+         if result.is_some() {
+             self.invalidate_cached_transforms();
+         }
+@@ -688,6 +752,17 @@
+ 
+     /// Find a transformation that can convert a point in the node coordinate system to a
+     /// point in the root coordinate system.
++    /// (kweb) A reference frame's new transform (a box animated by its transform alone),
++    /// with what was worked out from the one before let go of, in it and below it.
++    pub fn set_reference_frame_transform(&mut self, node_id: ScrollTreeNodeId, transform: FastLayoutTransform) -> bool {
++        let SpatialTreeNodeInfo::ReferenceFrame(info) = &mut self.get_node_mut(node_id).info else {
++            return false;
++        };
++        info.transform = transform;
++        self.get_node(node_id).invalidate_cached_transforms(self, true);
++        true
++    }
++
+     pub fn cumulative_node_to_root_transform(
+         &self,
+         node_id: ScrollTreeNodeId,
+@@ -1068,6 +1143,13 @@
+     /// If this display list contains a blinking caret, this value will be filled with its animation
+     /// key and original color value so that the painter can animate the caret.
+     pub caret_property_binding: Option<(PropertyBindingKey<ColorF>, ColorF)>,
++
++    /// (kweb) Where that caret is: it is seen, and blinks anew, when it has moved.
++    pub caret_rect: Option<LayoutRect>,
++
++    /// (kweb) The boxes that script scrolled since the display list before: where they are in
++    /// `scroll_tree` is where they are to be, and not where the renderer has them.
++    pub scrolled_by_script: Vec<ExternalScrollId>,
+ }
+ 
+ impl PaintDisplayListInfo {
+@@ -1090,6 +1172,7 @@
+                 transform_style: TransformStyle::Flat,
+                 transform: FastLayoutTransform::identity(),
+                 kind: ReferenceFrameKind::default(),
++                binding: None,
+             }),
+         );
+         let root_scroll_node_id = scroll_tree.add_scroll_tree_node(
+@@ -1105,6 +1188,8 @@
+                 touch_action: TouchAction::Auto,
+                 offset: LayoutVector2D::zero(),
+                 offset_changed: Cell::new(false),
++                keeps_scroll_x: false,
++                keeps_scroll_y: false,
+             }),
+         );
+ 
+@@ -1123,6 +1208,8 @@
+             paint_timing_report: PaintTimingReport::default(),
+             paint_timing_info: PaintTimingInfo::now(),
+             caret_property_binding: Default::default(),
++            caret_rect: Default::default(),
++            scrolled_by_script: Default::default(),
+         }
+     }
+ 
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint-api/left_behind.rs b/servo-paint-api/left_behind.rs
+--- a/servo-paint-api/left_behind.rs
++++ b/servo-paint-api/left_behind.rs
+@@ -0,0 +1,122 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) Which pictures and fonts of the renderer's are a page process's: one that crashes
++//! takes none of them back, and they would stay for as long as the browser runs.
++
++use std::collections::{HashMap, HashSet};
++use std::sync::{Mutex, MutexGuard, OnceLock};
++
++use kweb_bridge::{Role, Word, role};
++use serde::{Deserialize, Serialize};
++use servo_base::id::PainterId;
++use webrender_api::{FontInstanceKey, FontKey, ImageKey};
++
++use crate::{CrossProcessPaintApi, ImageUpdate};
++
++#[derive(Deserialize, Serialize)]
++pub(crate) enum Holds {
++    Image(ImageKey),
++    Snapshot(ImageKey),
++    NoImage(ImageKey),
++    NoSnapshot(ImageKey),
++    Font(FontKey),
++    FontInstance(FontInstanceKey),
++    NoFonts(Vec<FontKey>, Vec<FontInstanceKey>),
++}
++
++#[derive(Default)]
++struct Held {
++    images: HashSet<ImageKey>,
++    snapshots: HashSet<ImageKey>,
++    fonts: HashSet<FontKey>,
++    instances: HashSet<FontInstanceKey>,
++}
++
++fn held() -> MutexGuard<'static, HashMap<u64, Held>> {
++    static HELD: OnceLock<Mutex<HashMap<u64, Held>>> = OnceLock::new();
++    HELD.get_or_init(Default::default)
++        .lock()
++        .unwrap_or_else(|e| e.into_inner())
++}
++
++pub(crate) static HOLDS: Word<Holds> = Word::with("holds in the renderer", |holds| {
++    let Some((process, _)) = kweb_bridge::caller() else {
++        return;
++    };
++    let mut held = held();
++    let held = held.entry(process).or_default();
++    match holds {
++        Holds::Image(key) => {
++            held.images.insert(key);
++        },
++        Holds::Snapshot(key) => {
++            held.snapshots.insert(key);
++        },
++        Holds::NoImage(key) => {
++            held.images.remove(&key);
++        },
++        Holds::NoSnapshot(key) => {
++            held.snapshots.remove(&key);
++        },
++        Holds::Font(key) => {
++            held.fonts.insert(key);
++        },
++        Holds::FontInstance(key) => {
++            held.instances.insert(key);
++        },
++        Holds::NoFonts(fonts, instances) => {
++            held.fonts.retain(|font| !fonts.contains(font));
++            held.instances.retain(|instance| !instances.contains(instance));
++        },
++    }
++});
++
++pub(crate) fn tell(holds: impl FnOnce() -> Holds) {
++    if role() == Role::Page {
++        HOLDS.tell(holds());
++    }
++}
++
++pub(crate) fn tell_of_update(update: &ImageUpdate) {
++    tell_if(match update {
++        ImageUpdate::AddImage(key, ..) | ImageUpdate::PutBackImage(key, ..) => {
++            Some(Holds::Image(*key))
++        },
++        ImageUpdate::DeleteImage(key) => Some(Holds::NoImage(*key)),
++        ImageUpdate::AddSnapshotImage(key) => Some(Holds::Snapshot(*key)),
++        ImageUpdate::DeleteSnapshotImage(key) => Some(Holds::NoSnapshot(*key)),
++        _ => None,
++    });
++}
++
++fn tell_if(holds: Option<Holds>) {
++    if let Some(holds) = holds {
++        tell(|| holds);
++    }
++}
++
++/// In the browser's process: page process `number` is no more, and what it still had in the
++/// renderer goes.
++pub fn clean_up(number: u64, api: &CrossProcessPaintApi) {
++    let Some(left) = held().remove(&number) else {
++        return;
++    };
++    for key in left.images {
++        api.delete_image(key);
++    }
++    for key in left.snapshots {
++        api.update_images(key.into(), [ImageUpdate::DeleteSnapshotImage(key)].into());
++    }
++    let mut fonts: HashMap<PainterId, (Vec<FontKey>, Vec<FontInstanceKey>)> = HashMap::new();
++    for key in left.fonts {
++        fonts.entry(key.into()).or_default().0.push(key);
++    }
++    for key in left.instances {
++        fonts.entry(key.into()).or_default().1.push(key);
++    }
++    for (painter, (fonts, instances)) in fonts {
++        api.remove_unused_font_resources(painter, fonts, instances);
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint-api/lib.rs b/servo-paint-api/lib.rs
+--- a/servo-paint-api/lib.rs
++++ b/servo-paint-api/lib.rs
+@@ -23,6 +23,132 @@
+ use webrender_api::{DocumentId, FontInstancePlatformOptions, FontVariation};
+ 
+ pub mod display_list;
++pub mod left_behind;
++
++/// (kweb) Where each view's top left corner is on its screen, in device pixels, for the
++/// `screenX` and `screenY` of mouse events: Servo gave the point in the frame for them,
++/// so a click in a frame claimed to be at the screen's top left, which is what a click
++/// made by an automation tool looks like and what bot checks look for. The embedder
++/// says where a view is (`set`), a document's script thread reads it with every mouse
++/// event (`get`).
++pub mod view_places {
++    use kweb_bridge::Setting;
++    use servo_base::id::WebViewId;
++
++    pub(super) static PLACES: Setting<Vec<(WebViewId, f32, f32)>> = Setting::new("view places");
++
++    /// The view's top left corner is here on its screen.
++    pub fn set(webview_id: WebViewId, x: f32, y: f32) {
++        if PLACES.read(|places| places.is_some_and(|places| places.contains(&(webview_id, x, y)))) {
++            return;
++        }
++        PLACES.change(|places| {
++            places.retain(|place| place.0 != webview_id);
++            places.push((webview_id, x, y));
++        });
++    }
++
++    /// Where the view's top left corner is; the screen's own where nobody said.
++    pub fn get(webview_id: WebViewId) -> (f32, f32) {
++        PLACES.read(|places| {
++            places
++                .into_iter()
++                .flatten()
++                .find(|place| place.0 == webview_id)
++                .map_or((0.0, 0.0), |place| (place.1, place.2))
++        })
++    }
++
++    /// The view is gone.
++    pub fn forget(webview_id: WebViewId) {
++        PLACES.change(|places| places.retain(|place| place.0 != webview_id));
++    }
++}
++
++/// (kweb) Where the pages that were let go of had been scrolled to, for when one of
++/// them is loaded again by Back or Forward: Servo keeps a few pages alive for that and
++/// loads the others anew, at their top. A document's script thread notes the place when
++/// the document goes (`left`), the constellation says which new document is the old one
++/// loaded again (`loads_again`), and that one's script thread takes the place when it
++/// has loaded (`take`). One record, in Kite's process.
++pub mod scroll_places {
++    use std::sync::Mutex;
++
++    use kweb_bridge::{Question, Word};
++    use servo_base::id::PipelineId;
++
++    /// The documents remembered at most; the oldest are forgotten first.
++    const KEPT: usize = 256;
++
++    struct Place {
++        pipeline_id: PipelineId,
++        x: f32,
++        y: f32,
++        /// This is a document being loaded again, and the place is where it is to go.
++        to_restore: bool,
++    }
++
++    static PLACES: Mutex<Vec<Place>> = Mutex::new(Vec::new());
++
++    /// A page's document goes, scrolled to this place.
++    pub fn left(pipeline_id: PipelineId, x: f32, y: f32) {
++        LEFT.tell((pipeline_id, x, y));
++    }
++
++    pub(super) static LEFT: Word<(PipelineId, f32, f32)> =
++        Word::with("scroll place left", |(pipeline_id, x, y)| note(pipeline_id, x, y))
++        .only(|(page, ..)| kweb_bridge::theirs::caller_has_page(kweb_bridge::theirs::packed(page.namespace_id.0, page.index.0.get())));
++
++    fn note(pipeline_id: PipelineId, x: f32, y: f32) {
++        let mut places = PLACES.lock().unwrap();
++        places.retain(|place| place.pipeline_id != pipeline_id);
++        if places.len() >= KEPT {
++            places.remove(0);
++        }
++        places.push(Place {
++            pipeline_id,
++            x,
++            y,
++            to_restore: false,
++        });
++    }
++
++    /// The document `old`, which is no more, is loaded again as `new`.
++    pub fn loads_again(old: PipelineId, new: PipelineId) {
++        let mut places = PLACES.lock().unwrap();
++        if let Some(place) = places.iter_mut().find(|place| place.pipeline_id == old) {
++            place.pipeline_id = new;
++            place.to_restore = true;
++        }
++    }
++
++    /// Where the document is to be scrolled to, if it is one loaded again. Once.
++    pub fn take(pipeline_id: PipelineId) -> Option<(f32, f32)> {
++        TAKE.ask(pipeline_id).flatten()
++    }
++
++    pub(super) static TAKE: Question<PipelineId, Option<(f32, f32)>> =
++        Question::with("scroll place", take_here)
++        .only(|page| kweb_bridge::theirs::caller_has_page(kweb_bridge::theirs::packed(page.namespace_id.0, page.index.0.get())));
++
++    fn take_here(pipeline_id: PipelineId) -> Option<(f32, f32)> {
++        let mut places = PLACES.lock().unwrap();
++        let index = places
++            .iter()
++            .position(|place| place.pipeline_id == pipeline_id && place.to_restore)?;
++        let place = places.remove(index);
++        Some((place.x, place.y))
++    }
++}
++
++/// (kweb) What a page process has of this.
++pub fn known(known: &mut kweb_bridge::Known) {
++    known.settings.push(&view_places::PLACES);
++    known.heard.push(&scroll_places::LEFT);
++    known.heard.push(&scroll_places::TAKE);
++    known.heard.push(&left_behind::HOLDS);
++}
++
+ pub mod rendering_context;
+ pub mod viewport_description;
+ 
+@@ -82,6 +208,31 @@
+     }
+ }
+ 
++/// (kweb) Among the flags of a font instance on its way to the painter: the glyphs
++/// are to be slanted in drawing (a made-up oblique face). WebRender has no flag for
++/// it, only an option beside the flags, so the painter takes this bit out again and
++/// sets that option. The bit is one WebRender does not use on any platform.
++pub const SYNTHETIC_OBLIQUE: FontInstanceFlags = FontInstanceFlags::from_bits_retain(1 << 30);
++
++/// (kweb) A scroll the renderer makes by itself, a part with every frame, however busy the
++/// page's script is ([`PaintMessage::GlideScroll`]): for the keys that scroll and for the
++/// browser's own (Vim keys' j and k), which went a step with every turn of the script
++/// thread and stuttered on a page whose script works at every scroll. In layout pixels.
++#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
++pub enum ScrollGlide {
++    /// This much farther than where the box is heading (or is), slowing to its end.
++    By(LayoutVector2D),
++    /// To this place, slowing to its end.
++    To(LayoutVector2D),
++    /// At this many pixels a second, until [`ScrollGlide::Release`]: a key held.
++    Hold(LayoutVector2D),
++    /// The hold is over. It is to have gone at least this far since it began: what is
++    /// missing of that is gone now, slowing to its end (a tap goes a whole step).
++    Release(LayoutVector2D),
++    /// It stays where it is.
++    Stop,
++}
++
+ /// Messages from (or via) the constellation thread to `Paint`.
+ #[derive(Deserialize, IntoStaticStr, Serialize)]
+ pub enum PaintMessage {
+@@ -91,6 +242,11 @@
+     SetFrameTreeForWebView(WebViewId, SendableFrameTree),
+     /// Set whether to use less resources by stopping animations.
+     SetThrottled(WebViewId, PipelineId, bool),
++    /// (kweb) A page of this pipeline has a listener for the wheel that may cancel
++    /// the scroll (one that is not passive): from now on a turn of the wheel over
++    /// this webview scrolls only when the page's script has seen it and let it be.
++    /// Without such a listener the renderer scrolls at once.
++    WheelListenerMayCancel(WebViewId, PipelineId),
+     /// WebRender has produced a new frame. This message informs `Paint` that
+     /// the frame is ready. It contains a bool to indicate if it needs to composite, the
+     /// `DocumentId` of the new frame and the `PainterId` of the associated painter.
+@@ -115,6 +271,8 @@
+     /// in the pinch zoom viewport if possible and the remaining delta will be used
+     /// to scroll the root layer.
+     ScrollViewportByDelta(WebViewId, LayoutVector2D),
++    /// (kweb) See [`ScrollGlide`].
++    GlideScroll(WebViewId, WebRenderPipelineId, ExternalScrollId, ScrollGlide),
+     /// Update the rendering epoch of the given `Pipeline`.
+     UpdateEpoch {
+         /// The [`WebViewId`] that this display list belongs to.
+@@ -124,6 +282,14 @@
+         /// The new [`Epoch`] value.
+         epoch: Epoch,
+     },
++    /// (kweb) New values for the property bindings of a pipeline's display list (boxes
++    /// animated by their transform or opacity alone), by key: no new display list.
++    UpdateAnimatedValues {
++        webview_id: WebViewId,
++        pipeline_id: PipelineId,
++        transforms: Vec<(u64, webrender_api::units::LayoutTransform)>,
++        opacities: Vec<(u64, f32)>,
++    },
+     /// Inform WebRender of a new display list for the given pipeline.
+     SendDisplayList {
+         /// The [`WebViewId`] that this display list belongs to.
+@@ -279,6 +445,24 @@
+         }
+     }
+ 
++    /// (kweb) See [`ScrollGlide`].
++    pub fn glide_scroll(
++        &self,
++        webview_id: WebViewId,
++        pipeline_id: WebRenderPipelineId,
++        scroll_id: ExternalScrollId,
++        glide: ScrollGlide,
++    ) {
++        if let Err(error) = self.0.send(PaintMessage::GlideScroll(
++            webview_id,
++            pipeline_id,
++            scroll_id,
++            glide,
++        )) {
++            warn!("Error gliding a scroll: {error}");
++        }
++    }
++
+     /// Scroll the WebView's viewport by the given delta. This will also do panning
+     /// in the pinch zoom viewport if possible and the remaining delta will be used
+     /// to scroll the root layer.
+@@ -361,6 +545,38 @@
+         }
+     }
+ 
++    /// (kweb) For a test of what comes of it (servo-script's `forge.rs`).
++    #[cfg(debug_assertions)]
++    pub fn announce_display_list_only(&self, webview_id: WebViewId) {
++        let (data, display_list_data_receiver) = generic_channel::channel().unwrap();
++        let (info, display_list_info_receiver) = generic_channel::channel().unwrap();
++        std::mem::forget((data, info));
++        let _ = self.0.send(PaintMessage::SendDisplayList {
++            webview_id,
++            display_list_descriptor: Default::default(),
++            display_list_info_receiver,
++            display_list_data_receiver,
++        });
++    }
++
++    /// (kweb) New values for the property bindings of a pipeline's last display list.
++    pub fn update_animated_values(
++        &self,
++        webview_id: WebViewId,
++        pipeline_id: PipelineId,
++        transforms: Vec<(u64, webrender_api::units::LayoutTransform)>,
++        opacities: Vec<(u64, f32)>,
++    ) {
++        if let Err(error) = self.0.send(PaintMessage::UpdateAnimatedValues {
++            webview_id,
++            pipeline_id,
++            transforms,
++            opacities,
++        }) {
++            warn!("Error sending animated values: {error}");
++        }
++    }
++
+     /// Ask the Servo renderer to generate a new frame after having new display lists.
+     pub fn generate_frame(&self, painter_ids: Vec<PainterId>) {
+         if let Err(error) = self.0.send(PaintMessage::GenerateFrame(painter_ids)) {
+@@ -427,6 +643,7 @@
+ 
+     /// Perform an image resource update operation.
+     pub fn update_images(&self, painter_id: PainterId, updates: SmallVec<[ImageUpdate; 1]>) {
++        updates.iter().for_each(left_behind::tell_of_update);
+         if let Err(e) = self.0.send(PaintMessage::UpdateImages(painter_id, updates)) {
+             warn!("error sending image updates: {}", e);
+         }
+@@ -441,6 +658,7 @@
+         if keys.is_empty() && instance_keys.is_empty() {
+             return;
+         }
++        left_behind::tell(|| left_behind::Holds::NoFonts(keys.clone(), instance_keys.clone()));
+         let _ = self
+             .0
+             .send(PaintMessage::RemoveFonts(painter_id, keys, instance_keys));
+@@ -455,6 +673,7 @@
+         options: FontInstancePlatformOptions,
+         variations: Vec<FontVariation>,
+     ) {
++        left_behind::tell(|| left_behind::Holds::FontInstance(font_instance_key));
+         let _x = self.0.send(PaintMessage::AddFontInstance(
+             font_key.into(),
+             font_instance_key,
+@@ -467,6 +686,7 @@
+     }
+ 
+     pub fn add_font(&self, font_key: FontKey, data: Arc<GenericSharedMemory>, index: u32) {
++        left_behind::tell(|| left_behind::Holds::Font(font_key));
+         let _ = self.0.send(PaintMessage::AddFont(
+             font_key.into(),
+             font_key,
+@@ -499,6 +719,13 @@
+         receiver.recv().unwrap()
+     }
+ 
++    /// (kweb) See [`PaintMessage::WheelListenerMayCancel`].
++    pub fn wheel_listener_may_cancel(&self, webview_id: WebViewId, pipeline_id: PipelineId) {
++        let _ = self
++            .0
++            .send(PaintMessage::WheelListenerMayCancel(webview_id, pipeline_id));
++    }
++
+     pub fn viewport(&self, webview_id: WebViewId, description: ViewportDescription) {
+         let _ = self.0.send(PaintMessage::Viewport(webview_id, description));
+     }
+@@ -647,10 +874,13 @@
+         _channel_index: u8,
+         _is_composited: bool,
+     ) -> ExternalImage<'_> {
+-        let handler_type = self
+-            .id_manager()
+-            .get(&key)
+-            .expect("Tried to get unknown external image");
++        // (kweb) One of a graphics process that ended a moment ago.
++        let Some(handler_type) = self.id_manager().get(&key) else {
++            return ExternalImage {
++                uv: TexelRect::new(0.0, 0.0, 0.0, 0.0),
++                source: ExternalImageSource::Invalid,
++            };
++        };
+         match handler_type {
+             WebRenderImageHandlerType::WebGl => {
+                 let (source, size) = self.webgl_handler.as_mut().unwrap().lock(key.0);
+@@ -676,8 +906,9 @@
+             },
+             WebRenderImageHandlerType::WebGpu => {
+                 let (source, size) = self.webgpu_handler.as_mut().unwrap().lock(key.0);
++                // (kweb) (WebGPU has the first row on top, as pictures do.)
+                 ExternalImage {
+-                    uv: TexelRect::new(0.0, size.height as f32, size.width as f32, 0.0),
++                    uv: TexelRect::new(0.0, 0.0, size.width as f32, size.height as f32),
+                     source,
+                 }
+             },
+@@ -687,10 +918,9 @@
+     /// Unlock the external image. The WR should not read the image
+     /// content after this call.
+     fn unlock(&mut self, key: ExternalImageId, _channel_index: u8) {
+-        let handler_type = self
+-            .id_manager()
+-            .get(&key)
+-            .expect("Tried to get unknown external image");
++        let Some(handler_type) = self.id_manager().get(&key) else {
++            return;
++        };
+         match handler_type {
+             WebRenderImageHandlerType::WebGl => self.webgl_handler.as_mut().unwrap().unlock(key.0),
+             WebRenderImageHandlerType::Media => self.media_handler.as_mut().unwrap().unlock(key.0),
+@@ -701,6 +931,20 @@
+     }
+ }
+ 
++/// (kweb) Whether a picture is all within so many bytes: WebRender reads as far as the
++/// descriptor says, which for one from a page process is what that says.
++pub fn is_within(descriptor: &ImageDescriptor, bytes: usize) -> bool {
++    let size = descriptor.size;
++    let row = i64::from(size.width) * i64::from(descriptor.format.bytes_per_pixel());
++    let stride = descriptor.stride.map_or(row, i64::from);
++    size.width >= 0 &&
++        size.height >= 0 &&
++        descriptor.offset >= 0 &&
++        stride >= row &&
++        i64::from(descriptor.offset) + stride * (i64::from(size.height) - 1).max(0) + row <=
++            bytes as i64
++}
++
+ #[derive(Deserialize, Serialize)]
+ /// Serializable image updates that must be performed by WebRender.
+ pub enum ImageUpdate {
+@@ -713,6 +957,12 @@
+     ),
+     /// Delete a previously registered image registration.
+     DeleteImage(ImageKey),
++    /// (kweb) Register a key for a picture that the renderer takes itself: of a
++    /// stacking context whose display item says so (`SnapshotInfo`). View transitions
++    /// show what was on the page with these.
++    AddSnapshotImage(ImageKey),
++    /// (kweb) Give such a key up. No display list may name it any more.
++    DeleteSnapshotImage(ImageKey),
+     /// Update an existing image registration.
+     UpdateImage(
+         ImageKey,
+@@ -723,6 +973,18 @@
+     /// Update an [`ImageDescriptor`] for an existing image. This is used primarily
+     /// to modify the data offset for image animations.
+     UpdateImageForAnimation(ImageKey, ImageDescriptor),
++    /// (kweb) Register a picture again that was taken out while nothing drew it
++    /// (`pixels::discard`), and draw a frame: a display list draws it now.
++    PutBackImage(ImageKey, ImageDescriptor, SerializableImageData),
++    /// (kweb) A video's next frame, of the size of the one before: the image is updated
++    /// and a frame drawn at once, without the page's script thread (which may be busy
++    /// for a long time, as YouTube's is while its page loads).
++    UpdateVideoFrame(ImageKey, ImageDescriptor, SerializableImageData),
++    /// (kweb) The next frame of an offscreen canvas, for the canvas element that shows it
++    /// (`pixels::placeholder`): as a video's, without the page's script thread. Of any size.
++    UpdateCanvasFrame(ImageKey, ImageDescriptor, SerializableImageData),
++    /// (kweb) Nobody draws any more what this canvas showed: no frame waits for it.
++    NoMoreFrames(ImageKey),
+ }
+ 
+ impl Debug for ImageUpdate {
+@@ -735,6 +997,13 @@
+                 .field(is_animated_image)
+                 .finish(),
+             Self::DeleteImage(image_key) => f.debug_tuple("DeleteImage").field(image_key).finish(),
++            Self::AddSnapshotImage(image_key) => {
++                f.debug_tuple("AddSnapshotImage").field(image_key).finish()
++            },
++            Self::DeleteSnapshotImage(image_key) => f
++                .debug_tuple("DeleteSnapshotImage")
++                .field(image_key)
++                .finish(),
+             Self::UpdateImage(image_key, image_desc, _, epoch) => f
+                 .debug_tuple("UpdateImage")
+                 .field(image_key)
+@@ -746,6 +1015,24 @@
+                 .field(image_key)
+                 .field(image_desc)
+                 .finish(),
++            Self::PutBackImage(image_key, image_desc, _) => f
++                .debug_tuple("PutBackImage")
++                .field(image_key)
++                .field(image_desc)
++                .finish(),
++            Self::NoMoreFrames(image_key) => {
++                f.debug_tuple("NoMoreFrames").field(image_key).finish()
++            },
++            Self::UpdateCanvasFrame(image_key, image_desc, _) => f
++                .debug_tuple("UpdateCanvasFrame")
++                .field(image_key)
++                .field(image_desc)
++                .finish(),
++            Self::UpdateVideoFrame(image_key, image_desc, _) => f
++                .debug_tuple("UpdateVideoFrame")
++                .field(image_key)
++                .field(image_desc)
++                .finish(),
+         }
+     }
+ }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint-api/tests/compositor.rs b/servo-paint-api/tests/compositor.rs
+--- a/servo-paint-api/tests/compositor.rs
++++ b/servo-paint-api/tests/compositor.rs
+@@ -38,6 +38,8 @@
+             touch_action: TouchAction::Auto,
+             offset: LayoutVector2D::zero(),
+             offset_changed: Cell::new(false),
++            keeps_scroll_x: false,
++            keeps_scroll_y: false,
+         }),
+     );
+     (scroll_node_id, external_id)
+@@ -106,6 +108,8 @@
+             touch_action: TouchAction::Auto,
+             offset: LayoutVector2D::zero(),
+             offset_changed: Cell::new(false),
++            keeps_scroll_x: false,
++            keeps_scroll_y: false,
+         }),
+     );
+ 

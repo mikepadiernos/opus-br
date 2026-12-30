@@ -1,0 +1,107 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-base/generic_channel/callback.rs b/servo-base/generic_channel/callback.rs
+--- a/servo-base/generic_channel/callback.rs
++++ b/servo-base/generic_channel/callback.rs
+@@ -115,6 +115,17 @@
+     }
+ }
+ 
++/// (kweb) One that is heard together with other messages (`IpcReceiverSet`), not on the router's
++/// thread: what a page process sends into (`servo-constellation/gate.rs`).
++impl<T> From<IpcSender<T>> for GenericCallback<T>
++where
++    T: Serialize + Send + 'static,
++{
++    fn from(sender: IpcSender<T>) -> Self {
++        GenericCallback(GenericCallbackVariants::CrossProcess(sender))
++    }
++}
++
+ impl<T> MallocSizeOf for GenericCallback<T>
+ where
+     T: Serialize + Send + 'static,
+@@ -149,6 +160,17 @@
+         Ok(generic_callback)
+     }
+ 
++    /// (kweb) One for this process only, called at once by whoever sends, also where there are
++    /// page processes: what this process says then keeps its order with what the gate lets
++    /// through from them (the router's thread may be late). It cannot be sent to another process.
++    pub fn new_for_this_process<F: FnMut(Result<T, SendError>) + Send + 'static>(
++        callback: F,
++    ) -> Self {
++        GenericCallback(GenericCallbackVariants::InProcess(Arc::new(Mutex::new(
++            callback,
++        ))))
++    }
++
+     /// Produces a GenericCallback and a channel. You can block on this channel for the result.
+     pub fn new_blocking() -> Result<(Self, GenericReceiver<T>), SendError> {
+         if use_ipc() {
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-base/generic_channel/mod.rs b/servo-base/generic_channel/mod.rs
+--- a/servo-base/generic_channel/mod.rs
++++ b/servo-base/generic_channel/mod.rs
+@@ -219,6 +219,15 @@
+     }
+ }
+ 
++/// (kweb) The sender of a channel that is read together with others, of other messages
++/// (`IpcReceiverSet`), and not as a [`GenericReceiver`]: what a page process sends into
++/// (`servo-constellation/gate.rs`).
++impl<T: Serialize> From<ipc_channel::ipc::IpcSender<T>> for GenericSender<T> {
++    fn from(sender: ipc_channel::ipc::IpcSender<T>) -> Self {
++        GenericSender(GenericSenderVariants::Ipc(sender))
++    }
++}
++
+ impl<T: Serialize> fmt::Debug for GenericSender<T> {
+     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+         write!(f, "Sender(..)")
+@@ -312,6 +321,20 @@
+ 
+ pub type SendResult = Result<(), SendError>;
+ 
++/// (kweb) For an answer: whoever asked may be gone, or have closed its end (a page's process that
++/// has ended, or been taken over). The threads of Kite's that answer all pages panicked over it.
++pub trait Answered {
++    fn or_gone(self);
++}
++
++impl Answered for SendResult {
++    fn or_gone(self) {
++        if let Err(error) = self {
++            log::debug!("Nobody is there any more for an answer: {error}");
++        }
++    }
++}
++
+ #[derive(Debug)]
+ pub enum ReceiveError {
+     DeserializationFailed(String),
+@@ -435,6 +458,14 @@
+ where
+     T: for<'de> Deserialize<'de> + Serialize,
+ {
++    /// (kweb) A receiver that has its one message already, for one that has been looked at on its
++    /// way (`servo-constellation/gate.rs`). Only for this process, whatever the mode.
++    pub fn holding(message: T) -> Self {
++        let (sender, receiver) = new_generic_channel_crossbeam();
++        let _ = sender.send(message);
++        receiver
++    }
++
+     #[inline]
+     pub fn recv(&self) -> ReceiveResult<T> {
+         match &self.0 {
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-base/id.rs b/servo-base/id.rs
+--- a/servo-base/id.rs
++++ b/servo-base/id.rs
+@@ -457,6 +457,9 @@
+ 
+ namespace_id! {CryptoKeyId, CryptoKeyIndex, "CryptoKey"}
+ 
++// (kweb)
++namespace_id! {RtcEncodedFrameId, RtcEncodedFrameIndex, "RtcEncodedFrame"}
++
+ // We provide ids just for unit testing.
+ pub const TEST_NAMESPACE: PipelineNamespaceId = PipelineNamespaceId(1234);
+ pub const TEST_PIPELINE_INDEX: Index<PipelineIndex> =

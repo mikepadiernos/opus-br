@@ -1,0 +1,1075 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo/lib.rs b/servo/lib.rs
+--- a/servo/lib.rs
++++ b/servo/lib.rs
+@@ -58,6 +58,7 @@
+ mod responders;
+ mod servo;
+ mod servo_delegate;
++mod site_data_cleaner;
+ mod site_data_manager;
+ mod user_content_manager;
+ mod webview;
+@@ -116,8 +117,13 @@
+ pub use crate::geolocation_delegate::{GeolocationDelegate, PositionRequest, PositionWatch};
+ pub use crate::network_manager::{CacheEntry, NetworkManager};
+ #[cfg(feature = "multiprocess")]
+-pub use crate::servo::run_content_process;
+-pub use crate::servo::{Servo, ServoBuilder};
++pub use crate::servo::{ContentProcess, page_process_panicked, run_content_process};
++/// (kweb) For a content process's sandbox.
++pub use fonts::{known as known_of_fonts, system_font_folders};
++pub use crate::servo::{Servo, ServoBuilder, set_private_storage_folder};
++// (kweb) How long a web view keeps the pages of a site it has left (the constellation's).
++pub use paint_api::view_places;
++pub use servo_constellation::set_left_site_grace;
+ pub use crate::servo_delegate::{ServoDelegate, ServoError};
+ pub use crate::site_data_manager::{SiteData, SiteDataManager, StorageType};
+ pub use crate::user_content_manager::UserContentManager;
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo/servo.rs b/servo/servo.rs
+--- a/servo/servo.rs
++++ b/servo/servo.rs
+@@ -94,7 +94,7 @@
+ use servo_media::ServoMedia;
+ use servo_media::player::context::GlContext;
+ use servo_wakelock::DefaultWakeLockDelegate;
+-use storage::new_storage_threads;
++use storage::new_storage_thread_group;
+ use storage_traits::StorageThreads;
+ #[cfg(feature = "multiprocess")]
+ use style::global_style_data::StyleThreadPool;
+@@ -117,6 +117,15 @@
+     FilePicker, NavigationRequest, PermissionRequest, ProtocolHandlerRegistration, WebResourceLoad,
+ };
+ 
++/// (kweb) Where the private set of storage threads keeps its files while Servo runs: a
++/// folder of the embedder's, which it removes when Servo has shut down. Servo made a
++/// temporary folder of its own for them, which nothing removed. Before Servo is built.
++static PRIVATE_STORAGE_FOLDER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
++
++pub fn set_private_storage_folder(folder: std::path::PathBuf) {
++    let _ = PRIVATE_STORAGE_FOLDER.set(folder);
++}
++
+ #[cfg(all(
+     feature = "media-gstreamer",
+     not(any(target_os = "android", target_env = "ohos"))
+@@ -505,12 +514,16 @@
+                 webview_id,
+                 url,
+                 for_proxy,
++                realm,
++                refused,
+                 response_sender,
+             ) => {
+                 if let Some(webview) = self.get_webview_handle(webview_id) {
+                     let authentication_request = AuthenticationRequest::new(
+                         url.into_url(),
+                         for_proxy,
++                        realm,
++                        refused,
+                         response_sender,
+                         self.servo_errors.sender(),
+                     );
+@@ -870,14 +883,26 @@
+     fn handle_constellation_embedder_message(&self, message: ConstellationToEmbedderMsg) {
+         match message {
+             ConstellationToEmbedderMsg::ShutdownComplete => self.finish_shutting_down(),
++            ConstellationToEmbedderMsg::NoPageLeft(webview_id) => {
++                if let Some(webview) = self.get_webview_handle(webview_id) {
++                    webview.delegate().notify_no_page_left(webview);
++                }
++            },
++            ConstellationToEmbedderMsg::NavigationCalledOff(webview_id) => {
++                if let Some(webview) = self.get_webview_handle(webview_id) {
++                    webview.delegate().notify_navigation_called_off(webview);
++                }
++            },
+             ConstellationToEmbedderMsg::AllowNavigationRequest(
+                 webview_id,
+                 pipeline_id,
+                 servo_url,
++                main_frame,
+             ) => {
+                 if let Some(webview) = self.get_webview_handle(webview_id) {
+                     let request = NavigationRequest {
+                         url: servo_url.into_url(),
++                        main_frame,
+                         pipeline_id,
+                         constellation_proxy: self.constellation_proxy.clone(),
+                         response_sent: false,
+@@ -1080,6 +1105,47 @@
+         });
+ 
+         let protocols = Arc::new(protocols);
++        // (kweb) A container's own network and storage threads, made when a container's
++        // webview first needs them (the constellation's `container_threads`), keeping what
++        // they hold in a folder of their own beside the public set's.
++        let container_threads: servo_constellation::ContainerThreadsFactory = {
++            let devtools_sender = devtools_sender.clone();
++            let time_profiler_chan = time_profiler_chan.clone();
++            let mem_profiler_chan = mem_profiler_chan.clone();
++            let embedder_proxy = net_embedder_proxy.clone();
++            let config_dir = opts.config_dir.clone();
++            let ignore_certificate_errors = opts.ignore_certificate_errors;
++            let protocols = protocols.clone();
++            Box::new(move |name: &str| {
++                let dir = config_dir.as_ref().map(|dir| {
++                    let name: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
++                    dir.join("containers").join(name)
++                });
++                if let Some(dir) = &dir {
++                    let _ = std::fs::create_dir_all(dir);
++                }
++                let (core, _) = net::resource_thread::new_core_resource_thread(
++                    devtools_sender.clone(),
++                    time_profiler_chan.clone(),
++                    mem_profiler_chan.clone(),
++                    embedder_proxy.clone(),
++                    dir.clone(),
++                    net::connector::CACertificates::default(),
++                    ignore_certificate_errors,
++                    protocols.clone(),
++                    name.to_owned(),
++                );
++                let storage = new_storage_thread_group(
++                    mem_profiler_chan.clone(),
++                    dir,
++                    false,
++                    &format!("container-{name}"),
++                );
++                let threads = (net_traits::ResourceThreads::new(core), storage);
++                crate::site_data_manager::CONTAINER_SETS.lock().unwrap().insert(name.to_owned(), threads.clone());
++                threads
++            })
++        };
+         let (public_resource_threads, private_resource_threads, async_runtime) =
+             new_resource_threads(
+                 devtools_sender.clone(),
+@@ -1092,10 +1158,29 @@
+                 protocols.clone(),
+             );
+ 
+-        let (private_storage_threads, public_storage_threads) = new_storage_threads(
++        // (kweb) The private set in memory only: Servo gave it the public set's folder, so
++        // a private page's local storage was written to the same localstorage.json (and
++        // the two sets overwrote each other's).
++        let public_storage_threads = new_storage_thread_group(
+             mem_profiler_chan.clone(),
+             opts.config_dir.clone(),
+             opts.temporary_storage,
++            "public",
++        );
++        // (kweb) Its files (the registry of the private pages' storage, their IndexedDB
++        // databases) in the folder the embedder gave for them and removes afterwards
++        // (`set_private_storage_folder`); without one in a temporary folder, as before.
++        let private_storage_threads = match PRIVATE_STORAGE_FOLDER.get() {
++            Some(folder) => storage::new_private_storage_thread_group(
++                mem_profiler_chan.clone(),
++                folder.clone(),
++            ),
++            None => new_storage_thread_group(mem_profiler_chan.clone(), None, true, "private"),
++        };
++        crate::site_data_cleaner::start(
++            public_storage_threads.clone(),
++            private_storage_threads.clone(),
++            constellation_proxy.sender(),
+         );
+ 
+         create_constellation(
+@@ -1114,6 +1199,7 @@
+             async_runtime,
+             public_storage_threads.clone(),
+             private_storage_threads.clone(),
++            container_threads,
+         );
+ 
+         net::connector::prewarm_tls();
+@@ -1190,6 +1276,15 @@
+         log::set_max_level(filter);
+     }
+ 
++    /// (kweb) For an embedder with a logger of its own, which `setup_logging` cannot be
++    /// used by: the logger that tells the constellation of a panic. An error logged to it
++    /// by a panicking thread (from the panic hook) has the pages of that thread closed and
++    /// their web views told that they crashed; without, such pages stand still and nobody
++    /// is told.
++    pub fn constellation_logger(&self) -> impl Log + Send + Sync + 'static {
++        FromEmbedderLogger::new(self.0.constellation_proxy.sender())
++    }
++
+     pub fn create_memory_report(&self, snd: GenericCallback<MemoryReportResult>) {
+         self.0
+             .constellation_proxy
+@@ -1309,8 +1404,9 @@
+         event_loop_waker_clone.wake();
+     };
+ 
+-    let generic_callback =
+-        GenericCallback::new(result_callback).expect("Failed to create callback");
++    // (kweb) A page process has one of its own, through the gate (`servo-constellation/gate.rs`),
++    // and what it is told of here, a font say, has to be the painter's before it draws with it.
++    let generic_callback = GenericCallback::new_for_this_process(result_callback);
+     let cross_process_paint_api = CrossProcessPaintApi::new(generic_callback);
+     let paint_proxy = PaintProxy {
+         sender,
+@@ -1339,6 +1435,7 @@
+     async_runtime: Box<dyn net_traits::AsyncRuntime>,
+     public_storage_threads: StorageThreads,
+     private_storage_threads: StorageThreads,
++    container_threads: servo_constellation::ContainerThreadsFactory,
+ ) {
+     // Global configuration options, parsed from the command line.
+     let opts = opts::get();
+@@ -1367,6 +1464,7 @@
+         private_resource_threads,
+         public_storage_threads,
+         private_storage_threads,
++        container_threads: Some(container_threads),
+         time_profiler_chan,
+         mem_profiler_chan,
+         #[cfg(feature = "webxr")]
+@@ -1376,8 +1474,6 @@
+         #[cfg(feature = "webgl")]
+         webgl_threads: Some(paint.webgl_threads()),
+         webrender_external_image_id_manager: paint.webrender_external_image_id_manager(),
+-        #[cfg(feature = "webgpu")]
+-        wgpu_image_map: paint.webgpu_image_map(),
+         async_runtime,
+         privileged_urls,
+         wake_lock_provider: Box::new(DefaultWakeLockDelegate),
+@@ -1419,33 +1515,61 @@
+     }
+ }
+ 
++/// (kweb) What tells the constellation of a panic in a page process. (The embedder has a
++/// logger of its own there.)
+ #[cfg(feature = "multiprocess")]
+-fn set_logger(script_to_constellation_sender: ScriptToConstellationSender) {
+-    let con_logger = FromScriptLogger::new(script_to_constellation_sender);
+-    let env = env_logger::Env::default();
+-    let env_logger = EnvLoggerBuilder::from_env(env).build();
+-
+-    let filter = max(env_logger.filter(), con_logger.filter());
+-    let logger = BothLogger(env_logger, con_logger);
++static PANIC_LOGGER: std::sync::OnceLock<FromScriptLogger> = std::sync::OnceLock::new();
+ 
+-    log::set_boxed_logger(Box::new(logger)).expect("Failed to set logger.");
+-    log::set_max_level(filter);
++/// (kweb) From the panic hook of a page process, on the thread that panics: the pages of that
++/// thread are closed, and their web views told that they crashed.
++#[cfg(feature = "multiprocess")]
++pub fn page_process_panicked(message: &str) {
++    if let Some(logger) = PANIC_LOGGER.get() {
++        logger.log(
++            &Record::builder()
++                .level(log::Level::Error)
++                .args(format_args!("{message}"))
++                .build(),
++        );
++    }
+ }
+ 
+ /// Content process entry point.
+ #[cfg(feature = "multiprocess")]
+ pub fn run_content_process(token: String) {
+-    let (unprivileged_content_sender, unprivileged_content_receiver) =
+-        ipc::channel::<UnprivilegedContent>().unwrap();
+-    let connection_bootstrap: IpcSender<IpcSender<UnprivilegedContent>> =
+-        IpcSender::connect(token).unwrap();
+-    connection_bootstrap
+-        .send(unprivileged_content_sender)
+-        .unwrap();
+-
+-    let unprivileged_content = unprivileged_content_receiver.recv().unwrap();
+-    opts::initialize_options(unprivileged_content.opts());
+-    prefs::set(unprivileged_content.prefs().clone());
++    ContentProcess::meet(token).run()
++}
++
++/// (kweb) A content process that has said who it is, and has not begun: from there on it needs
++/// no socket it does not have, and can go into a sandbox.
++#[cfg(feature = "multiprocess")]
++pub struct ContentProcess(ipc::IpcReceiver<UnprivilegedContent>);
++
++#[cfg(feature = "multiprocess")]
++impl ContentProcess {
++    pub fn meet(token: String) -> Self {
++        let (unprivileged_content_sender, unprivileged_content_receiver) =
++            ipc::channel::<UnprivilegedContent>().unwrap();
++        let connection_bootstrap: IpcSender<IpcSender<UnprivilegedContent>> =
++            IpcSender::connect(token).unwrap();
++        connection_bootstrap
++            .send(unprivileged_content_sender)
++            .unwrap();
++        Self(unprivileged_content_receiver)
++    }
++
++    pub fn run(self) {
++        run_met_content_process(self.0)
++    }
++}
++
++#[cfg(feature = "multiprocess")]
++fn run_met_content_process(unprivileged_content_receiver: ipc::IpcReceiver<UnprivilegedContent>) {
++    let Ok(first) = unprivileged_content_receiver.recv() else {
++        return;
++    };
++    opts::initialize_options(first.opts());
++    prefs::set(first.prefs().clone());
+ 
+     // Enter the sandbox if necessary.
+     if opts::get().sandbox {
+@@ -1453,53 +1577,103 @@
+     }
+ 
+     let _js_engine_setup = script::init();
++    media_platform::init();
+ 
+-    match unprivileged_content {
+-        UnprivilegedContent::ScriptEventLoop(new_event_loop_info) => {
+-            media_platform::init();
++    // (kweb) All the event loops of the site come here, one after the other, until there will
++    // be no more; Servo's processes had one each.
++    let mut script_threads = Vec::new();
++    let mut service_workers = Vec::new();
++    let mut content = Some(first);
++    while let Some(unprivileged_content) = content {
++        match unprivileged_content {
++            UnprivilegedContent::ScriptEventLoop(new_event_loop_info) => {
++                script_threads.push(start_event_loop(
++                    new_event_loop_info,
++                    script_threads.is_empty(),
++                ));
++            },
++            UnprivilegedContent::ServiceWorker(content) => {
++                let run = content.run();
++                let images = Arc::new(ImageCacheFactoryImpl::new(
++                    content.broken_image_icon_data.clone(),
++                ));
++                match content.start::<ServiceWorkerManager>(images) {
++                    Ok(thread) => service_workers.push(thread),
++                    Err(error) => {
++                        warn!("A service worker has no thread: {error}");
++                        script::service_workers::could_not_begin(run);
++                    },
++                }
++            },
++        }
++        script_threads.retain(|(script, _)| !script.is_finished());
++        service_workers.retain(|thread| !thread.is_finished());
++        content = unprivileged_content_receiver.recv().ok();
++    }
++
++    for (script, background_hang_monitor) in script_threads {
++        if script.join().is_err() {
++            warn!("A script thread of a page process panicked.");
++        }
++        let _ = background_hang_monitor.join();
++    }
++    // (kweb) A service worker never keeps the process: one that doesn't end when told to ends
++    // with it.
++    script::service_workers::end_all();
++    let long_enough = std::time::Instant::now() + std::time::Duration::from_secs(2);
++    for thread in service_workers {
++        while !thread.is_finished() {
++            if std::time::Instant::now() > long_enough {
++                std::mem::forget(_js_engine_setup);
++                return;
++            }
++            std::thread::sleep(std::time::Duration::from_millis(10));
++        }
++        let _ = thread.join();
++    }
+ 
+-            set_logger(
++    StyleThreadPool::shutdown();
++
++    // Shut down the `FetchThread` if it had been started in the course of execution.
++    FetchThread::exit();
++}
++
++/// (kweb) One event loop of a page process: its script thread and hang monitor.
++#[cfg(feature = "multiprocess")]
++fn start_event_loop(
++    new_event_loop_info: NewScriptEventLoopProcessInfo,
++    is_first: bool,
++) -> (std::thread::JoinHandle<()>, std::thread::JoinHandle<()>) {
++    static LOGGING: std::sync::Once = std::sync::Once::new();
++    if is_first {
++        LOGGING.call_once(|| {
++            let _ = PANIC_LOGGER.set(FromScriptLogger::new(
+                 new_event_loop_info
+                     .initial_script_state
+                     .script_to_constellation_sender
+                     .clone(),
+-            );
+-
++            ));
+             register_system_memory_reporter_for_event_loop(&new_event_loop_info);
++        });
++    }
+ 
+-            let (background_hang_monitor_register, background_hang_monitor_join_handle) =
+-                HangMonitorRegister::init(
+-                    new_event_loop_info.bhm_to_constellation_sender.clone(),
+-                    new_event_loop_info.constellation_to_bhm_receiver,
+-                    opts::get().background_hang_monitor,
+-                );
+-
+-            let layout_factory = Arc::new(LayoutFactoryImpl());
+-            let script_join_handle = script::ScriptThread::create(
+-                new_event_loop_info.initial_script_state,
+-                layout_factory,
+-                Arc::new(ImageCacheFactoryImpl::new(
+-                    new_event_loop_info.broken_image_icon_data,
+-                )),
+-                background_hang_monitor_register,
+-            );
+-
+-            script_join_handle
+-                .join()
+-                .expect("Failed to join on the script thread.");
+-            background_hang_monitor_join_handle
+-                .join()
+-                .expect("Failed to join on the BHM background thread.");
+-
+-            StyleThreadPool::shutdown();
++    let (background_hang_monitor_register, background_hang_monitor_join_handle) =
++        HangMonitorRegister::init(
++            new_event_loop_info.bhm_to_constellation_sender.clone(),
++            new_event_loop_info.constellation_to_bhm_receiver,
++            opts::get().background_hang_monitor,
++        );
+ 
+-            // Shut down the `FetchThread` if it had been started in the course of execution.
+-            FetchThread::exit();
+-        },
+-        UnprivilegedContent::ServiceWorker(content) => {
+-            content.start::<ServiceWorkerManager>();
+-        },
+-    }
++    let layout_factory = Arc::new(LayoutFactoryImpl());
++    let script_join_handle = script::ScriptThread::create(
++        new_event_loop_info.initial_script_state,
++        layout_factory,
++        Arc::new(ImageCacheFactoryImpl::new(
++            new_event_loop_info.broken_image_icon_data,
++        )),
++        background_hang_monitor_register,
++    );
++    (script_join_handle, background_hang_monitor_join_handle)
+ }
+ 
+ #[cfg(all(
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo/site_data_cleaner.rs b/servo/site_data_cleaner.rs
+--- a/servo/site_data_cleaner.rs
++++ b/servo/site_data_cleaner.rs
+@@ -0,0 +1,94 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) Does what a site's `Clear-Site-Data` asks for beside the network's own (cookies and the
++//! cache, which servo-net sees to itself): what scripts of its origin keep, in the set of threads
++//! the answer came to (private windows', a container's, all others'), and its pages that are kept
++//! for Back and Forward. One after another, on a thread of its own: each part is waited for.
++
++use std::sync::mpsc;
++
++use servo_constellation_traits::EmbedderToConstellationMessage;
++use crossbeam_channel::Sender;
++use net_traits::service_workers::keeper as service_workers;
++use net_traits::site_data::{self, Clearing};
++use storage_traits::StorageThreads;
++
++use crate::site_data_manager::CONTAINER_SETS;
++
++pub(crate) fn start(
++    public: StorageThreads,
++    private: StorageThreads,
++    constellation: Sender<EmbedderToConstellationMessage>,
++) {
++    let (sender, receiver) = mpsc::channel::<(Clearing, Box<dyn FnOnce() + Send>)>();
++    let begun = std::thread::Builder::new()
++        .name("SiteDataCleaner".to_owned())
++        .spawn(move || {
++            while let Ok((clearing, done)) = receiver.recv() {
++                let threads = if clearing.set.private {
++                    Some(private.clone())
++                } else if clearing.set.container.is_empty() {
++                    Some(public.clone())
++                } else {
++                    let sets = CONTAINER_SETS.lock().unwrap_or_else(|e| e.into_inner());
++                    sets.get(&clearing.set.container).map(|(_, storage)| storage.clone())
++                };
++                if let Some(threads) = threads {
++                    clear(clearing, threads, &constellation);
++                }
++                done();
++            }
++        });
++    if begun.is_ok() {
++        // (An engine that ends leaves it to the next to be replaced; the thread ends then.)
++        site_data::set_cleaner(move |clearing, done| {
++            if let Err(mpsc::SendError((_, done))) = sender.send((clearing, done)) {
++                done();
++            }
++        });
++    }
++}
++
++fn clear(
++    clearing: Clearing,
++    threads: StorageThreads,
++    constellation: &Sender<EmbedderToConstellationMessage>,
++) {
++    let Clearing {
++        origin,
++        set,
++        at_home,
++        within,
++        storage,
++        pages,
++    } = clearing;
++    if !origin.is_tuple() {
++        return;
++    }
++    let mut had = Default::default();
++    if storage {
++        // The workers first: one that goes on would fill what is emptied.
++        let name = origin.ascii_serialization().into_owned();
++        let within = (!at_home).then_some(within).flatten();
++        if at_home || within.is_some() {
++            service_workers::clear_origin(&name, &set.container, set.private, within);
++        }
++        if at_home {
++            had = threads.forget_webstorage(origin.clone());
++            threads.forget_databases(Some(vec![name.clone()]));
++            script::opfs::clear_origin(&name, &set.container, set.private);
++        }
++    }
++    let pages = pages && at_home;
++    if pages || had.local || !had.sessions_of.is_empty() {
++        let _ = constellation.send(EmbedderToConstellationMessage::SiteDataCleared {
++            origin,
++            private: set.private,
++            container: set.container,
++            pages,
++            had,
++        });
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo/site_data_manager.rs b/servo/site_data_manager.rs
+--- a/servo/site_data_manager.rs
++++ b/servo/site_data_manager.rs
+@@ -95,6 +95,11 @@
+ ///
+ /// Note: Network layer state (such as the HTTP cache) is intentionally not
+ /// handled by `SiteDataManager`. That functionality lives in `NetworkManager`.
++/// (kweb) The container sets made this session, by name (servo.rs makes them for the
++/// constellation), for `SiteDataManager::clear_container`.
++pub(crate) static CONTAINER_SETS: std::sync::LazyLock<std::sync::Mutex<FxHashMap<String, (ResourceThreads, StorageThreads)>>> =
++    std::sync::LazyLock::new(Default::default);
++
+ pub struct SiteDataManager {
+     public_resource_threads: ResourceThreads,
+     private_resource_threads: ResourceThreads,
+@@ -228,6 +233,98 @@
+         }
+     }
+ 
++    /// (kweb) Does away with the databases (IndexedDB) of the origins whose host is `wanted`, or
++    /// of all, in the public set and the private one, as `clear_site_data` does with the rest.
++    /// The other calls left them: a site that was cleared while the engine ran kept them.
++    pub fn clear_databases(&self, wanted: Option<&dyn Fn(&str) -> bool>) {
++        for threads in [&self.public_storage_threads, &self.private_storage_threads] {
++            let origins = wanted.map(|wanted| {
++                let mut origins = threads.database_origins();
++                origins.retain(|origin| {
++                    let url = ServoUrl::parse(origin).ok();
++                    url.is_some_and(|url| url.host_str().is_some_and(wanted))
++                });
++                origins
++            });
++            if origins.as_ref().is_none_or(|origins| !origins.is_empty()) {
++                threads.forget_databases(origins);
++            }
++        }
++    }
++
++    /// (kweb) Forgets the cookies, the web storage and databases, and/or the cache of a
++    /// container's set (made this session; `false` if it wasn't, its files then not
++    /// in use: the embedder deletes them).
++    pub fn clear_container(&self, name: &str, cookies: bool, storage: bool, cache: bool) -> bool {
++        let Some((resource_threads, storage_threads)) = CONTAINER_SETS.lock().unwrap().get(name).cloned() else {
++            return false;
++        };
++        if cookies {
++            resource_threads.clear_cookies();
++        }
++        if storage {
++            storage_threads.forget_databases(None);
++            for kind in [WebStorageType::Local, WebStorageType::Session] {
++                let sites: Vec<String> = storage_threads
++                    .webstorage_origins(kind)
++                    .iter()
++                    .filter_map(|origin| ServoUrl::parse(&origin.name).ok())
++                    .filter_map(|url| registered_domain_name(&url))
++                    .map(|domain| domain.to_string())
++                    .collect();
++                let sites: Vec<&str> = sites.iter().map(String::as_str).collect();
++                if !sites.is_empty() {
++                    storage_threads.clear_webstorage_for_sites(kind, &sites);
++                }
++            }
++        }
++        if cache {
++            resource_threads.clear_cache();
++        }
++        true
++    }
++
++    /// (kweb) Forgets the cookies whose domain is `wanted` (without a leading dot), and nothing
++    /// else, of a container's set, or of the public jar (`None`). `false` if that container's
++    /// set wasn't made this session (as `clear_container`).
++    pub fn forget_cookies_of(&self, container: Option<&str>, wanted: &dyn Fn(&str) -> bool) -> bool {
++        let threads = match container {
++            None => self.public_resource_threads.clone(),
++            Some(name) => match CONTAINER_SETS.lock().unwrap().get(name) {
++                Some((resource_threads, _)) => resource_threads.clone(),
++                None => return false,
++            },
++        };
++        for cookie in threads.all_cookies() {
++            if wanted(cookie.domain.trim_start_matches('.')) {
++                threads.forget_cookie(&cookie.domain, &cookie.path, &cookie.name);
++            }
++        }
++        true
++    }
++
++    /// (kweb) Forgets all that private browsing kept: its cookies, web storage and cache
++    /// (as the last private webview closes). The public set is not touched.
++    pub fn clear_private_data(&self) {
++        self.private_resource_threads.clear_cookies();
++        self.private_resource_threads.clear_cache();
++        self.private_storage_threads.forget_databases(None);
++        for kind in [WebStorageType::Local, WebStorageType::Session] {
++            let sites: Vec<String> = self
++                .private_storage_threads
++                .webstorage_origins(kind)
++                .iter()
++                .filter_map(|origin| ServoUrl::parse(&origin.name).ok())
++                .filter_map(|url| registered_domain_name(&url))
++                .map(|domain| domain.to_string())
++                .collect();
++            let sites: Vec<&str> = sites.iter().map(String::as_str).collect();
++            if !sites.is_empty() {
++                self.private_storage_threads.clear_webstorage_for_sites(kind, &sites);
++            }
++        }
++    }
++
+     /// Clears all cookies from both the public and private cookie jars.
+     ///
+     /// An optional callback is provided for async operation.
+@@ -278,6 +375,17 @@
+         }
+     }
+ 
++    /// (kweb) Every cookie of the public jar (not a private window's or a container's).
++    pub fn all_cookies(&self) -> Vec<net_traits::CookieListing> {
++        self.public_resource_threads.all_cookies()
++    }
++
++    /// (kweb) Forgets one cookie of the public jar: its domain (a leading dot unless it
++    /// is its host's only), path and name. Whether there was one.
++    pub fn forget_cookie(&self, domain: &str, path: &str, name: &str) -> bool {
++        self.public_resource_threads.forget_cookie(domain, path, name)
++    }
++
+     /// Returns the cookies for the domain associated with the given [`Url`].
+     pub fn cookies_for_url(&self, url: Url, source: CookieSource) -> Vec<Cookie<'static>> {
+         self.public_resource_threads
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo/webview_delegate.rs b/servo/webview_delegate.rs
+--- a/servo/webview_delegate.rs
++++ b/servo/webview_delegate.rs
+@@ -31,6 +31,8 @@
+ /// asynchronously. If not handled, the request will automatically be allowed.
+ pub struct NavigationRequest {
+     pub url: Url,
++    /// (kweb) Whether it is the web view's own page that is to go there, not a frame in it.
++    pub main_frame: bool,
+     pub(crate) pipeline_id: PipelineId,
+     pub(crate) constellation_proxy: ConstellationProxy,
+     pub(crate) response_sent: bool,
+@@ -193,6 +195,8 @@
+ pub struct AuthenticationRequest {
+     pub(crate) url: Url,
+     pub(crate) for_proxy: bool,
++    pub(crate) realm: String,
++    pub(crate) refused: bool,
+     pub(crate) responder: AutomaticResponder<Option<AuthenticationResponse>>,
+     pub(crate) error_sender: ServoErrorSender,
+ }
+@@ -201,12 +205,16 @@
+     pub(crate) fn new(
+         url: Url,
+         for_proxy: bool,
++        realm: String,
++        refused: bool,
+         response_sender: Sender<Option<AuthenticationResponse>>,
+         error_sender: ServoErrorSender,
+     ) -> Self {
+         Self {
+             url,
+             for_proxy,
++            realm,
++            refused,
+             responder: AutomaticResponder::new_same_process(
+                 Box::new(OneshotSender::from(response_sender)),
+                 None,
+@@ -223,6 +231,14 @@
+     pub fn for_proxy(&self) -> bool {
+         self.for_proxy
+     }
++    /// (kweb) What the server names what it guards by: the server's own words.
++    pub fn realm(&self) -> &str {
++        &self.realm
++    }
++    /// (kweb) Whether a name and password were given before, and refused.
++    pub fn refused(&self) -> bool {
++        self.refused
++    }
+     /// Respond to the [`AuthenticationRequest`] with the given username and password.
+     pub fn authenticate(mut self, username: String, password: String) {
+         if let Err(error) = self
+@@ -702,6 +718,8 @@
+     Alert(AlertDialog),
+     Confirm(ConfirmDialog),
+     Prompt(PromptDialog),
++    /// (kweb)
++    Print(PrintDialog),
+ }
+ 
+ impl SimpleDialog {
+@@ -711,6 +729,7 @@
+             SimpleDialog::Alert(alert_dialog) => alert_dialog.message(),
+             SimpleDialog::Confirm(confirm_dialog) => confirm_dialog.message(),
+             SimpleDialog::Prompt(prompt_dialog) => prompt_dialog.message(),
++            SimpleDialog::Print(_) => "",
+         }
+     }
+ 
+@@ -720,6 +739,7 @@
+             SimpleDialog::Alert(alert_dialog) => alert_dialog.confirm(),
+             SimpleDialog::Confirm(confirm_dialog) => confirm_dialog.confirm(),
+             SimpleDialog::Prompt(prompt_dialog) => prompt_dialog.confirm(),
++            SimpleDialog::Print(_) => {},
+         }
+     }
+ 
+@@ -729,16 +749,29 @@
+             SimpleDialog::Alert(alert_dialog) => alert_dialog.confirm(),
+             SimpleDialog::Confirm(confirm_dialog) => confirm_dialog.dismiss(),
+             SimpleDialog::Prompt(prompt_dialog) => prompt_dialog.dismiss(),
++            SimpleDialog::Print(_) => {},
+         }
+     }
+ }
+ 
+ impl SimpleDialog {
++    /// (kweb) The origin of the document that asks, as it is written out; "null" for an
++    /// opaque one.
++    pub fn origin(&self) -> &str {
++        match self {
++            SimpleDialog::Alert(alert_dialog) => &alert_dialog.origin,
++            SimpleDialog::Confirm(confirm_dialog) => &confirm_dialog.origin,
++            SimpleDialog::Prompt(prompt_dialog) => &prompt_dialog.origin,
++            SimpleDialog::Print(print_dialog) => &print_dialog.origin,
++        }
++    }
++
+     fn id(&self) -> EmbedderControlId {
+         match self {
+             SimpleDialog::Alert(alert_dialog) => alert_dialog.id,
+             SimpleDialog::Confirm(confirm_dialog) => confirm_dialog.id,
+             SimpleDialog::Prompt(prompt_dialog) => prompt_dialog.id,
++            SimpleDialog::Print(print_dialog) => print_dialog.id,
+         }
+     }
+ }
+@@ -748,36 +781,76 @@
+         match simple_dialog_request {
+             SimpleDialogRequest::Alert {
+                 id,
++                origin,
+                 message,
+                 response_sender,
+             } => Self::Alert(AlertDialog {
+                 id,
++                origin,
+                 message,
+                 response_sender,
+                 response_sent: false,
+             }),
+             SimpleDialogRequest::Confirm {
+                 id,
++                origin,
+                 message,
+                 response_sender,
+             } => Self::Confirm(ConfirmDialog {
+                 id,
++                origin,
+                 message,
+                 response_sender,
+                 response_sent: false,
+             }),
+             SimpleDialogRequest::Prompt {
+                 id,
++                origin,
+                 message,
+                 default,
+                 response_sender,
+             } => Self::Prompt(PromptDialog {
+                 id,
++                origin,
+                 message,
+                 current_value: default,
+                 response_sender,
+                 response_sent: false,
+             }),
++            SimpleDialogRequest::Print {
++                id,
++                origin,
++                response_sender,
++            } => Self::Print(PrintDialog {
++                id,
++                origin,
++                response_sender: Some(response_sender),
++            }),
++        }
++    }
++}
++
++/// (kweb) [`print()`](https://html.spec.whatwg.org/multipage/#dom-print): dropped, it says
++/// that the user would not.
++pub struct PrintDialog {
++    id: EmbedderControlId,
++    origin: String,
++    response_sender: Option<GenericSender<Option<u64>>>,
++}
++
++impl PrintDialog {
++    /// The page is printed, for the job of this number (`kweb_print::add`).
++    pub fn print(mut self, job: u64) {
++        if let Some(sender) = self.response_sender.take() {
++            let _ = sender.send(Some(job));
++        }
++    }
++}
++
++impl Drop for PrintDialog {
++    fn drop(&mut self) {
++        if let Some(sender) = self.response_sender.take() {
++            let _ = sender.send(None);
+         }
+     }
+ }
+@@ -788,6 +861,7 @@
+ /// Pressing "Ok" always causes the DOM API to return `undefined`.
+ pub struct AlertDialog {
+     id: EmbedderControlId,
++    origin: String,
+     message: String,
+     response_sender: GenericSender<AlertResponse>,
+     response_sent: bool,
+@@ -820,6 +894,7 @@
+ /// "Cancel" will send `false`.
+ pub struct ConfirmDialog {
+     id: EmbedderControlId,
++    origin: String,
+     message: String,
+     response_sender: GenericSender<ConfirmResponse>,
+     response_sent: bool,
+@@ -862,6 +937,7 @@
+ /// [`Self::set_current_value`].
+ pub struct PromptDialog {
+     id: EmbedderControlId,
++    origin: String,
+     message: String,
+     current_value: String,
+     response_sender: GenericSender<PromptResponse>,
+@@ -996,6 +1072,13 @@
+     /// Whether or not to allow a [`WebView`] to load a URL in its main frame or one of its
+     /// nested `<iframe>`s. [`NavigationRequest`]s are accepted by default.
+     fn request_navigation(&self, _webview: WebView, _navigation_request: NavigationRequest) {}
++    /// (kweb) A navigation of the [`WebView`]'s own page that was allowed (a
++    /// [`NavigationRequest`] with `main_frame`) was called off once the server had
++    /// answered: there was nothing to show (a 204), or a file to save. The page stays.
++    fn notify_navigation_called_off(&self, _webview: WebView) {}
++    /// (kweb) After a crash (`notify_crashed`) no page could be put in the crashed one's
++    /// place. The [`WebView`] takes no address any more: another is to be made.
++    fn notify_no_page_left(&self, _webview: WebView) {}
+     /// Whether or not to allow a [`WebView`]  to unload a `Document` in its main frame or one
+     /// of its nested `<iframe>`s. By default, unloads are allowed.
+     fn request_unload(&self, _webview: WebView, _unload_request: AllowOrDenyRequest) {}
+@@ -1236,6 +1319,12 @@
+             referrer_url: None,
+             is_for_main_frame: false,
+             is_redirect: false,
++            asked_by: String::new(),
++            from_frame: false,
++            is_websocket: false,
++            is_beacon: false,
++            is_refused: false,
++            of_service_worker: None,
+         };
+         let web_resource_response = || {
+             WebResourceResponse::new(
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo/webview.rs b/servo/webview.rs
+--- a/servo/webview.rs
++++ b/servo/webview.rs
+@@ -191,7 +191,7 @@
+             favicon: None,
+             focused: true,
+             animating: false,
+-            cursor: Cursor::Pointer,
++            cursor: Cursor::Default,
+             back_forward_list: Default::default(),
+             back_forward_list_index: 0,
+             user_content_manager: builder.user_content_manager.clone(),
+@@ -222,6 +222,14 @@
+             user_content_manager_id,
+         };
+ 
++        // (kweb) Private before the constellation hears of it (net_traits::site_rules).
++        if builder.private {
++            net_traits::site_rules::set_private_webview(new_webview_details.webview_id);
++        }
++        if let Some(container) = &builder.container {
++            net_traits::site_rules::set_container_webview(new_webview_details.webview_id, container);
++        }
++
+         // There are two possibilities here. Either the WebView is a new toplevel
+         // WebView in which case `Self::create_new_webview_responder` is `None` or this
+         // is the response to a `WebViewDelegate::request_create_new` method in which
+@@ -338,7 +346,11 @@
+     }
+ 
+     pub(crate) fn set_load_status(self, new_value: LoadStatus) {
+-        if self.inner().load_status == new_value {
++        // (kweb) A page that starts is always told of. A new view and one that loads its page
++        // again count as started before there is a document: the news came only with the page's
++        // text then, after its first scripts, and Kite took what those had asked the user
++        // for as the page before's.
++        if self.inner().load_status == new_value && new_value != LoadStatus::Started {
+             return;
+         }
+         self.inner_mut().load_status = new_value;
+@@ -520,6 +532,15 @@
+             .expect("BUG: invalid WebView instance");
+     }
+ 
++    /// (kweb) Forced dark mode for this [`WebView`]'s pages: light backgrounds and dark text
++    /// painted the other way round (as Chromium's "force dark"). Pages are painted anew.
++    pub fn set_forced_dark(&self, on: bool) {
++        net_traits::site_rules::set_forced_dark(self.id(), on);
++        self.servo()
++            .constellation_proxy()
++            .send(EmbedderToConstellationMessage::ForcedDark(self.id(), on))
++    }
++
+     /// Notify this [`WebView`] of a change to the system theme (e.g. light or dark mode).
+     pub fn notify_theme_change(&self, theme: Theme) {
+         self.servo()
+@@ -556,12 +577,45 @@
+             ))
+     }
+ 
++    /// (kweb) The browser's Stop: a navigation still waiting for its page is called off,
++    /// and the page shown stops loading, as by `window.stop()`.
++    pub fn stop(&self) {
++        self.servo()
++            .constellation_proxy()
++            .send(EmbedderToConstellationMessage::CallOffNavigations(self.id()));
++        self.servo().javascript_evaluator_mut().evaluate(
++            self.id(),
++            script::STOP_LOADING_SCRIPT.to_owned(),
++            Box::new(|_| {}),
++        );
++    }
++
+     /// Reload the currently loaded page in this [`WebView`].
+     pub fn reload(&self) {
++        self.load_again(false);
++    }
++
++    /// (kweb) The same, past the caches and the service worker that may answer for the page.
++    pub fn reload_anew(&self) {
++        self.load_again(true);
++    }
++
++    /// (kweb) Loads this address past the caches and any service worker, in place of what is on
++    /// its way.
++    pub fn load_anew(&self, url: Url) {
++        let mut headers = http::HeaderMap::new();
++        headers.insert(
++            net_traits::request::USER_NAVIGATION_HEADER,
++            http::HeaderValue::from_static(net_traits::request::LOADED_ANEW),
++        );
++        self.load_request(UrlRequest::new(url).headers(headers));
++    }
++
++    fn load_again(&self, anew: bool) {
+         self.inner_mut().load_status = LoadStatus::Started;
+         self.servo()
+             .constellation_proxy()
+-            .send(EmbedderToConstellationMessage::Reload(self.id()))
++            .send(EmbedderToConstellationMessage::Reload(self.id(), anew))
+     }
+ 
+     /// Whether or not this [`WebView`] can go backward in its navigation history.
+@@ -1141,6 +1195,10 @@
+     #[cfg(feature = "gamepad")]
+     gamepad_delegate: Option<Rc<dyn GamepadDelegate>>,
+     geolocation_delegate: Option<Rc<dyn GeolocationDelegate>>,
++    /// (kweb) Whether the webview's pages browse privately (see `private`).
++    private: bool,
++    /// (kweb) The container whose cookies, storage and cache it has (see `container`).
++    container: Option<String>,
+ }
+ 
+ impl WebViewBuilder {
+@@ -1161,6 +1219,8 @@
+             #[cfg(feature = "gamepad")]
+             gamepad_delegate: None,
+             geolocation_delegate: None,
++            private: false,
++            container: None,
+         }
+     }
+ 
+@@ -1229,6 +1289,22 @@
+         self
+     }
+ 
++    /// (kweb) Make the [`WebView`] being created a private one: its pages keep cookies,
++    /// storage and the cache in Servo's private set (in memory only, apart from the
++    /// public one), as do the webviews they open. Servo had no way to ask for that.
++    pub fn private(mut self, private: bool) -> Self {
++        self.private = private;
++        self
++    }
++
++    /// (kweb) Make the [`WebView`] being created one of a container: its pages, and those
++    /// they open, have that container's own cookies, storage and cache (kept where the
++    /// embedder's factory for them says, `InitialConstellationState::container_threads`).
++    pub fn container(mut self, container: Option<String>) -> Self {
++        self.container = container;
++        self
++    }
++
+     /// Create the [`WebView`] using the configuration specified in this [`WebViewBuilder`].
+     pub fn build(self) -> WebView {
+         WebView::new(self)

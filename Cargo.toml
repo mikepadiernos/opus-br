@@ -1,0 +1,95 @@
+[workspace]
+resolver = "2"
+members = ["crates/kite-core", "crates/kite-bus", "crates/kite", "crates/kweb", "crates/kweb-mse", "crates/kweb-capture", "crates/kweb-rtc", "crates/kweb-print", "crates/kweb-spelling", "crates/kweb-editing", "crates/kweb-eme", "crates/kweb-gamepad", "crates/kweb-speech", "crates/kweb-bridge", "crates/kweb-sandbox", "crates/kweb-sound", "crates/kweb-files", "crates/kweb-access", "crates/kweb-push", "crates/kweb-codecs", "crates/kweb-dictation"]
+# (Servo's crates as kweb patches them: dependencies, not parts of Kite.)
+exclude = ["third_party"]
+
+[workspace.package]
+version = "1.1.15"
+edition = "2021"
+license = "GPL-3.0-or-later"
+# The oldest Rust known to build Kite: the Flatpak SDK's (1.98.1). Dependencies need 1.96.
+rust-version = "1.98"
+repository = "https://github.com/n4n0GH/Kite"
+homepage = "https://n4n0gh.github.io/Kite-Website/"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+anyhow = "1"
+thiserror = "2"
+url = "2"
+# (Its own runtime, which crates/kite-bus says more of; no Tokio.)
+zbus = { version = "6.10", default-features = false, features = ["default-rt", "proxy", "service"] }
+
+# Optimise dependencies in dev builds: the network interceptor runs the
+# adblock engine (regex-heavy) on the UI thread for every request, and
+# unoptimised it takes >100 ms on long URLs like YouTube's video segments,
+# which stutters video playback. Argon2 key derivation is deliberately
+# expensive too. Kite's own crates stay quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 3
+
+# (Small, and it reads whole dictionaries.)
+[profile.dev.package.kweb-spelling]
+opt-level = 3
+
+# (Small, and it goes through whole pages.)
+[profile.dev.package.kweb-access]
+opt-level = 3
+
+# (It goes through whole pictures.)
+[profile.dev.package.kweb-codecs]
+opt-level = 3
+
+# kweb's own changes to Servo (crates/kweb/servo-patches). The crates they touch
+# are taken from third_party/servo, which `crates/kweb/servo-patches/prepare.sh` makes
+# from the published crates and the patches; it is not in git.
+[patch.crates-io]
+rav1d = { path = "third_party/servo/rav1d" }
+rustls = { path = "third_party/servo/rustls" }
+content-security-policy = { path = "third_party/servo/content-security-policy" }
+fontsan = { path = "third_party/servo/fontsan" }
+h2 = { path = "third_party/servo/h2" }
+ipc-channel = { path = "third_party/servo/ipc-channel" }
+servo-base = { path = "third_party/servo/servo-base" }
+servo-canvas = { path = "third_party/servo/servo-canvas" }
+servo-canvas-traits = { path = "third_party/servo/servo-canvas-traits" }
+servo-fonts = { path = "third_party/servo/servo-fonts" }
+servo-fonts-traits = { path = "third_party/servo/servo-fonts-traits" }
+servo-layout = { path = "third_party/servo/servo-layout" }
+servo-layout-api = { path = "third_party/servo/servo-layout-api" }
+servo-media-gstreamer = { path = "third_party/servo/servo-media-gstreamer" }
+servo-media-player = { path = "third_party/servo/servo-media-player" }
+servo-media-audio = { path = "third_party/servo/servo-media-audio" }
+taffy = { path = "third_party/servo/taffy" }
+servo-net = { path = "third_party/servo/servo-net" }
+servo-paint = { path = "third_party/servo/servo-paint" }
+servo-paint-api = { path = "third_party/servo/servo-paint-api" }
+servo-pixels = { path = "third_party/servo/servo-pixels" }
+selectors = { path = "third_party/servo/selectors" }
+servo-script = { path = "third_party/servo/servo-script" }
+servo-script-bindings = { path = "third_party/servo/servo-script-bindings" }
+servo-script-webcrypto = { path = "third_party/servo/servo-script-webcrypto" }
+servo-script-traits = { path = "third_party/servo/servo-script-traits" }
+servo-webgl = { path = "third_party/servo/servo-webgl" }
+servo-webgpu = { path = "third_party/servo/servo-webgpu" }
+servo-webgpu-traits = { path = "third_party/servo/servo-webgpu-traits" }
+servo-script-webgpu = { path = "third_party/servo/servo-script-webgpu" }
+servo-net-traits = { path = "third_party/servo/servo-net-traits" }
+servo = { path = "third_party/servo/servo" }
+servo-constellation = { path = "third_party/servo/servo-constellation" }
+servo-constellation-traits = { path = "third_party/servo/servo-constellation-traits" }
+servo-embedder-traits = { path = "third_party/servo/servo-embedder-traits" }
+servo-storage = { path = "third_party/servo/servo-storage" }
+servo-storage-traits = { path = "third_party/servo/servo-storage-traits" }
+servo-url = { path = "third_party/servo/servo-url" }
+sea-query-rusqlite = { path = "third_party/servo/sea-query-rusqlite" }
+stylo = { path = "third_party/servo/stylo" }
+stylo_atoms = { path = "third_party/servo/stylo_atoms" }
+stylo_dom = { path = "third_party/servo/stylo_dom" }
+usvg = { path = "third_party/servo/usvg" }
+webrender = { path = "third_party/servo/webrender" }
+webrender_api = { path = "third_party/servo/webrender_api" }
+wr_glyph_rasterizer = { path = "third_party/servo/wr_glyph_rasterizer" }
+xml5ever = { path = "third_party/servo/xml5ever" }

@@ -1,0 +1,176 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/stylo_atoms/static_atoms.txt b/stylo_atoms/static_atoms.txt
+--- a/stylo_atoms/static_atoms.txt
++++ b/stylo_atoms/static_atoms.txt
+@@ -26,11 +26,14 @@
+ any-pointer
+ aspect-ratio
+ audio
++autocorrect
+ beforeinput
++beforematch
+ beforetoggle
+ beforeunload
+ block-size
+ br
++bufferedamountlow
+ button
+ cancel
+ canplay
+@@ -44,15 +47,19 @@
+ close
+ closing
+ color
++color-gamut
++color-index
+ command
+ complete
+ compositionend
+ compositionstart
+ compositionupdate
++connectionstatechange
+ controllerchange
+ cuechange
+ cursive
+ dark
++dataavailable
+ datachannel
+ date
+ datetime-local
+@@ -60,8 +67,14 @@
+ device-height
+ device-pixel-ratio
+ device-width
++devicechange
++devicemotion
++deviceorientation
++deviceorientationabsolute
+ dir
++display-mode
+ durationchange
++dynamic-range
+ email
+ embed
+ emptied
+@@ -75,6 +88,8 @@
+ file
+ fill
+ fill-opacity
++finish
++forced-colors
+ foreignObject
+ formdata
+ frame
+@@ -82,13 +97,16 @@
+ fullscreenchange
+ fullscreenerror
+ g
++gatheringstatechange
+ gattserverdisconnected
++grid
+ hairline
+ hashchange
+ height
+ hidden
+ hover
+ icecandidate
++icecandidateerror
+ iceconnectionstatechange
+ icegatheringstatechange
+ iframe
+@@ -114,12 +132,14 @@
+ message
+ messageerror
+ meter
++monochrome
+ monospace
+ month
+ mousedown
+ mousemove
+ mouseover
+ mouseup
++mute
+ negotiationneeded
+ none
+ normal
+@@ -129,13 +149,18 @@
+ open
+ orientation
+ outside
++overflow-block
++overflow-inline
+ pagehide
++pagereveal
+ pageshow
+ password
+ pause
+ play
+ playing
+ pointer
++pointerlockchange
++pointerlockerror
+ popstate
+ postershown
+ prefers-color-scheme
+@@ -151,11 +176,14 @@
+ referrer
+ reftest-wait
+ rejectionhandled
++remove
+ removetrack
+ reset
++rtctransform
+ resize
+ resolution
+ resourcetimingbufferfull
++resume
+ right
+ rtl
+ safe-area-inset-bottom
+@@ -165,12 +193,14 @@
+ sans-serif
+ scan
+ screen
++scripting
+ scroll-position
+ scrollbar-inline-size
+ search
+ seeked
+ seeking
+ select
++selectedcandidatepairchange
+ selectend
+ selectionchange
+ selectstart
+@@ -183,7 +213,9 @@
+ squeezeend
+ squeezestart
+ srclang
++start
+ statechange
++stop
+ storage
+ stroke
+ stroke-opacity
+@@ -198,7 +230,9 @@
+ time
+ timeupdate
+ toggle
++tonechange
+ track
++transform-3d
+ transitioncancel
+ transitionend
+ transitionrun
+@@ -207,9 +241,12 @@
+ uncapturederror
+ unhandledrejection
+ unload
++unmute
++update
+ url
+ use
+ video
++video-dynamic-range
+ visibilitychange
+ volumechange
+ waiting

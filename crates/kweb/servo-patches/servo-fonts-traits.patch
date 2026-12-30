@@ -1,0 +1,286 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-fonts-traits/font_descriptor.rs b/servo-fonts-traits/font_descriptor.rs
+--- a/servo-fonts-traits/font_descriptor.rs
++++ b/servo-fonts-traits/font_descriptor.rs
+@@ -14,7 +14,10 @@
+ };
+ use style::properties::style_structs::Font as FontStyleStruct;
+ use style::stylesheets::FontFaceRule;
+-use style::values::computed::{Au, FontStyle, FontSynthesis, FontWeight, FontWidth};
++use style::values::computed::font::FontSizeAdjust;
++use style::values::computed::{
++    Au, FontStyle, FontSynthesis, FontSynthesisStyle, FontWeight, FontWidth,
++};
+ use webrender_api::FontVariation;
+ 
+ /// `FontDescriptor` describes the parameters of a `Font`. It represents rendering a given font
+@@ -34,10 +37,69 @@
+     pub variation_settings: Vec<FontVariation>,
+     pub synthesis_weight: FontSynthesis,
+     pub optical_sizing: FontOpticalSizing,
++    /// (kweb) `font-synthesis-style`: whether a slanted face may be made of an upright one.
++    #[ignore_malloc_size_of = "a keyword"]
++    pub synthesis_style: FontSynthesisStyle,
++    /// (kweb) `font-synthesis-small-caps`: whether small capitals may be made of
++    /// smaller capitals, when the font has none of its own.
++    pub synthesis_small_caps: FontSynthesis,
++    /// (kweb) `font-size-adjust`. A font is made with the size this gives, and has
++    /// `None` here in its own descriptor.
++    pub size_adjust: Option<SizeAdjust>,
++    /// (kweb) Whether this is the smaller font that stands in for small capitals: its
++    /// glyph for a small letter is the one of the capital letter.
++    pub synthesized_caps: bool,
++    /// (kweb) The font stands in for one of the page that is still on its way: text in it is not
++    /// to be seen before this time (`fonts::milliseconds`), as `font-display` has it.
++    pub hidden_until: Option<u64>,
+ }
+ 
+ impl Eq for FontDescriptor {}
+ 
++/// (kweb) The measure of a font that `font-size-adjust` goes by.
++#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize)]
++pub enum SizeAdjustBasis {
++    ExHeight,
++    CapHeight,
++    ChWidth,
++    IcWidth,
++    IcHeight,
++}
++
++/// (kweb) `font-size-adjust` as a font takes it: a measure of the font, and the ratio
++/// of that measure to the font size that the text is to have.
++#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize)]
++pub struct SizeAdjust {
++    pub basis: SizeAdjustBasis,
++    /// The ratio as the bits of an `f32`, so that a descriptor can be a key.
++    ratio: u32,
++}
++
++impl SizeAdjust {
++    pub fn new(basis: SizeAdjustBasis, ratio: f32) -> Self {
++        Self {
++            basis,
++            ratio: ratio.to_bits(),
++        }
++    }
++
++    pub fn ratio(&self) -> f32 {
++        f32::from_bits(self.ratio)
++    }
++
++    fn from_style(value: &FontSizeAdjust) -> Option<Self> {
++        let (basis, ratio) = match value {
++            FontSizeAdjust::None => return None,
++            FontSizeAdjust::ExHeight(ratio) => (SizeAdjustBasis::ExHeight, ratio),
++            FontSizeAdjust::CapHeight(ratio) => (SizeAdjustBasis::CapHeight, ratio),
++            FontSizeAdjust::ChWidth(ratio) => (SizeAdjustBasis::ChWidth, ratio),
++            FontSizeAdjust::IcWidth(ratio) => (SizeAdjustBasis::IcWidth, ratio),
++            FontSizeAdjust::IcHeight(ratio) => (SizeAdjustBasis::IcHeight, ratio),
++        };
++        Some(Self::new(basis, ratio.0))
++    }
++}
++
+ impl<'a> From<&'a FontStyleStruct> for FontDescriptor {
+     fn from(style: &'a FontStyleStruct) -> Self {
+         let variation_settings = &style.font_variation_settings.0;
+@@ -57,6 +119,11 @@
+             variation_settings,
+             synthesis_weight: style.font_synthesis_weight,
+             optical_sizing: style.font_optical_sizing,
++            synthesis_style: style.font_synthesis_style,
++            synthesis_small_caps: style.font_synthesis_small_caps,
++            size_adjust: SizeAdjust::from_style(&style.font_size_adjust),
++            synthesized_caps: false,
++            hidden_until: None,
+         }
+     }
+ }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-fonts-traits/font_template.rs b/servo-fonts-traits/font_template.rs
+--- a/servo-fonts-traits/font_template.rs
++++ b/servo-fonts-traits/font_template.rs
+@@ -115,10 +115,13 @@
+     /// The smaller the score, the better the fonts match. 0 indicates an exact match. This must
+     /// be commutative (distance(A, B) == distance(B, A)).
+     #[inline]
+-    fn distance_from(&self, target: &FontDescriptor) -> f32 {
+-        let width_distance = target.width.match_distance(&self.width);
+-        let style_distance = target.style.match_distance(&self.style);
+-        let weight_distance = target.weight.match_distance(&self.weight);
++    pub fn distance_from(&self, target: &FontDescriptor) -> f64 {
++        // (kweb) In `f64`, as in Gecko: next to the distance of a width that is not to be had, times
++        // 1.0e8, an `f32` has no room for the weight's, and the first face of the family was
++        // taken, whatever its weight (zalando.de's `font-width: 102.6%` in Roboto Thin).
++        let width_distance = target.width.match_distance(&self.width) as f64;
++        let style_distance = target.style.match_distance(&self.style) as f64;
++        let weight_distance = target.weight.match_distance(&self.weight) as f64;
+ 
+         // Sanity-check that the distances are within the expected range
+         // (update if implementation of the distance functions is changed).
+@@ -134,9 +137,9 @@
+         //
+         // Also relevant for font selection is the emoji presentation preference, but this
+         // is handled later when filtering fonts based on the glyphs they contain.
+-        const WIDTH_FACTOR: f32 = 1.0e8;
+-        const STYLE_FACTOR: f32 = 1.0e4;
+-        const WEIGHT_FACTOR: f32 = 1.0e0;
++        const WIDTH_FACTOR: f64 = 1.0e8;
++        const STYLE_FACTOR: f64 = 1.0e4;
++        const WEIGHT_FACTOR: f64 = 1.0e0;
+ 
+         width_distance * WIDTH_FACTOR +
+             style_distance * STYLE_FACTOR +
+@@ -156,14 +159,25 @@
+         &mut self,
+         css_font_template_descriptors: &CSSFontFaceDescriptors,
+     ) {
++        // (kweb) What the rule doesn't say is `auto`: "normal", whatever the file says of itself,
++        // unless the font has an axis for it. (With the file's own weight, a page that gives a
++        // bold file no weight got another face than in the other browsers; and the faces that
++        // are fetched when they are needed are chosen before there is a file.)
++        let normal = Self::default();
+         if let Some(ref weight) = css_font_template_descriptors.weight {
+             self.weight = weight.clone();
++        } else if self.weight.0 == self.weight.1 {
++            self.weight = normal.weight;
+         }
+         if let Some(ref style) = css_font_template_descriptors.style {
+             self.style = style.clone();
++        } else if self.style.0 == self.style.1 {
++            self.style = normal.style;
+         }
+         if let Some(ref width) = css_font_template_descriptors.width {
+             self.width = width.clone();
++        } else if self.width.0 == self.width.1 {
++            self.width = normal.width;
+         }
+         if let Some(ref unicode_range) = css_font_template_descriptors.unicode_range {
+             self.unicode_range = Some(unicode_range.clone());
+@@ -245,7 +259,7 @@
+     fn matches_font_descriptor(&self, descriptor_to_match: &FontDescriptor) -> bool;
+     /// Calculate the distance from this [`FontTemplate`]s descriptor and return it
+     /// or None if this is not a valid [`FontTemplate`].
+-    fn descriptor_distance(&self, descriptor_to_match: &FontDescriptor) -> f32;
++    fn descriptor_distance(&self, descriptor_to_match: &FontDescriptor) -> f64;
+     /// Whether or not this character is in the unicode ranges specified in
+     /// this temlates `@font-face` definition, if any.
+     fn char_in_unicode_range(&self, character: char) -> bool;
+@@ -271,7 +285,7 @@
+         self.descriptor().matches(descriptor_to_match)
+     }
+ 
+-    fn descriptor_distance(&self, descriptor_to_match: &FontDescriptor) -> f32 {
++    fn descriptor_distance(&self, descriptor_to_match: &FontDescriptor) -> f64 {
+         self.descriptor().distance_from(descriptor_to_match)
+     }
+ 
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-fonts-traits/lib.rs b/servo-fonts-traits/lib.rs
+--- a/servo-fonts-traits/lib.rs
++++ b/servo-fonts-traits/lib.rs
+@@ -12,7 +12,7 @@
+ 
+ use std::ops::Deref;
+ use std::sync::Arc;
+-use std::sync::atomic::AtomicUsize;
++use std::sync::atomic::{AtomicU8, AtomicUsize};
+ 
+ pub use font_descriptor::*;
+ pub use font_identifier::*;
+@@ -98,6 +98,8 @@
+ pub enum WebFontLoadEvent {
+     LoadedSuccessfully,
+     UnblockedFontReadyPromise,
++    /// (kweb) The font can't be had, and text waited for it: that is laid out anew.
++    FailedToLoad,
+ }
+ 
+ pub type StylesheetWebFontLoadFinishedCallback =
+@@ -201,12 +203,24 @@
+     ///
+     /// This can cause different fonts to be selected during font matching.
+     pub cascade_index_of_any_rule_changed: bool,
++    /// (kweb) `@font-face` rules that came in this update overridden by one with higher
++    /// priority (the same family and descriptors): their fonts are loaded only if that
++    /// one's can't be. In `document.fonts` they are "unloaded" faces.
++    pub standby_font_faces: Vec<ServoArc<FontFaceRuleInfo>>,
++    /// (kweb) Those of `removed_font_faces` that are still there, but overridden from now on:
++    /// their fonts go, and they stay in `document.fonts`.
++    pub overridden_font_faces: Vec<ServoArc<FontFaceRuleInfo>>,
++    /// (kweb) Whether text that is laid out already names the family of one of the
++    /// `added_font_faces`: it is to be laid out again, as that is when it asks for its fonts.
++    pub added_family_is_in_use: bool,
+ }
+ 
+ impl WebFontSetDifference {
+     /// Returns `true` iff the font face set remained unchanged by the update.
+     pub fn is_empty(&self) -> bool {
+-        self.added_font_faces.is_empty() && self.removed_font_faces.is_empty()
++        self.added_font_faces.is_empty() &&
++            self.removed_font_faces.is_empty() &&
++            self.standby_font_faces.is_empty()
+     }
+ }
+ 
+@@ -223,4 +237,19 @@
+     /// to the set of live `@font-face` rules.
+     #[conditional_malloc_size_of]
+     pub rule: ServoArc<LockedFontFaceRule>,
+-}
++    /// (kweb) How loading this rule's font went (`WEB_FONT_UNLOADED`, `…_LOADING`,
++    /// `…_LOADED`, `…_FAILED`): the status of the `FontFace` that stands for the rule in
++    /// `document.fonts`. Servo left those "loading" for good, also once the font was
++    /// there, and `document.fonts.check()` false.
++    #[ignore_malloc_size_of = "a number"]
++    pub load_state: AtomicU8,
++}
++
++/// (kweb) See [`FontFaceRuleInfo::load_state`].
++pub const WEB_FONT_UNLOADED: u8 = 0;
++/// (kweb) See [`FontFaceRuleInfo::load_state`].
++pub const WEB_FONT_LOADING: u8 = 1;
++/// (kweb) See [`FontFaceRuleInfo::load_state`].
++pub const WEB_FONT_LOADED: u8 = 2;
++/// (kweb) See [`FontFaceRuleInfo::load_state`].
++pub const WEB_FONT_FAILED: u8 = 3;
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-fonts-traits/tag.rs b/servo-fonts-traits/tag.rs
+--- a/servo-fonts-traits/tag.rs
++++ b/servo-fonts-traits/tag.rs
+@@ -8,6 +8,8 @@
+ 
+ pub const AFRC: Tag = Tag::new(b"afrc");
+ pub const BASE: Tag = Tag::new(b"BASE");
++pub const C2PC: Tag = Tag::new(b"c2pc");
++pub const C2SC: Tag = Tag::new(b"c2sc");
+ pub const CALT: Tag = Tag::new(b"calt");
+ pub const CBDT: Tag = Tag::new(b"CBDT");
+ pub const CLIG: Tag = Tag::new(b"clig");
+@@ -18,6 +20,7 @@
+ pub const FWID: Tag = Tag::new(b"fwid");
+ pub const GPOS: Tag = Tag::new(b"GPOS");
+ pub const GSUB: Tag = Tag::new(b"GSUB");
++pub const HEAD: Tag = Tag::new(b"head");
+ pub const HIST: Tag = Tag::new(b"hist");
+ pub const HLIG: Tag = Tag::new(b"hlig");
+ pub const ITAL: Tag = Tag::new(b"ital");
+@@ -32,18 +35,22 @@
+ pub const ONUM: Tag = Tag::new(b"onum");
+ pub const ORDN: Tag = Tag::new(b"ordn");
+ pub const ORNM: Tag = Tag::new(b"ornm");
++pub const PCAP: Tag = Tag::new(b"pcap");
+ pub const PNUM: Tag = Tag::new(b"pnum");
+ pub const PWID: Tag = Tag::new(b"pwid");
+ pub const RUBY: Tag = Tag::new(b"ruby");
+ pub const SALT: Tag = Tag::new(b"salt");
+ pub const SBIX: Tag = Tag::new(b"sbix");
+ pub const SLNT: Tag = Tag::new(b"slnt");
++pub const SMCP: Tag = Tag::new(b"smcp");
+ pub const SMPL: Tag = Tag::new(b"smpl");
+ pub const SUBS: Tag = Tag::new(b"subs");
+ pub const SUPS: Tag = Tag::new(b"sups");
+ pub const SWSH: Tag = Tag::new(b"swsh");
++pub const TITL: Tag = Tag::new(b"titl");
+ pub const TNUM: Tag = Tag::new(b"tnum");
+ pub const TRAD: Tag = Tag::new(b"trad");
++pub const UNIC: Tag = Tag::new(b"unic");
+ pub const WDTH: Tag = Tag::new(b"wdth");
+ pub const WGHT: Tag = Tag::new(b"wght");
+ pub const ZERO: Tag = Tag::new(b"zero");

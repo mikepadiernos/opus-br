@@ -1,0 +1,171 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-script-traits/lib.rs b/servo-script-traits/lib.rs
+--- a/servo-script-traits/lib.rs
++++ b/servo-script-traits/lib.rs
+@@ -41,7 +41,7 @@
+ use servo_base::generic_channel::{GenericReceiver, GenericSender};
+ use servo_base::id::{
+     BrowsingContextId, HistoryStateId, LCPCandidateID, PipelineId, PipelineNamespaceId,
+-    PipelineNamespaceRequest, ScriptEventLoopId, ServiceWorkerId, WebViewId,
++    PipelineNamespaceRequest, ScriptEventLoopId, WebViewId,
+ };
+ #[cfg(feature = "bluetooth")]
+ use servo_bluetooth_traits::BluetoothRequest;
+@@ -49,18 +49,17 @@
+ use servo_canvas_traits::webgl::WebGLPipeline;
+ use servo_config::prefs::PrefValue;
+ use servo_constellation_traits::{
+-    KeyboardScroll, LoadData, NavigationHistoryBehavior, PaintMetricEvent, RemoteFocusOperation,
+-    ScriptToConstellationSender, ScrollStateUpdate, ServiceWorkerState, StructuredSerializedData,
++    FrameScrollIntoView,
++    KeyboardScroll, LoadData, LoadedContent, NavigationHistoryBehavior, PaintMetricEvent, Redirected, RemoteFocusOperation,
++    ScriptToConstellationSender, ScrollStateUpdate, StructuredSerializedData,
+     TargetSnapshotParams, WindowSizeType,
+ };
+-use servo_url::{ImmutableOrigin, OriginSnapshot, ServoUrl};
++use servo_url::{ImmutableOrigin, ServoUrl};
+ use storage_traits::StorageThreads;
+ use storage_traits::webstorage_thread::WebStorageType;
+ use strum::IntoStaticStr;
+ use style_traits::{CSSPixel, SpeculativePainter};
+ use stylo_atoms::Atom;
+-#[cfg(feature = "webgpu")]
+-use webgpu_traits::WebGPUMsg;
+ use webrender_api::ImageKey;
+ use webrender_api::units::DevicePixel;
+ 
+@@ -75,6 +74,8 @@
+     /// Whether or not the `WebView` has system focus. More than one `WebView` may have
+     /// system focus at one time.
+     pub has_system_focus: Cell<bool>,
++    /// (kweb) Whether its pages are painted in forced dark mode (`net_traits::site_rules`).
++    pub forced_dark: Cell<bool>,
+ }
+ 
+ /// The initial data required to create a new `Pipeline` attached to an existing `ScriptThread`.
+@@ -101,6 +102,8 @@
+     pub target_snapshot_params: TargetSnapshotParams,
+     /// Name of this iframe, if any
+     pub frame_name: Option<String>,
++    /// (kweb) The load has begun on another event loop, and goes on from here.
++    pub redirected: Option<Box<Redirected>>,
+ }
+ 
+ /// When a pipeline is closed, should its browsing context be discarded too?
+@@ -158,19 +161,15 @@
+ /// now) `Layout`.
+ #[derive(Deserialize, IntoStaticStr, Serialize)]
+ pub enum ScriptThreadMessage {
+-    /// Update the state of a service worker.
+-    UpdateServiceWorkerState {
+-        /// The identity of the service worker.
+-        worker_id: ServiceWorkerId,
+-        /// The new state of the service worker.
+-        state: ServiceWorkerState,
+-        /// The pipeline.
+-        pipeline_id: PipelineId,
+-    },
++    /// (kweb) The page goes where a service worker that answers for it sends it
++    /// (`WindowClient.navigate()`).
++    NavigateForServiceWorker(PipelineId, ServoUrl),
+     /// Span a new `Pipeline` in this `ScriptThread` and start fetching the contents
+     /// according to the provided `LoadData`. This will ultimately create a `Window`
+     /// and all associated data structures such as `Layout` in the `ScriptThread`.
+-    SpawnPipeline(NewPipelineInfo),
++    ///
++    /// (kweb) And how much this process had been told by then (`kweb_bridge::told_so_far`).
++    SpawnPipeline(NewPipelineInfo, u64),
+     /// Takes the associated window proxy out of "delaying-load-events-mode",
+     /// used if a scheduled navigated was refused by the embedder.
+     /// <https://html.spec.whatwg.org/multipage/#delaying-load-events-mode>
+@@ -183,6 +182,20 @@
+     ResizeInactive(PipelineId, ViewportDetails),
+     /// Window switched from fullscreen mode.
+     ExitFullScreen(PipelineId),
++    /// (kweb) The document in the given frame of this pipeline's document entered
++    /// (true) or left full screen: the frame element is to do the same.
++    /// <https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen> step 12.
++    KwebFrameFullscreen(PipelineId, BrowsingContextId, bool),
++    /// (kweb) The document in the given frame of this pipeline's document scrolled something
++    /// into view: the frame element is to do so with that part of itself.
++    KwebFrameScrollIntoView(PipelineId, BrowsingContextId, FrameScrollIntoView),
++    /// (kweb) What of this pipeline's viewport the top-level viewport shows, as its
++    /// parent document has it (a frame of another script thread's document):
++    /// `ScriptToConstellationMessage::KwebFrameVisibleRect`.
++    KwebFrameVisibleRect(PipelineId, Option<[f32; 4]>),
++    /// (kweb) The frame that this pipeline is in, or on its way into, has another name
++    /// (`ScriptToConstellationMessage::KwebNameFrame`, `KwebNameWindow`).
++    KwebFrameNamed(PipelineId, BrowsingContextId, String),
+     /// Notifies the script that the document associated with this pipeline should 'unload'.
+     UnloadDocument(PipelineId),
+     /// Notifies the script that a pipeline should be closed.
+@@ -191,22 +204,16 @@
+     ExitScriptThread,
+     /// Sends a DOM event.
+     SendInputEvent(WebViewId, PipelineId, ConstellationInputEvent),
++    /// (kweb) The user clicks or types in a frame of this page's, or in one inside that: told
++    /// before the frame hears of it. The page is activated as well
++    /// (<https://html.spec.whatwg.org/multipage/#activation-notification>), wherever the frame is.
++    UsedInAFrame(PipelineId),
+     /// Request that the given pipeline refresh the cursor by doing a hit test at the most
+     /// recently hovered cursor position and resetting the cursor. This happens after a
+     /// display list update is rendered.
+     RefreshCursor(PipelineId),
+     /// Requests that the script thread immediately send the constellation the title of a pipeline.
+     GetTitle(PipelineId),
+-    /// Retrieve the origin of a document for a pipeline, in case a child needs to retrieve the
+-    /// origin of a parent in a different script thread.
+-    GetDocumentOrigin(PipelineId, GenericSender<Option<OriginSnapshot>>),
+-    /// Retrieve the origin and internal ancestor origin objects list of a
+-    /// `Document` for a given `PipelineId`, in case a child needs to retrieve
+-    /// the origin of a parent in a different event loop.
+-    GetDocumentOriginDetails(
+-        PipelineId,
+-        GenericSender<Option<(OriginSnapshot, Vec<ImmutableOrigin>)>>,
+-    ),
+     /// Notifies script thread of a change to one of its document's activity
+     SetDocumentActivity(PipelineId, DocumentActivity),
+     /// Set whether to use less resources by running timers at a heavily limited rate.
+@@ -220,6 +227,9 @@
+         NavigationHistoryBehavior,
+         TargetSnapshotParams,
+     ),
++    /// (kweb) A page of another script thread sends this one's window elsewhere, and may
++    /// (`ScriptToConstellationMessage::KwebNavigateOther`).
++    KwebNavigateByOther(PipelineId, Box<LoadData>, NavigationHistoryBehavior),
+     /// Post a message to a given window.
+     PostMessage {
+         /// The target of the message.
+@@ -289,12 +299,16 @@
+         aborted: bool,
+         /// Whether the document that loaded was the initial about:blank.
+         initial_about_blank: bool,
++        /// (kweb) What came, for an `<object>`.
++        content: LoadedContent,
+     },
+     /// Cause a `storage` event to be dispatched at the appropriate window.
+     /// The strings are key, old value and new value.
+     DispatchStorageEvent(
+         PipelineId,
+         WebStorageType,
++        /// (kweb) Whose storage it is: the script thread sees to it that the page has this origin.
++        ImmutableOrigin,
+         ServoUrl,
+         Option<String>,
+         Option<String>,
+@@ -304,14 +318,12 @@
+     #[cfg(feature = "devtools")]
+     ReportCSSError(PipelineId, String, u32, u32, String),
+     /// Reload the given page.
+-    Reload(PipelineId),
++    /// (kweb: whether past the caches.)
++    Reload(PipelineId, bool),
+     /// Notifies the script thread about a new recorded paint metric.
+     PaintMetric(PipelineId, PaintMetricEvent),
+     /// Notifies the media session about a user requested media session action.
+     MediaSessionAction(PipelineId, MediaSessionActionType),
+-    /// Notifies script thread that WebGPU server has started
+-    #[cfg(feature = "webgpu")]
+-    SetWebGPUPort(GenericReceiver<WebGPUMsg>),
+     /// `Paint` scrolled and is updating the scroll states of the nodes in the given
+     /// pipeline via the Constellation.
+     SetScrollStates(PipelineId, ScrollStateUpdate),

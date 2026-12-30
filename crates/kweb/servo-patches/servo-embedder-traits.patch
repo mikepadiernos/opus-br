@@ -1,0 +1,238 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-embedder-traits/embedder_controls.rs b/servo-embedder-traits/embedder_controls.rs
+--- a/servo-embedder-traits/embedder_controls.rs
++++ b/servo-embedder-traits/embedder_controls.rs
+@@ -95,7 +95,7 @@
+ /// A particular action associated with a [`ContextMenuItem`]. These actions are
+ /// context-sensitive, which means that some of them are available only for some
+ /// page elements.
+-#[derive(Copy, Clone, Debug, Deserialize, PartialEq, Serialize)]
++#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+ pub enum ContextMenuAction {
+     GoBack,
+     GoForward,
+@@ -111,6 +111,22 @@
+     Copy,
+     Paste,
+     SelectAll,
++
++    /// (kweb) Plays or pauses the `<video>` or `<audio>` the menu is for.
++    ToggleMediaPlayPause,
++    /// (kweb) Turns the media element's `loop` on or off.
++    ToggleMediaLoop,
++    /// (kweb) Shows or hides the media element's controls (its `controls` attribute).
++    ToggleMediaControls,
++    /// (kweb) The video the menu is for in the small window (picture-in-picture), or back.
++    TogglePictureInPicture,
++    /// (kweb) Pastes the clipboard's text alone.
++    PasteAsText,
++    /// (kweb) Puts this in the place of the misspelled word the menu is for.
++    ReplaceMisspelledWord(String),
++    /// (kweb) Undoes the last edit where the menu is, or redoes what was undone.
++    Undo,
++    Redo,
+ }
+ 
+ bitflags! {
+@@ -126,6 +142,14 @@
+         /// Whether or not the element this context menu was activated for was covered by
+         /// a selection.
+         const Selection = 1 << 4;
++        /// (kweb) The element is, or is inside, a `<video>`.
++        const Video = 1 << 5;
++        /// (kweb) The element is, or is inside, an `<audio>`.
++        const Audio = 1 << 6;
++        /// (kweb) That media element loops.
++        const MediaLoop = 1 << 7;
++        /// (kweb) That media element shows its controls.
++        const MediaControls = 1 << 0;
+     }
+ }
+ 
+@@ -139,6 +163,10 @@
+     pub flags: ContextMenuElementInformationFlags,
+     pub link_url: Option<Url>,
+     pub image_url: Option<Url>,
++    /// (kweb) The address of the `<video>` or `<audio>` the menu is for, if it has one.
++    pub media_url: Option<Url>,
++    /// (kweb) The word there, if it is one that is in no dictionary.
++    pub misspelled_word: Option<String>,
+ }
+ 
+ /// Request to present an IME to the user when an editable element is focused. If `type` is
+@@ -201,24 +229,37 @@
+ }
+ 
+ /// Request from Servo to the embedder with the details of the simple dialog to be displayed.
++///
++/// (kweb) `origin`: the origin of the document that asks, as it is written out ("https://example.org",
++/// "null" for an opaque one), for the dialog to say who speaks.
+ #[derive(Deserialize, Serialize)]
+ pub enum SimpleDialogRequest {
+     Alert {
+         id: EmbedderControlId,
++        origin: String,
+         message: String,
+         response_sender: GenericSender<AlertResponse>,
+     },
+     Confirm {
+         id: EmbedderControlId,
++        origin: String,
+         message: String,
+         response_sender: GenericSender<ConfirmResponse>,
+     },
+     Prompt {
+         id: EmbedderControlId,
++        origin: String,
+         message: String,
+         default: String,
+         response_sender: GenericSender<PromptResponse>,
+     },
++    /// (kweb) `window.print()`: the answer is the number of a job (`kweb_print::add`), or
++    /// `None` if the user would not.
++    Print {
++        id: EmbedderControlId,
++        origin: String,
++        response_sender: GenericSender<Option<u64>>,
++    },
+ }
+ 
+ /// The action selected by the user in the alert dialog.
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-embedder-traits/input_events.rs b/servo-embedder-traits/input_events.rs
+--- a/servo-embedder-traits/input_events.rs
++++ b/servo-embedder-traits/input_events.rs
+@@ -8,6 +8,7 @@
+ use keyboard_types::{Code, CompositionEvent, Key, KeyState, Location, Modifiers};
+ use malloc_size_of_derive::MallocSizeOf;
+ use serde::{Deserialize, Serialize};
++use servo_base::id::BrowsingContextId;
+ 
+ use crate::WebViewPoint;
+ 
+@@ -52,6 +53,8 @@
+ #[derive(Clone, Debug, Deserialize, MallocSizeOf, Serialize)]
+ pub enum InputEvent {
+     EditingAction(ClipboardAction),
++    /// (kweb) Undo the last edit where the focus is, or redo (`redo`) what was undone.
++    Undo { redo: bool },
+     #[cfg(feature = "gamepad")]
+     Gamepad(GamepadEvent),
+     Ime(ImeEvent),
+@@ -110,6 +113,8 @@
+     Copy,
+     Cut,
+     Paste,
++    /// (kweb) The clipboard's text alone, without the look it has.
++    PasteAsText,
+ }
+ 
+ /// An action to perform in an [`EditingContext`].
+@@ -128,19 +133,23 @@
+     MoveCursor(EditingDirection, EditingMotion, ModifySelection),
+     SelectAll,
+     StartComposition,
++    /// (kweb) Undo the last edit, or redo what was undone.
++    Undo,
++    Redo,
+ }
+ 
+ impl InputEvent {
+     pub fn point(&self) -> Option<WebViewPoint> {
+         match self {
+             InputEvent::EditingAction(..) => None,
++            InputEvent::Undo { .. } => None,
+             #[cfg(feature = "gamepad")]
+             InputEvent::Gamepad(..) => None,
+             InputEvent::Ime(..) => None,
+             InputEvent::Keyboard(..) => None,
+             InputEvent::MouseButton(event) => Some(event.point),
+             InputEvent::MouseMove(event) => Some(event.point),
+-            InputEvent::MouseLeftViewport(_) => None,
++            InputEvent::MouseLeftViewport(event) => event.point,
+             InputEvent::Touch(event) => Some(event.point),
+             InputEvent::Wheel(event) => Some(event.point),
+         }
+@@ -306,6 +315,11 @@
+ #[derive(Clone, Copy, Debug, Default, Deserialize, MallocSizeOf, Serialize)]
+ pub struct MouseLeftViewportEvent {
+     pub focus_moving_to_another_iframe: bool,
++    /// (kweb) It has not left the document altogether: it went into this frame of its,
++    /// so that it is over the frame's element, and over what that lies in.
++    pub into_frame: Option<BrowsingContextId>,
++    /// (kweb) Where in the view it is now.
++    pub point: Option<WebViewPoint>,
+ }
+ 
+ /// The type of input represented by a multi-touch event.
+@@ -433,6 +447,16 @@
+     Commit(String),
+     /// The input method was dismissed.
+     Dismissed,
++    /// (kweb) What is being composed is this now, empty when it was taken back: from the
++    /// first of these on the page composes. `caret` is the place in it, `target` the part
++    /// being converted, both in UTF-16 code units.
++    Preedit {
++        text: String,
++        caret: u32,
++        target: Option<(u32, u32)>,
++    },
++    /// (kweb) The input method was turned off: what is composed stays as it is.
++    Finish,
+ }
+ 
+ #[cfg(feature = "gamepad")]
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-embedder-traits/lib.rs b/servo-embedder-traits/lib.rs
+--- a/servo-embedder-traits/lib.rs
++++ b/servo-embedder-traits/lib.rs
+@@ -715,6 +715,30 @@
+     pub referrer_url: Option<ServoUrl>,
+     pub is_for_main_frame: bool,
+     pub is_redirect: bool,
++    /// (kweb) The origin of the document or worker that asks; "null" for an opaque one
++    /// (a sandboxed frame, an address typed in), "" if it is not known. The referrer does
++    /// not say it: a page may send none.
++    pub asked_by: String,
++    /// (kweb) It comes from a frame, or is a frame's own document.
++    pub from_frame: bool,
++    /// (kweb) What `destination` does not tell apart from a `fetch()`.
++    pub is_websocket: bool,
++    pub is_beacon: bool,
++    /// (kweb) Refused already, by the page's policy or as mixed content: it is not sent,
++    /// and only told of. What is answered changes nothing.
++    pub is_refused: bool,
++    /// (kweb) It is a service worker's, which is in no tab.
++    pub of_service_worker: Option<OfServiceWorker>,
++}
++
++/// (kweb) What is to be known of a service worker that asks for something.
++#[derive(Clone, Debug, Deserialize, MallocSizeOf, Serialize)]
++pub struct OfServiceWorker {
++    /// The page it stands for: its scope's address, or the site of the page all this is in, if
++    /// that is another.
++    pub page: String,
++    pub within_another: bool,
++    pub private: bool,
+ }
+ 
+ #[derive(Clone, Deserialize, Serialize)]
+@@ -966,6 +990,9 @@
+ 
+     /// The [`ExternalScrollId`] of the scroll tree node associated with this hit test item.
+     pub external_scroll_id: ExternalScrollId,
++
++    /// (kweb) The item is of a node at which a listener may cancel a turn of the wheel.
++    pub may_cancel_wheel: bool,
+ }
+ 
+ /// For a given pipeline, whether any animations are currently running
+@@ -1167,6 +1194,11 @@
+         ScriptToEmbedderChan(embedder_callback)
+     }
+ 
++    /// (kweb) One that hears them itself.
++    pub fn with(callback: GenericCallback<EmbedderMsg>) -> Self {
++        ScriptToEmbedderChan(callback)
++    }
++
+     /// Send a message to and wake the Embedder
+     pub fn send(&self, msg: EmbedderMsg) -> SendResult {
+         self.0.send(msg)

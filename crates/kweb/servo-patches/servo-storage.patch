@@ -1,0 +1,4385 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/Cargo.toml b/servo-storage/Cargo.toml
+--- a/servo-storage/Cargo.toml
++++ b/servo-storage/Cargo.toml
+@@ -63,7 +63,7 @@
+ package = "servo-profile-traits"
+ 
+ [dependencies.rusqlite]
+-version = "0.38"
++version = "0.41"
+ features = ["bundled"]
+ 
+ [dependencies.rustc-hash]
+@@ -86,6 +86,9 @@
+ [dependencies.servo-base]
+ version = "=0.9.0"
+ 
++[dependencies.servo-constellation-traits]
++version = "=0.9.0"
++
+ [dependencies.servo-config]
+ version = "=0.9.0"
+ 
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/client_storage.rs b/servo-storage/client_storage.rs
+--- a/servo-storage/client_storage.rs
++++ b/servo-storage/client_storage.rs
+@@ -1,6 +1,7 @@
+ /* This Source Code Form is subject to the terms of the Mozilla Public
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++use std::collections::HashSet;
+ use std::fmt::Debug;
+ use std::path::PathBuf;
+ use std::str::FromStr;
+@@ -35,6 +36,7 @@
+         bottle_id: i64,
+         name: String,
+     ) -> Result<(), ClientStorageErrorr<Self::Error>>;
++    fn databases(&mut self, bottle_id: i64) -> Result<Vec<(String, PathBuf)>, String>;
+     fn obtain_a_storage_bottle_map(
+         &mut self,
+         storage_type: StorageType,
+@@ -50,6 +52,8 @@
+         permission_granted: bool,
+     ) -> Result<bool, String>;
+     fn estimate(&mut self, origin: ImmutableOrigin) -> Result<(u64, u64), String>;
++    fn origins(&mut self) -> Result<Vec<String>, String>;
++    fn forget(&mut self, origins: Option<Vec<String>>) -> Result<(), String>;
+ }
+ 
+ struct SqliteEngine {
+@@ -62,10 +66,43 @@
+         let db_path = base_dir.join("reg.sqlite");
+         let connection = Connection::open(db_path)?;
+         Self::init(&connection)?;
+-        Ok(SqliteEngine {
++        let engine = SqliteEngine {
+             connection,
+             base_dir,
+-        })
++        };
++        if let Err(error) = engine.tidy() {
++            warn!("Failed to tidy ClientStorage: {error:?}");
++        }
++        Ok(engine)
++    }
++
++    /// (kweb) At the start, before anybody has a bottle's number: the places of origins that
++    /// keep nothing any more (which say that they were visited), and folders no database is in
++    /// (left where one was written to as it was forgotten). While pages run the places stay, as
++    /// SQLite gives a number that was let go to the next, and a page's process may ask by the
++    /// numbers it was given.
++    fn tidy(&self) -> rusqlite::Result<()> {
++        self.connection.execute(
++            "DELETE FROM shelves WHERE id NOT IN (
++                SELECT buckets.shelf_id FROM buckets
++                LEFT JOIN bottles ON bottles.bucket_id = buckets.id
++                LEFT JOIN databases ON databases.bottle_id = bottles.id
++                WHERE databases.id IS NOT NULL OR buckets.mode = ?1
++            );",
++            [Mode::Persistent.as_str()],
++        )?;
++        let mut paths = self.connection.prepare("SELECT path FROM directories;")?;
++        let known: HashSet<PathBuf> = paths
++            .query_map([], |row| Ok(PathBuf::from(row.get::<_, String>(0)?)))?
++            .collect::<Result<_, _>>()?;
++        for cluster in fs::read_dir(self.base_dir.join("bottles")).into_iter().flatten().flatten() {
++            for folder in fs::read_dir(cluster.path()).into_iter().flatten().flatten() {
++                if !known.contains(&folder.path()) {
++                    let _ = fs::remove_dir_all(folder.path());
++                }
++            }
++        }
++        Ok(())
+     }
+ 
+     fn memory() -> rusqlite::Result<Self> {
+@@ -79,6 +116,8 @@
+ 
+     fn init(connection: &Connection) -> rusqlite::Result<()> {
+         connection.execute(r#"PRAGMA foreign_keys = ON;"#, [])?;
++        // (kweb) What is forgotten is not to be read in the file's free pages.
++        connection.pragma_update(None, "secure_delete", true)?;
+         connection.execute(
+             r#"CREATE TABLE IF NOT EXISTS sheds (
+             id INTEGER PRIMARY KEY,
+@@ -483,6 +522,22 @@
+         Ok((path, true))
+     }
+ 
++    fn databases(&mut self, bottle_id: i64) -> Result<Vec<(String, PathBuf)>, String> {
++        let list = || -> rusqlite::Result<Vec<(String, PathBuf)>> {
++            let mut query = self.connection.prepare(
++                "SELECT databases.name, directories.path FROM databases
++                JOIN directories ON directories.database_id = databases.id
++                WHERE databases.bottle_id = ?1;",
++            )?;
++            query
++                .query_map([bottle_id], |row| {
++                    Ok((row.get(0)?, PathBuf::from(row.get::<_, String>(1)?)))
++                })?
++                .collect()
++        };
++        list().map_err(|error| error.to_string())
++    }
++
+     /// Delete a database for the indexedDB endpoint.
+     fn delete_database(
+         &mut self,
+@@ -663,6 +718,68 @@
+ 
+         Ok((usage, quota))
+     }
++
++    fn origins(&mut self) -> Result<Vec<String>, String> {
++        let list = || -> rusqlite::Result<Vec<String>> {
++            let mut query = self
++                .connection
++                .prepare("SELECT DISTINCT origin FROM shelves;")?;
++            query.query_map([], |row| row.get(0))?.collect()
++        };
++        list().map_err(|error| error.to_string())
++    }
++
++    /// (kweb) The databases with their folders, and that it was to be kept for good
++    /// (`navigator.storage.persist()`). The rows of the bottles stay, see `tidy`.
++    fn forget(&mut self, origins: Option<Vec<String>>) -> Result<(), String> {
++        let mut take = || -> rusqlite::Result<Vec<String>> {
++            let tx = self.connection.transaction()?;
++            let mut paths = vec![];
++            let shelves: Vec<(i64, String)> = tx
++                .prepare("SELECT id, origin FROM shelves;")?
++                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
++                .collect::<Result<_, _>>()?;
++            for (shelf, origin) in shelves {
++                if origins.as_ref().is_some_and(|origins| !origins.contains(&origin)) {
++                    continue;
++                }
++                let of_it = "SELECT databases.id FROM databases
++                    JOIN bottles ON databases.bottle_id = bottles.id
++                    JOIN buckets ON bottles.bucket_id = buckets.id
++                    WHERE buckets.shelf_id = ?1";
++                let mut query = tx.prepare(&format!(
++                    "SELECT path FROM directories WHERE database_id IN ({of_it});"
++                ))?;
++                for path in query.query_map([shelf], |row| row.get(0))? {
++                    paths.push(path?);
++                }
++                tx.execute(
++                    &format!("DELETE FROM databases WHERE id IN ({of_it});"),
++                    [shelf],
++                )?;
++                tx.execute(
++                    "UPDATE buckets SET mode = ?1, persisted = 0 WHERE shelf_id = ?2 AND mode IS NOT NULL;",
++                    (Mode::BestEffort.as_str(), shelf),
++                )?;
++            }
++            tx.commit()?;
++            Ok(paths)
++        };
++        let paths = take().map_err(|error| error.to_string())?;
++        for path in paths {
++            // (Something that was still being written can put a file in it meanwhile. What stays
++            // even so goes at the next start.)
++            for _ in 0..20 {
++                match fs::remove_dir_all(&path) {
++                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
++                        thread::sleep(std::time::Duration::from_millis(5));
++                    },
++                    _ => break,
++                }
++            }
++        }
++        Ok(())
++    }
+ }
+ 
+ pub trait ClientStorageThreadFactory {
+@@ -704,7 +821,9 @@
+             .name("ClientStorageThread".to_owned())
+             .spawn(move || {
+                 // Keep temp_dir alive while the thread runs.
+-                let _ = temp_dir;
++                // (kweb) (Bound to a name: `let _ = temp_dir` takes nothing into the
++                // closure, and the folder was removed as `new` returned.)
++                let _temp_dir = temp_dir;
+                 let engine = SqliteEngine::new(storage_dir).unwrap_or_else(|error| {
+                     warn!("Failed to initialize ClientStorage engine into storage dir: {error:?}");
+                     SqliteEngine::memory().unwrap()
+@@ -774,6 +893,9 @@
+                     let result = self.engine.delete_database(bottle_id, name);
+                     let _ = sender.send(result.map_err(|e| format!("{:?}", e)));
+                 },
++                ClientStorageThreadMessage::Databases { bottle_id, sender } => {
++                    let _ = sender.send(self.engine.databases(bottle_id));
++                },
+                 ClientStorageThreadMessage::Persisted { origin, sender } => {
+                     let _ = sender.send(self.engine.persisted(origin));
+                 },
+@@ -787,6 +909,12 @@
+                 ClientStorageThreadMessage::Estimate { origin, sender } => {
+                     let _ = sender.send(self.engine.estimate(origin));
+                 },
++                ClientStorageThreadMessage::Origins(sender) => {
++                    let _ = sender.send(self.engine.origins().unwrap_or_default());
++                },
++                ClientStorageThreadMessage::Forget { origins, sender } => {
++                    let _ = sender.send(self.engine.forget(origins));
++                },
+                 ClientStorageThreadMessage::Exit(sender) => {
+                     let _ = sender.send(());
+                     break;
+@@ -800,8 +928,74 @@
+ mod tests {
+     use std::fs;
+ 
++    use servo_base::generic_channel;
++    use storage_traits::client_storage::ClientStorageThreadMessage;
++
+     use super::{ClientStorageThreadFactory, ClientStorageThreadHandle};
+ 
++    /// (kweb) One origin's databases, then everybody's; and what is left of it all after a restart.
++    #[test]
++    fn test_forget() {
++        use servo_url::ServoUrl;
++        use storage_traits::client_storage::{StorageIdentifier, StorageType};
++
++        let dir = tempfile::tempdir().unwrap();
++        let start = || <ClientStorageThreadHandle as ClientStorageThreadFactory>::new(Some(dir.path().into()), false);
++        let handle = start();
++        let bottle = |handle: &ClientStorageThreadHandle, origin: &str| {
++            let origin = ServoUrl::parse(origin).unwrap().origin();
++            let map = handle.obtain_a_storage_bottle_map(StorageType::Local, None, StorageIdentifier::IndexedDB, origin);
++            map.recv().unwrap().unwrap().bottle_id
++        };
++        let make = |handle: &ClientStorageThreadHandle, origin: &str, name: &str| {
++            let (path, new) = handle.create_database(bottle(handle, origin), name.into()).recv().unwrap().unwrap();
++            fs::write(path.join("file"), "x").unwrap();
++            (path, new)
++        };
++        let origins = |handle: &ClientStorageThreadHandle| {
++            let (sender, receiver) = generic_channel::channel().unwrap();
++            handle.send(ClientStorageThreadMessage::Origins(sender)).unwrap();
++            let mut origins = receiver.recv().unwrap();
++            origins.sort();
++            origins
++        };
++        let forget = |handle: &ClientStorageThreadHandle, origins: Option<Vec<String>>| {
++            let (sender, receiver) = generic_channel::channel().unwrap();
++            handle.send(ClientStorageThreadMessage::Forget { origins, sender }).unwrap();
++            receiver.recv().unwrap().unwrap();
++        };
++        let (a, a8, b) = ("https://a.example", "https://a.example:8000", "https://b.example");
++        let (one, two) = (make(&handle, a, "one").0, make(&handle, a, "two").0);
++        let (port, other) = (make(&handle, a8, "one").0, make(&handle, b, "one").0);
++        let number = bottle(&handle, a);
++        let names = |handle: &ClientStorageThreadHandle, bottle| {
++            let mut all = handle.databases(bottle).recv().unwrap().unwrap();
++            all.sort();
++            all
++        };
++        assert_eq!(names(&handle, number), [("one".into(), one.clone()), ("two".into(), two.clone())]);
++        forget(&handle, Some(vec![a.into()]));
++        assert!(!one.exists() && !two.exists() && port.exists() && other.exists());
++        assert!(names(&handle, number).is_empty());
++        // Its bottle has the number it had, and a database of the name is a new one.
++        assert_eq!(bottle(&handle, a), number);
++        assert!(make(&handle, a, "one").1);
++        assert!(!make(&handle, b, "one").1);
++        forget(&handle, None);
++        assert!(!port.exists() && !other.exists());
++        assert_eq!(origins(&handle), [a, a8, b]);
++        // After a restart only the one that has something, and no folder that nothing names.
++        let kept = make(&handle, b, "one").0;
++        let left = kept.parent().unwrap().join("left");
++        fs::create_dir(&left).unwrap();
++        let (sender, receiver) = generic_channel::channel().unwrap();
++        handle.send(ClientStorageThreadMessage::Exit(sender)).unwrap();
++        receiver.recv().unwrap();
++        let handle = start();
++        assert_eq!(origins(&handle), [b]);
++        assert!(kept.exists() && !left.exists());
++    }
++
+     /// <https://github.com/servo/servo/issues/49656>
+     #[test]
+     fn test_client_tmp_cleanup_with_config_dir() {
+@@ -812,10 +1006,24 @@
+             Some(config_dir.to_path_buf()),
+             true,
+         );
+-        drop(handle);
++        // (kweb) The folder is there for as long as the thread runs, and not after it.
++        // (With `let _ = temp_dir` it was gone before the thread began.)
++        let temporary = config_dir.join("clientstorage").join("temporary");
++        assert!(fs::read_dir(&temporary).unwrap().next().is_some());
++        let (sender, receiver) = generic_channel::channel().unwrap();
++        handle
++            .send(ClientStorageThreadMessage::Exit(sender))
++            .unwrap();
++        receiver.recv().unwrap();
+ 
+         // Check if temp dir is cleared.
+-        let mut entries = fs::read_dir(config_dir.join("clientstorage").join("temporary")).unwrap();
+-        assert!(entries.next().is_none());
++        let is_empty = || fs::read_dir(&temporary).unwrap().next().is_none();
++        for _ in 0..100 {
++            if is_empty() {
++                break;
++            }
++            std::thread::sleep(std::time::Duration::from_millis(20));
++        }
++        assert!(is_empty());
+     }
+ }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/indexeddb/engines/mod.rs b/servo-storage/indexeddb/engines/mod.rs
+--- a/servo-storage/indexeddb/engines/mod.rs
++++ b/servo-storage/indexeddb/engines/mod.rs
+@@ -7,7 +7,7 @@
+ use malloc_size_of::MallocSizeOf;
+ use malloc_size_of_derive::MallocSizeOf;
+ use storage_traits::indexeddb::{
+-    AsyncOperation, CreateObjectResult, IndexedDBIndex, IndexedDBTxnMode, KeyPath,
++    AsyncOperation, BackendResult, IndexedDBIndex, IndexedDBTxnMode, KeyPath,
+ };
+ 
+ pub use self::sqlite::SqliteEngine;
+@@ -28,47 +28,49 @@
+     pub requests: VecDeque<KvsOperation>,
+ }
+ 
++/// (kweb) What a page's transaction begins with.
++#[derive(Clone, Copy, Debug)]
++pub struct KvsBegin {
++    pub id: u64,
++    /// The version it gives the database, if it is an upgrade.
++    pub version: Option<u64>,
++    /// Whether it is to be on the disk by when it is said to be complete.
++    pub strict: bool,
++}
++
+ pub trait KvsEngine: MallocSizeOf {
+     type Error: std::error::Error;
+ 
+-    fn create_store(
+-        &self,
+-        store_name: &str,
+-        key_path: Option<KeyPath>,
+-        auto_increment: bool,
+-    ) -> Result<CreateObjectResult, Self::Error>;
+-
+-    fn delete_store(&self, store_name: &str) -> Result<(), Self::Error>;
+-
+     #[expect(dead_code)]
+     fn close_store(&self, store_name: &str) -> Result<(), Self::Error>;
+ 
++    /// (kweb) Answers these requests. One transaction at a time may write: what it does is seen by
++    /// itself alone until `commit`. `on_complete` is told whether one of the requests failed.
+     fn process_transaction(
+         &self,
++        begin: KvsBegin,
+         transaction: KvsTransaction,
+-        on_complete: Box<dyn FnOnce() + Send + 'static>,
++        on_complete: Box<dyn FnOnce(bool) + Send + 'static>,
+     );
+ 
+-    fn key_generator_current_number(&self, store_name: &str) -> Option<i64>;
+-    fn set_key_generator_current_number(
++    /// (kweb) Keeps all that a transaction did, or, if that fails, nothing.
++    fn commit(
+         &self,
+-        store_name: &str,
+-        current_number: i64,
+-    ) -> Result<(), Self::Error>;
++        begin: KvsBegin,
++        on_complete: Box<dyn FnOnce(BackendResult<()>) + Send + 'static>,
++    );
++
++    /// (kweb) Undoes all that a transaction did that is not committed. If something of it is
++    /// `running`, that is broken off.
++    fn roll_back(&self, id: u64, running: bool);
++
++    /// (kweb) Nobody has the database open.
++    fn rest(&self);
++
++    fn key_generator_current_number(&self, store_name: &str) -> Option<i64>;
+     fn key_path(&self, store_name: &str) -> Option<KeyPath>;
+     fn object_store_names(&self) -> Result<Vec<String>, Self::Error>;
+     fn indexes(&self, store_name: &str) -> Result<Vec<IndexedDBIndex>, Self::Error>;
+ 
+-    fn create_index(
+-        &self,
+-        store_name: &str,
+-        index_name: String,
+-        key_path: KeyPath,
+-        unique: bool,
+-        multi_entry: bool,
+-    ) -> Result<CreateObjectResult, Self::Error>;
+-    fn delete_index(&self, store_name: &str, index_name: String) -> Result<(), Self::Error>;
+-
+     fn version(&self) -> Result<u64, Self::Error>;
+-    fn set_version(&self, version: u64) -> Result<(), Self::Error>;
+ }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/indexeddb/engines/sqlite/indexes.rs b/servo-storage/indexeddb/engines/sqlite/indexes.rs
+--- a/servo-storage/indexeddb/engines/sqlite/indexes.rs
++++ b/servo-storage/indexeddb/engines/sqlite/indexes.rs
+@@ -0,0 +1,499 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) The indexes of the object stores: `index_data` has a row for each key under which a
++//! record of a store stands in an index of it. Upstream has the table, and nothing that writes
++//! or reads it.
++//!
++//! (`unique_index_data` stays empty: two records can be under one key in an index that is to have
++//! each key once, from when nothing looked at that, and neither is to be lost.)
++
++use std::sync::{Mutex, PoisonError};
++
++use rusqlite::types::Value;
++use rusqlite::{Connection, Error, Transaction, TransactionBehavior, params, params_from_iter};
++use servo_constellation_traits::index_keys;
++use storage_traits::indexeddb::{
++    AsyncReadOnlyOperation, BackendError, BackendResult, CursorStep, IndexedDBKeyRange,
++    IndexedDBKeyType, IndexedDBRecord, KeyPath,
++};
++
++use super::encoding;
++
++/// `PRAGMA user_version` of a database whose `index_data` has all that is in its stores: 0 in
++/// those of Kite 1.1.14 and older.
++const COMPLETE: i64 = 1;
++
++/// Where records are looked for: in a store by their own keys, or in an index of it.
++struct Source {
++    store: i64,
++    index: Option<i64>,
++}
++
++struct Row {
++    /// The key in the source.
++    key: Vec<u8>,
++    primary_key: Vec<u8>,
++    /// Empty if it wasn't asked for.
++    value: Vec<u8>,
++}
++
++struct Index {
++    id: i64,
++    key_path: KeyPath,
++    unique: bool,
++    multi_entry: bool,
++}
++
++/// A key that an index has already, and is to have once only.
++pub(super) struct NotUnique;
++
++fn is_complete(connection: &Connection) -> Result<bool, Error> {
++    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
++    Ok(version >= COMPLETE)
++}
++
++/// Makes the indexes of a database from before there were any. (Nothing else is changed in it,
++/// and nothing at all if this doesn't come to its end.)
++pub(super) fn complete(connection: &Connection) -> Result<(), Error> {
++    if is_complete(connection)? {
++        return Ok(());
++    }
++    // (One after the other: for what a second one would wait may take longer than SQLite waits.)
++    static MAKING: Mutex<()> = Mutex::new(());
++    let _making = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
++    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
++    if is_complete(connection)? {
++        return Ok(());
++    }
++    connection.execute_batch(
++        "CREATE INDEX IF NOT EXISTS index_data_by_record
++            ON index_data (object_store_id, object_data_key);
++        DELETE FROM index_data;",
++    )?;
++    let stores: Vec<i64> = connection
++        .prepare("SELECT DISTINCT object_store_id FROM object_store_index")?
++        .query_map([], |row| row.get(0))?
++        .collect::<Result<_, _>>()?;
++    for store in stores {
++        // (Two records under a key that is to be there once: see above.)
++        let _ = fill(connection, store, &indexes(connection, store)?)?;
++    }
++    connection.pragma_update(None, "user_version", COMPLETE)?;
++    transaction.commit()
++}
++
++fn indexes(connection: &Connection, store: i64) -> Result<Vec<Index>, Error> {
++    connection
++        .prepare_cached(
++            "SELECT id, key_path, unique_index, multi_entry_index FROM object_store_index
++                WHERE object_store_id = ?",
++        )?
++        .query_map([store], |row| {
++            let key_path: Vec<u8> = row.get(1)?;
++            Ok(Index {
++                id: row.get(0)?,
++                key_path: postcard::from_bytes(&key_path)
++                    .map_err(|error| Error::ToSqlConversionFailure(Box::new(error)))?,
++                unique: row.get(2)?,
++                multi_entry: row.get(3)?,
++            })
++        })?
++        .collect()
++}
++
++fn index_by_name(
++    connection: &Connection,
++    store: i64,
++    name: &str,
++) -> Result<i64, Error> {
++    connection.query_row(
++        "SELECT id FROM object_store_index WHERE object_store_id = ? AND name = ?",
++        params![store, name],
++        |row| row.get(0),
++    )
++}
++
++/// Puts all records of a store in these indexes. Of those that are to have each key once, it says
++/// whether they do.
++fn fill(
++    connection: &Connection,
++    store: i64,
++    indexes: &[Index],
++) -> Result<Result<(), NotUnique>, Error> {
++    let mut each_once = Ok(());
++    let mut records =
++        connection.prepare("SELECT key, data FROM object_data WHERE object_store_id = ?")?;
++    let mut records = records.query([store])?;
++    while let Some(record) = records.next()? {
++        let key: Vec<u8> = record.get(0)?;
++        let value = record.get_ref(1)?.as_blob()?;
++        if enter(connection, store, indexes, &key, value, false)?.is_err() {
++            each_once = Err(NotUnique);
++        }
++    }
++    Ok(each_once)
++}
++
++/// Puts a record in these indexes; if `once`, not when one of them has a key of it already that
++/// it is to have once. (What was put in until then stays: it is for the caller to undo.)
++fn enter(
++    connection: &Connection,
++    store: i64,
++    indexes: &[Index],
++    record: &[u8],
++    value: &[u8],
++    once: bool,
++) -> Result<Result<(), NotUnique>, Error> {
++    let paths: Vec<_> = indexes
++        .iter()
++        .map(|index| (&index.key_path, index.multi_entry))
++        .collect();
++    let mut each_once = Ok(());
++    for (index, keys) in indexes.iter().zip(index_keys(value, &paths)) {
++        for key in keys.iter().map(encoding::serialize) {
++            if index.unique && taken(connection, index.id, &key, record)? {
++                each_once = Err(NotUnique);
++                if once {
++                    return Ok(each_once);
++                }
++            }
++            connection
++                .prepare_cached(
++                    "INSERT OR IGNORE INTO index_data
++                        (index_id, value, object_data_key, object_store_id) VALUES (?, ?, ?, ?)",
++                )?
++                .execute(params![index.id, key, record, store])?;
++        }
++    }
++    Ok(each_once)
++}
++
++/// Whether another record is in the index under this key.
++fn taken(connection: &Connection, index: i64, key: &[u8], record: &[u8]) -> Result<bool, Error> {
++    connection
++        .prepare_cached(
++            "SELECT EXISTS(SELECT 1 FROM index_data
++                WHERE index_id = ? AND value = ? AND object_data_key <> ?)",
++        )?
++        .query_row(params![index, key, record], |row| row.get(0))
++}
++
++/// The indexes of a store after a record was put in it, or put anew.
++pub(super) fn update(
++    connection: &Connection,
++    store: i64,
++    record: &[u8],
++    value: &[u8],
++) -> Result<Result<(), NotUnique>, Error> {
++    let indexes = indexes(connection, store)?;
++    if indexes.is_empty() {
++        return Ok(Ok(()));
++    }
++    connection
++        .prepare_cached("DELETE FROM index_data WHERE object_store_id = ? AND object_data_key = ?")?
++        .execute(params![store, record])?;
++    enter(connection, store, &indexes, record, value, true)
++}
++
++/// A new index of a store that may have records.
++pub(super) fn fill_new(
++    connection: &Connection,
++    store: i64,
++    name: &str,
++) -> Result<Result<(), NotUnique>, Error> {
++    let id = index_by_name(connection, store, name)?;
++    let mut indexes = indexes(connection, store)?;
++    indexes.retain(|index| index.id == id);
++    fill(connection, store, &indexes)
++}
++
++/// Takes the records with these keys out of the indexes of their store, before they go.
++pub(super) fn forget(
++    connection: &Connection,
++    store: i64,
++    range: &IndexedDBKeyRange,
++) -> Result<(), Error> {
++    let mut query = Query::new("DELETE FROM index_data WHERE object_store_id = ?", store);
++    query.within("object_data_key", range);
++    connection
++        .prepare_cached(&query.sql)?
++        .execute(params_from_iter(query.values))?;
++    Ok(())
++}
++
++/// An index with all that is in it, before it goes.
++pub(super) fn forget_index(connection: &Connection, store: i64, name: &str) -> Result<(), Error> {
++    connection.execute(
++        "DELETE FROM index_data WHERE index_id IN
++            (SELECT id FROM object_store_index WHERE object_store_id = ? AND name = ?)",
++        params![store, name],
++    )?;
++    Ok(())
++}
++
++/// What a page asks of a store or an index of it. (`complete`: whether the indexes are.)
++pub(super) fn answer(
++    connection: &Connection,
++    store: i64,
++    operation: AsyncReadOnlyOperation,
++    complete: bool,
++) {
++    use AsyncReadOnlyOperation::*;
++    let source = |index: Option<String>| -> BackendResult<Source> {
++        let index = match index {
++            Some(_) if !complete => {
++                return Err(BackendError::DbErr("The indexes are not complete".into()));
++            },
++            Some(name) => Some(index_by_name(connection, store, &name).map_err(failed)?),
++            None => None,
++        };
++        Ok(Source { store, index })
++    };
++    let first = |index, range: &_, with_value| -> BackendResult<Option<Row>> {
++        let found = source(index)?.records(connection, range, Some(1), with_value);
++        Ok(found.map_err(failed)?.pop())
++    };
++    let all = |index, range: &_, count: Option<u32>, with_values| -> BackendResult<Vec<Row>> {
++        // (0 is for all of them.)
++        let count = count.filter(|count| *count > 0);
++        let found = source(index)?.records(connection, range, count, with_values);
++        found.map_err(failed)
++    };
++    // (If the page is no longer there, nobody waits for it.)
++    let _ = match operation {
++        GetKey {
++            callback,
++            key_range,
++            index,
++        } => callback.send(first(index, &key_range, false).and_then(|row| {
++            row.map(|row| decoded(&row.primary_key)).transpose()
++        })),
++        GetItem {
++            callback,
++            key_range,
++            index,
++        } => callback.send(first(index, &key_range, true).map(|row| row.map(|row| row.value))),
++        GetAllKeys {
++            callback,
++            key_range,
++            index,
++            count,
++        } => callback.send(all(index, &key_range, count, false).and_then(|rows| {
++            rows.iter().map(|row| decoded(&row.primary_key)).collect()
++        })),
++        GetAllItems {
++            callback,
++            key_range,
++            index,
++            count,
++        } => callback.send(
++            all(index, &key_range, count, true)
++                .map(|rows| rows.into_iter().map(|row| row.value).collect()),
++        ),
++        Count {
++            callback,
++            key_range,
++            index,
++        } => callback.send(
++            source(index)
++                .and_then(|source| source.count(connection, &key_range).map_err(failed)),
++        ),
++        Iterate {
++            callback,
++            key_range,
++            index,
++            step,
++        } => callback.send(
++            source(index)
++                .and_then(|source| source.next(connection, &key_range, &step).map_err(failed))
++                .and_then(|row| row.map(record).into_iter().collect()),
++        ),
++    };
++}
++
++fn failed(error: Error) -> BackendError {
++    BackendError::DbErr(format!("{error:?}"))
++}
++
++fn decoded(key: &[u8]) -> BackendResult<IndexedDBKeyType> {
++    encoding::deserialize(key).ok_or_else(|| BackendError::DbErr("A key can't be read".into()))
++}
++
++fn record(row: Row) -> BackendResult<IndexedDBRecord> {
++    Ok(IndexedDBRecord {
++        key: decoded(&row.key)?,
++        primary_key: decoded(&row.primary_key)?,
++        value: row.value,
++    })
++}
++
++struct Query {
++    sql: String,
++    values: Vec<Value>,
++}
++
++impl Query {
++    fn new(sql: &str, value: i64) -> Query {
++        Query {
++            sql: sql.into(),
++            values: vec![value.into()],
++        }
++    }
++
++    fn and(&mut self, what: &str, than: &str, key: Vec<u8>) {
++        self.sql.push_str(&format!(" AND {what} {than} ?"));
++        self.values.push(key.into());
++    }
++
++    fn within(&mut self, column: &str, range: &IndexedDBKeyRange) {
++        if let Some(only) = range.as_singleton() {
++            return self.and(column, "=", encoding::serialize(only));
++        }
++        if let Some(lower) = &range.lower {
++            let than = if range.lower_open { ">" } else { ">=" };
++            self.and(column, than, encoding::serialize(lower));
++        }
++        if let Some(upper) = &range.upper {
++            let than = if range.upper_open { "<" } else { "<=" };
++            self.and(column, than, encoding::serialize(upper));
++        }
++    }
++}
++
++impl Source {
++    /// The value of the record whose key in the store has this name in a query.
++    fn value_of(&self, primary_key: &str) -> String {
++        format!(
++            "(SELECT data FROM object_data WHERE object_store_id = {} AND key = {primary_key})",
++            self.store
++        )
++    }
++
++    /// The names of the columns with the key and with the primary key, and those as `k`, `p` and
++    /// `v` of the records in the range, as far as they are asked for.
++    fn query(
++        &self,
++        what: &[(&str, &str)],
++        with_values: bool,
++        range: &IndexedDBKeyRange,
++    ) -> (&'static str, &'static str, Query) {
++        let (key, primary_key, table, whose, of) = match self.index {
++            Some(index) => ("value", "object_data_key", "index_data", "index_id", index),
++            None => ("key", "key", "object_data", "object_store_id", self.store),
++        };
++        let mut columns: Vec<String> = what
++            .iter()
++            .map(|(what, name)| match *name {
++                "k" => format!("{} AS k", what.replace('*', key)),
++                name => format!("{} AS {name}", what.replace('*', primary_key)),
++            })
++            .collect();
++        columns.push(match (with_values, self.index) {
++            (false, _) => "x'' AS v".into(),
++            (true, None) => "data AS v".into(),
++            (true, Some(_)) => format!("{} AS v", self.value_of(primary_key)),
++        });
++        let sql = format!("SELECT {} FROM {table} WHERE {whose} = ?", columns.join(", "));
++        let mut query = Query::new(&sql, of);
++        query.within(key, range);
++        (key, primary_key, query)
++    }
++
++    fn count(
++        &self,
++        connection: &Connection,
++        range: &IndexedDBKeyRange,
++    ) -> Result<u64, Error> {
++        let (.., query) = self.query(&[("count(*)", "n")], false, range);
++        let count: i64 = connection
++            .prepare_cached(&query.sql)?
++            .query_row(params_from_iter(query.values), |row| row.get(0))?;
++        Ok(count as u64)
++    }
++
++    /// The first records in the range, as many as are asked for.
++    fn records(
++        &self,
++        connection: &Connection,
++        range: &IndexedDBKeyRange,
++        count: Option<u32>,
++        with_values: bool,
++    ) -> Result<Vec<Row>, Error> {
++        let (key, primary_key, mut query) =
++            self.query(&[("*", "k"), ("*", "p")], with_values, range);
++        query
++            .sql
++            .push_str(&format!(" ORDER BY {key}, {primary_key}"));
++        if let Some(count) = count {
++            query.sql.push_str(&format!(" LIMIT {count}"));
++        }
++        rows(connection, query)
++    }
++
++    /// The record to which a cursor goes:
++    /// <https://w3c.github.io/IndexedDB/#iterate-a-cursor>, step 9.
++    fn next(
++        &self,
++        connection: &Connection,
++        range: &IndexedDBKeyRange,
++        step: &CursorStep,
++    ) -> Result<Option<Row>, Error> {
++        let (beyond, order) = if step.backwards {
++            ("<", " DESC")
++        } else {
++            (">", "")
++        };
++        // (In a store each key is there once. Of those with the same key in an index it is the
++        // first one, backwards too.)
++        let unique = step.unique && self.index.is_some();
++        let primary = if unique { "min(*)" } else { "*" };
++        let (key, primary_key, mut query) =
++            self.query(&[("*", "k"), (primary, "p")], step.with_value && !unique, range);
++        let mut and = |than: &str, to: &IndexedDBKeyType, primary: Option<&IndexedDBKeyType>| {
++            let to = encoding::serialize(to);
++            match primary {
++                Some(primary) if self.index.is_some() && !unique => {
++                    query
++                        .sql
++                        .push_str(&format!(" AND ({key}, {primary_key}) {than} (?, ?)"));
++                    query.values.push(to.into());
++                    query.values.push(encoding::serialize(primary).into());
++                },
++                _ => query.and(key, than, to),
++            }
++        };
++        if let Some(to) = &step.key {
++            and(&format!("{beyond}="), to, step.primary_key.as_ref());
++        }
++        if let Some(position) = &step.position {
++            and(beyond, position, step.object_store_position.as_ref());
++        }
++        let after = if unique {
++            format!(" GROUP BY {key} ORDER BY {key}{order}")
++        } else {
++            format!(" ORDER BY {key}{order}, {primary_key}{order}")
++        };
++        query.sql.push_str(&after);
++        let skipped = step.count.saturating_sub(1);
++        query.sql.push_str(&format!(" LIMIT 1 OFFSET {skipped}"));
++        if unique && step.with_value {
++            query.sql = format!("SELECT k, p, {} FROM ({})", self.value_of("p"), query.sql);
++        }
++        Ok(rows(connection, query)?.pop())
++    }
++}
++
++fn rows(connection: &Connection, query: Query) -> Result<Vec<Row>, Error> {
++    connection
++        .prepare_cached(&query.sql)?
++        .query_map(params_from_iter(query.values), |row| {
++            Ok(Row {
++                key: row.get(0)?,
++                primary_key: row.get(1)?,
++                value: row.get(2)?,
++            })
++        })?
++        .collect()
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/indexeddb/engines/sqlite/writing.rs b/servo-storage/indexeddb/engines/sqlite/writing.rs
+--- a/servo-storage/indexeddb/engines/sqlite/writing.rs
++++ b/servo-storage/indexeddb/engines/sqlite/writing.rs
+@@ -0,0 +1,326 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) What a page's transaction writes is one transaction of SQLite's, so that all of it is
++//! undone if it is aborted (<https://w3c.github.io/IndexedDB/#abort-a-transaction>). Upstream each
++//! request was one of its own, and stayed. SQLite lets one write at a time: so does Kite, as
++//! Firefox does, also if two have no store in common.
++
++use std::collections::{HashSet, VecDeque};
++use std::ffi::CString;
++use std::path::PathBuf;
++use std::sync::{Mutex, MutexGuard, PoisonError};
++use std::time::Duration;
++
++use log::warn;
++use rusqlite::{Connection, Error, InterruptHandle, OpenFlags};
++use storage_traits::indexeddb::{BackendError, BackendResult};
++
++use super::{Outcome, SqliteEngine, get_db_status, indexes};
++use crate::indexeddb::backend_error_from_sqlite_error;
++use crate::indexeddb::engines::{KvsBegin, KvsOperation};
++use crate::shared::DB_PRAGMAS;
++
++/// A part of a transaction that is done as a whole, or not at all: what is not kept is undone.
++pub(super) struct Step<'a> {
++    connection: &'a Connection,
++    kept: bool,
++}
++
++impl<'a> Step<'a> {
++    pub(super) fn begin(connection: &'a Connection) -> Result<Self, Error> {
++        connection.prepare_cached("SAVEPOINT step")?.execute([])?;
++        Ok(Step {
++            connection,
++            kept: false,
++        })
++    }
++
++    pub(super) fn keep(mut self) -> Result<(), Error> {
++        self.connection.prepare_cached("RELEASE step")?.execute([])?;
++        self.kept = true;
++        Ok(())
++    }
++}
++
++impl Drop for Step<'_> {
++    fn drop(&mut self) {
++        // (After some errors SQLite has undone all of the transaction: there is no such step.)
++        if !self.kept && !self.connection.is_autocommit() {
++            let undone = self.connection.execute_batch("ROLLBACK TO step; RELEASE step");
++            if let Err(error) = undone {
++                warn!("A step could not be undone: {error:?}");
++            }
++        }
++    }
++}
++
++/// How long SQLite waits for another connection (as rusqlite has it).
++const BUSY: Duration = Duration::from_secs(5);
++
++/// How much of the disk an undone transaction may go on taking, in bytes.
++const LEFT_TAKEN: u64 = 1024 * 1024;
++
++/// What pages leave free of the disk, in bytes. With nothing free at all SQLite could not even
++/// give back what an undone transaction took.
++const LEFT_FREE: u64 = 32 * 1024 * 1024;
++
++fn log_size(connection: &Connection) -> u64 {
++    let log = connection.path().map(|path| format!("{path}-wal"));
++    log.and_then(|log| std::fs::metadata(log).ok())
++        .map_or(0, |log| log.len())
++}
++
++/// How much of the disk is free for Kite, if that is known.
++fn free_space(connection: &Connection) -> Option<u64> {
++    let path = CString::new(connection.path()?).ok()?;
++    let mut disk = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
++    // SAFETY: The path ends with a zero and `disk` is a place for the answer, of which zeros are
++    // a value too.
++    #[expect(unsafe_code)]
++    let disk = unsafe {
++        if libc::statvfs(path.as_ptr(), disk.as_mut_ptr()) != 0 {
++            return None;
++        }
++        disk.assume_init()
++    };
++    // (Some file systems don't say.)
++    (disk.f_blocks > 0).then(|| (disk.f_bavail as u64).saturating_mul(disk.f_frsize as u64))
++}
++
++/// Whether the disk has room for a value of this many bytes: in SQLite's log, and once more where
++/// it and all that is in the log go in the end.
++pub(super) fn has_room(connection: &Connection, bytes: usize) -> Result<(), Error> {
++    let needed = LEFT_FREE
++        .saturating_add((bytes as u64).saturating_mul(2))
++        .saturating_add(log_size(connection));
++    if free_space(connection).is_none_or(|free| free >= needed) {
++        return Ok(());
++    }
++    let full = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL);
++    Err(Error::SqliteFailure(full, None))
++}
++
++/// The connection that writes. It is opened by the first that needs it.
++#[derive(Default)]
++struct Writer {
++    connection: Option<Connection>,
++    /// The page's transaction that is open on it.
++    transaction: Option<u64>,
++    /// Why nothing more can come of that one.
++    failed: Option<BackendError>,
++    /// Whether the indexes are all there.
++    indexed: bool,
++}
++
++pub(super) struct Writing {
++    path: PathBuf,
++    writer: Mutex<Writer>,
++    interrupt: Mutex<Option<InterruptHandle>>,
++    /// Transactions that are to end while something of them runs, or waits for a thread.
++    broken_off: Mutex<HashSet<u64>>,
++}
++
++fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
++    mutex.lock().unwrap_or_else(PoisonError::into_inner)
++}
++
++impl Writer {
++    /// (Once for each transaction.)
++    fn begin(&mut self, begin: KvsBegin, writing: &Writing) {
++        if self.transaction == Some(begin.id) {
++            return;
++        }
++        // (There should be none.)
++        self.end();
++        self.transaction = Some(begin.id);
++        self.failed = self
++            .try_to_begin(begin, writing)
++            .err()
++            .map(backend_error_from_sqlite_error);
++    }
++
++    fn try_to_begin(&mut self, begin: KvsBegin, writing: &Writing) -> Result<(), Error> {
++        let connection = match self.connection.take() {
++            Some(connection) => connection,
++            None => {
++                // (Not made anew, if its folder is just being deleted.)
++                let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
++                let connection = Connection::open_with_flags(&writing.path, flags)?;
++                for pragma in DB_PRAGMAS {
++                    let _ = connection.execute_batch(pragma);
++                }
++                *locked(&writing.interrupt) = Some(connection.get_interrupt_handle());
++                connection
++            },
++        };
++        let connection = self.connection.insert(connection);
++        // (If that can't be, its stores are as good as before.)
++        self.indexed = indexes::complete(connection)
++            .inspect_err(|error| warn!("The indexes could not be made: {error:?}"))
++            .is_ok();
++        // <https://w3c.github.io/IndexedDB/#transaction-durability-hint>
++        let synchronous = if begin.strict { "FULL" } else { "NORMAL" };
++        connection.pragma_update(None, "synchronous", synchronous)?;
++        connection.execute_batch("BEGIN IMMEDIATE")?;
++        // <https://w3c.github.io/IndexedDB/#upgrade-a-database>, step 8: "This change is
++        // considered part of the transaction".
++        if let Some(version) = begin.version {
++            SqliteEngine::set_version(connection, version)?;
++        }
++        Ok(())
++    }
++
++    fn commit(&mut self) -> BackendResult<()> {
++        let result = match (self.failed.take(), &self.connection) {
++            (Some(error), _) => Err(error),
++            (None, Some(connection)) if !connection.is_autocommit() => connection
++                .execute_batch("COMMIT")
++                .map_err(backend_error_from_sqlite_error),
++            _ => Err(undone_by_sqlite()),
++        };
++        if result.is_ok() {
++            self.transaction = None;
++        }
++        self.end();
++        result
++    }
++
++    /// Whatever is not committed is undone.
++    fn end(&mut self) {
++        let is_undone = self.transaction.take().is_some();
++        self.failed = None;
++        if let Some(connection) = &self.connection &&
++            !connection.is_autocommit() &&
++            let Err(error) = connection.execute_batch("ROLLBACK")
++        {
++            // (Closing it undoes it too.)
++            warn!("A transaction could not be undone: {error:?}");
++            self.connection = None;
++        }
++        if is_undone {
++            self.give_space_back();
++        }
++    }
++
++    /// SQLite's log keeps the size it had: on a disk that the transaction has filled there would
++    /// be no place for anything else until the database is closed.
++    fn give_space_back(&self) {
++        let Some(connection) = &self.connection else {
++            return;
++        };
++        if log_size(connection) <= LEFT_TAKEN {
++            return;
++        }
++        // (Not if it had to wait for somebody who reads.)
++        let _ = connection.busy_timeout(Duration::ZERO);
++        let done = connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
++        if let Err(error) = done {
++            warn!("The log of a database stays as it is: {error:?}");
++        }
++        let _ = connection.busy_timeout(BUSY);
++    }
++}
++
++fn undone_by_sqlite() -> BackendError {
++    BackendError::DbErr("The transaction was undone".into())
++}
++
++impl Writing {
++    pub(super) fn new(path: PathBuf) -> Self {
++        Writing {
++            path,
++            writer: Default::default(),
++            interrupt: Default::default(),
++            broken_off: Default::default(),
++        }
++    }
++
++    /// Answers the requests within their transaction, and says whether one of them failed.
++    pub(super) fn write(&self, begin: KvsBegin, requests: VecDeque<KvsOperation>) -> bool {
++        let is_broken_off = || locked(&self.broken_off).contains(&begin.id);
++        let mut writer = locked(&self.writer);
++        if !is_broken_off() {
++            writer.begin(begin, self);
++        }
++        let mut outcome = Outcome {
++            doomed: writer.failed.take(),
++            ..Default::default()
++        };
++        if let Some(connection) = &writer.connection {
++            // (For want of space, for one, SQLite may undo all of it by itself. What came then
++            // would each be kept.)
++            let refused = |outcome: &Outcome| match &outcome.doomed {
++                Some(error) => Some(error.clone()),
++                None if is_broken_off() => Some(BackendError::Abort),
++                None => connection
++                    .is_autocommit()
++                    .then(|| outcome.error.clone().unwrap_or_else(undone_by_sqlite)),
++            };
++            SqliteEngine::answer(connection, requests, writer.indexed, &mut outcome, refused);
++            let refused = refused(&outcome);
++            writer.failed = refused;
++        } else {
++            let error = outcome.doomed.take().unwrap_or(BackendError::Abort);
++            for request in requests {
++                request.operation.notify_error(error.clone());
++            }
++            outcome.failed = true;
++            writer.failed = Some(error);
++        }
++        if locked(&self.broken_off).remove(&begin.id) {
++            writer.end();
++        }
++        outcome.failed
++    }
++
++    /// Keeps what the transaction did. (An upgrade may have asked for nothing: it has a version.)
++    pub(super) fn commit(&self, begin: KvsBegin) -> BackendResult<()> {
++        let mut writer = locked(&self.writer);
++        if locked(&self.broken_off).remove(&begin.id) {
++            writer.end();
++            return Err(BackendError::Abort);
++        }
++        writer.begin(begin, self);
++        writer.commit()
++    }
++
++    pub(super) fn roll_back(&self, id: u64, running: bool) {
++        if running {
++            locked(&self.broken_off).insert(id);
++            if let Some(interrupt) = &*locked(&self.interrupt) {
++                interrupt.interrupt();
++            }
++        }
++        // (This waits for the request that runs.)
++        let mut writer = locked(&self.writer);
++        if writer.transaction == Some(id) {
++            writer.end();
++        }
++    }
++
++    /// Closes the connection, if nobody needs it now.
++    pub(super) fn rest(&self) {
++        if let Ok(mut writer) = self.writer.try_lock() &&
++            writer.transaction.is_none()
++        {
++            *writer = Writer::default();
++            *locked(&self.interrupt) = None;
++        }
++    }
++
++    /// The memory of its connection, unless that is at work.
++    pub(super) fn size(&self) -> usize {
++        let Ok(writer) = self.writer.try_lock() else {
++            return 0;
++        };
++        writer.connection.as_ref().map_or(0, |connection| {
++            get_db_status(
++                connection,
++                rusqlite::ffi::SQLITE_DBSTATUS_CACHE_USED_SHARED,
++            )
++            .unwrap_or_default() as usize
++        })
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/indexeddb/engines/sqlite.rs b/servo-storage/indexeddb/engines/sqlite.rs
+--- a/servo-storage/indexeddb/engines/sqlite.rs
++++ b/servo-storage/indexeddb/engines/sqlite.rs
+@@ -1,31 +1,36 @@
+ /* This Source Code Form is subject to the terms of the Mozilla Public
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++use std::collections::VecDeque;
+ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+ 
+ use log::{info, warn};
+ use malloc_size_of::{MallocSizeOf, MallocSizeOfOps};
+-use rusqlite::{Connection, Error, OptionalExtension, params};
++use rusqlite::{Connection, Error, OpenFlags, OptionalExtension, params};
+ use sea_query::{Condition, Expr, ExprTrait, IntoCondition, SqliteQueryBuilder};
+ use sea_query_rusqlite::RusqliteBinder;
+ use servo_base::threadpool::ThreadPool;
++use servo_constellation_traits::set_number;
+ use storage_traits::indexeddb::{
+-    AsyncOperation, AsyncReadOnlyOperation, AsyncReadWriteOperation, AsyncSchemaOperation,
+-    BackendError, CreateObjectResult, IndexedDBIndex, IndexedDBKeyRange, IndexedDBKeyType,
+-    IndexedDBRecord, IndexedDBTxnMode, KeyPath, PutItemResult,
++    AsyncOperation, AsyncReadWriteOperation, AsyncSchemaOperation, BackendError, BackendResult,
++    CreateObjectResult, IndexedDBIndex, IndexedDBKeyRange, IndexedDBKeyType, IndexedDBTxnMode,
++    KeyPath, PutItemResult,
+ };
+ 
+-use crate::indexeddb::IndexedDBDescription;
+-use crate::indexeddb::engines::{KvsEngine, KvsTransaction};
++use self::writing::{Step, Writing, has_room};
++use crate::indexeddb::engines::{KvsBegin, KvsEngine, KvsOperation, KvsTransaction};
++use crate::indexeddb::{IndexedDBDescription, backend_error_from_sqlite_error};
+ use crate::shared::{DB_INIT_PRAGMAS, DB_PRAGMAS};
+ 
+ mod create;
+ mod database_model;
+ mod encoding;
++mod indexes;
+ mod object_data_model;
+ mod object_store_index_model;
+ mod object_store_model;
++mod writing;
+ 
+ fn range_to_query(range: IndexedDBKeyRange) -> Condition {
+     // Special case for optimization
+@@ -67,6 +72,8 @@
+     read_pool: Arc<ThreadPool>,
+     write_pool: Arc<ThreadPool>,
+     created_db_path: bool,
++    /// (kweb) What pages write goes through this. (`connection` sees only what is committed.)
++    writing: Arc<Writing>,
+ }
+ 
+ impl SqliteEngine {
+@@ -98,6 +105,7 @@
+ 
+         Ok(Self {
+             connection,
++            writing: Arc::new(Writing::new(db_path.clone())),
+             db_path,
+             read_pool: pool.clone(),
+             write_pool: pool,
+@@ -105,6 +113,17 @@
+         })
+     }
+ 
++    /// (kweb) The version of the database in this folder, which nobody has open; none if it can't
++    /// be read. Nothing is made there, unlike in `new`.
++    pub(crate) fn version_in(folder: &Path) -> Option<u64> {
++        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
++        let connection = Connection::open_with_flags(folder.join("indexeddb.sqlite"), flags).ok()?;
++        let version: i64 = connection
++            .query_row("SELECT version FROM database LIMIT 1", [], |row| row.get(0))
++            .ok()?;
++        Some(u64::from_ne_bytes(version.to_ne_bytes()))
++    }
++
+     /// Returns whether the physical db was created as part of `new`.
+     pub(crate) fn created_db_path(&self) -> bool {
+         self.created_db_path
+@@ -135,105 +154,6 @@
+         Ok(connection)
+     }
+ 
+-    fn get(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-    ) -> Result<Option<object_data_model::Model>, Error> {
+-        let query = range_to_query(key_range);
+-        let (sql, values) = sea_query::Query::select()
+-            .from(object_data_model::Column::Table)
+-            .columns(vec![
+-                object_data_model::Column::ObjectStoreId,
+-                object_data_model::Column::Key,
+-                object_data_model::Column::Data,
+-            ])
+-            .and_where(query.and(Expr::col(object_data_model::Column::ObjectStoreId).is(store.id)))
+-            .limit(1)
+-            .build_rusqlite(SqliteQueryBuilder);
+-        connection
+-            .prepare(&sql)?
+-            .query_one(&*values.as_params(), |row| {
+-                object_data_model::Model::try_from(row)
+-            })
+-            .optional()
+-    }
+-
+-    fn get_key(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-    ) -> Result<Option<Vec<u8>>, Error> {
+-        Self::get(connection, store, key_range).map(|opt| opt.map(|model| model.key))
+-    }
+-
+-    fn get_item(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-    ) -> Result<Option<Vec<u8>>, Error> {
+-        Self::get(connection, store, key_range).map(|opt| opt.map(|model| model.data))
+-    }
+-
+-    fn get_all(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-        count: Option<u32>,
+-    ) -> Result<Vec<object_data_model::Model>, Error> {
+-        let query = range_to_query(key_range);
+-        let mut sql_query = sea_query::Query::select();
+-        sql_query
+-            .from(object_data_model::Column::Table)
+-            .columns(vec![
+-                object_data_model::Column::ObjectStoreId,
+-                object_data_model::Column::Key,
+-                object_data_model::Column::Data,
+-            ])
+-            .and_where(query.and(Expr::col(object_data_model::Column::ObjectStoreId).is(store.id)));
+-        if let Some(count) = count {
+-            sql_query.limit(count as u64);
+-        }
+-        let (sql, values) = sql_query.build_rusqlite(SqliteQueryBuilder);
+-        let mut stmt = connection.prepare(&sql)?;
+-        let models = stmt
+-            .query_and_then(&*values.as_params(), |row| {
+-                object_data_model::Model::try_from(row)
+-            })?
+-            .collect::<Result<Vec<_>, _>>()?;
+-        Ok(models)
+-    }
+-
+-    fn get_all_keys(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-        count: Option<u32>,
+-    ) -> Result<Vec<Vec<u8>>, Error> {
+-        Self::get_all(connection, store, key_range, count)
+-            .map(|models| models.into_iter().map(|m| m.key).collect())
+-    }
+-
+-    fn get_all_items(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-        count: Option<u32>,
+-    ) -> Result<Vec<Vec<u8>>, Error> {
+-        Self::get_all(connection, store, key_range, count)
+-            .map(|models| models.into_iter().map(|m| m.data).collect())
+-    }
+-
+-    #[expect(clippy::type_complexity)]
+-    fn get_all_records(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, Error> {
+-        Self::get_all(connection, store, key_range, None)
+-            .map(|models| models.into_iter().map(|m| (m.key, m.data)).collect())
+-    }
+-
+     fn put_item(
+         connection: &Connection,
+         store: object_store_model::Model,
+@@ -245,75 +165,85 @@
+         let no_overwrite = !should_overwrite;
+         let serialized_key: Vec<u8> = encoding::serialize(&key);
+         let existing_item = connection
+-            .prepare("SELECT * FROM object_data WHERE key = ? AND object_store_id = ?")
++            .prepare_cached("SELECT * FROM object_data WHERE key = ? AND object_store_id = ?")
+             .and_then(|mut stmt| {
+                 stmt.query_row(params![serialized_key, store.id], |row| {
+                     object_data_model::Model::try_from(row)
+                 })
+                 .optional()
+             })?;
++        if existing_item.is_some() && no_overwrite {
++            return Ok(PutItemResult::CannotOverwrite);
++        }
++        has_room(connection, value.len())?;
++        // (kweb) The record with its place in the indexes, or nothing.
++        let step = Step::begin(connection)?;
+         if existing_item.is_some() {
+-            if no_overwrite {
+-                return Ok(PutItemResult::CannotOverwrite);
+-            }
+             // Preserve `put()` semantics by replacing the stored value when the primary
+             // key already exists.
+-            connection.execute(
+-                "UPDATE object_data SET data = ? WHERE object_store_id = ? AND key = ?",
+-                params![value, store.id, serialized_key],
+-            )?;
++            connection
++                .prepare_cached(
++                    "UPDATE object_data SET data = ? WHERE object_store_id = ? AND key = ?",
++                )?
++                .execute(params![value, store.id, serialized_key])?;
+         } else {
+-            connection.execute(
+-                "INSERT INTO object_data (object_store_id, key, data) VALUES (?, ?, ?)",
+-                params![store.id, serialized_key, value],
+-            )?;
++            connection
++                .prepare_cached(
++                    "INSERT INTO object_data (object_store_id, key, data) VALUES (?, ?, ?)",
++                )?
++                .execute(params![store.id, serialized_key, value])?;
++        }
++        if indexes::update(connection, store.id.into(), &serialized_key, &value)?.is_err() {
++            return Ok(PutItemResult::NotUnique);
+         }
+         if let Some(next_key_generator_current_number) = key_generator_current_number {
+-            connection.execute(
+-                "UPDATE object_store SET auto_increment = ? WHERE id = ?",
+-                params![next_key_generator_current_number, store.id],
+-            )?;
++            // (kweb) (Never back: the page's number may be from before others were given here, and
++            // the next record then took the place of one of theirs.)
++            connection
++                .prepare_cached(
++                    "UPDATE object_store SET auto_increment = max(auto_increment, ?) WHERE id = ?",
++                )?
++                .execute(params![next_key_generator_current_number, store.id])?;
+         }
++        step.keep()?;
+         Ok(PutItemResult::Key(key))
+     }
+ 
++    fn set_version(connection: &Connection, version: u64) -> Result<(), Error> {
++        let rows_affected = connection.execute(
++            "UPDATE database SET version = ?",
++            params![i64::from_ne_bytes(version.to_ne_bytes())],
++        )?;
++        if rows_affected == 0 {
++            return Err(Error::QueryReturnedNoRows);
++        }
++        Ok(())
++    }
++
+     fn delete_item(
+         connection: &Connection,
+         store: object_store_model::Model,
+         key_range: IndexedDBKeyRange,
+     ) -> Result<(), Error> {
++        let step = Step::begin(connection)?;
++        indexes::forget(connection, store.id.into(), &key_range)?;
+         let query = range_to_query(key_range);
+         let (sql, values) = sea_query::Query::delete()
+             .from_table(object_data_model::Column::Table)
+             .and_where(query.and(Expr::col(object_data_model::Column::ObjectStoreId).is(store.id)))
+             .build_rusqlite(SqliteQueryBuilder);
+         connection.prepare(&sql)?.execute(&*values.as_params())?;
+-        Ok(())
++        step.keep()
+     }
+ 
+     fn clear(connection: &Connection, store: object_store_model::Model) -> Result<(), Error> {
++        let step = Step::begin(connection)?;
++        indexes::forget(connection, store.id.into(), &IndexedDBKeyRange::default())?;
+         connection.execute(
+             "DELETE FROM object_data WHERE object_store_id = ?",
+             params![store.id],
+         )?;
+-        Ok(())
+-    }
+-
+-    fn count(
+-        connection: &Connection,
+-        store: object_store_model::Model,
+-        key_range: IndexedDBKeyRange,
+-    ) -> Result<usize, Error> {
+-        let query = range_to_query(key_range);
+-        let (sql, values) = sea_query::Query::select()
+-            .expr(Expr::col(object_data_model::Column::Key).count())
+-            .from(object_data_model::Column::Table)
+-            .and_where(query.and(Expr::col(object_data_model::Column::ObjectStoreId).is(store.id)))
+-            .build_rusqlite(SqliteQueryBuilder);
+-        connection
+-            .prepare(&sql)?
+-            .query_row(&*values.as_params(), |row| row.get(0))
+-            .map(|count: i64| count as usize)
++        step.keep()
+     }
+ 
+     fn create_store(
+@@ -395,6 +325,7 @@
+             return Ok(CreateObjectResult::AlreadyExists);
+         }
+ 
++        let step = Step::begin(connection)?;
+         connection.execute(
+             "INSERT INTO object_store_index (object_store_id, name, key_path, unique_index, multi_entry_index)\
+             VALUES (?, ?, ?, ?, ?)",
+@@ -406,6 +337,10 @@
+                 multi_entry,
+             ],
+         )?;
++        if indexes::fill_new(connection, object_store.id.into(), &index_name)?.is_err() {
++            return Ok(CreateObjectResult::NotUnique);
++        }
++        step.keep()?;
+         Ok(CreateObjectResult::Created)
+     }
+ 
+@@ -439,48 +374,242 @@
+             params![store_name.to_string()],
+             |row| Ok(object_store_model::Model::try_from(row).unwrap()),
+         )?;
++        let step = Step::begin(connection)?;
++        indexes::forget_index(connection, object_store.id.into(), &index_name)?;
+ 
+         // Delete the index if it exists
+         let _ = connection.execute(
+             "DELETE FROM object_store_index WHERE name = ? AND object_store_id = ?",
+             params![index_name, object_store.id],
+         )?;
+-        Ok(())
++        step.keep()
++    }
++
++    /// Answers these requests, one after the other: each is done as a whole, or not at all.
++    /// (kweb) (`refused`: why nothing more is to be done, if so.)
++    fn answer(
++        connection: &Connection,
++        requests: VecDeque<KvsOperation>,
++        indexed: bool,
++        outcome: &mut Outcome,
++        refused: impl Fn(&Outcome) -> Option<BackendError>,
++    ) {
++        for request in requests {
++            if let Some(error) = refused(outcome) {
++                outcome.failed = true;
++                request.operation.notify_error(error);
++                continue;
++            }
++            if let AsyncOperation::Schema(AsyncSchemaOperation::CreateObjectStore {
++                callback,
++                key_path,
++                auto_increment
++            }) = &request.operation {
++                if let Err(error) =
++                    Self::create_store(connection, &request.store_name, key_path.clone(), *auto_increment)
++                {
++                    let _ = callback.send(outcome.doom(backend_error_from_sqlite_error(error)));
++                }
++                continue;
++            }
++
++            let object_store = connection
++                .prepare_cached("SELECT * FROM object_store WHERE name = ?")
++                .and_then(|mut stmt| {
++                    stmt.query_row(params![request.store_name], |row| {
++                        object_store_model::Model::try_from(row)
++                    })
++                    .optional()
++                });
++            let object_store = match object_store {
++                Ok(Some(store)) => store,
++                Ok(None) => {
++                    outcome.failed = true;
++                    request.operation.notify_error(BackendError::StoreNotFound);
++                    continue;
++                },
++                Err(error) => {
++                    request.operation.notify_error(outcome.fault(error));
++                    continue;
++                },
++            };
++
++            match request.operation {
++                // (kweb) Upstream had a query of its own for each, all of the store's own keys.
++                AsyncOperation::ReadOnly(operation) => {
++                    let store = object_store.id.into();
++                    indexes::answer(connection, store, operation, indexed);
++                },
++                AsyncOperation::ReadWrite(AsyncReadWriteOperation::PutItem {
++                    callback,
++                    key,
++                    value,
++                    should_overwrite,
++                    key_generator_current_number,
++                }) => {
++                    // (kweb) The number is given here for a key in the value as well: what a page
++                    // knows of it is from before the transactions that are ahead of this one.
++                    let (key, value, key_generator_current_number) = match key {
++                        Some(key) => (key, value, key_generator_current_number),
++                        None => {
++                            if object_store.auto_increment == 0 {
++                                if let Err(error) = callback.send(Err(BackendError::DbErr(
++                                    "Missing key for PutItem request".to_string(),
++                                ))) {
++                                    warn!("Failed to send PutItem missing key error: {error:?}");
++                                }
++                                outcome.failed = true;
++                                continue;
++                            }
++                            // <https://w3c.github.io/IndexedDB/#generate-a-key>
++                            let number = object_store.auto_increment;
++                            if number > 1 << 53 {
++                                outcome.failed = true;
++                                let _ = callback.send(Ok(PutItemResult::NoMoreNumbers));
++                                continue;
++                            }
++                            let Some(value) = numbered(&object_store, value, number) else {
++                                outcome.failed = true;
++                                let _ = callback.send(Err(BackendError::DbErr(
++                                    "There is no place for the key in the value".to_string(),
++                                )));
++                                continue;
++                            };
++                            (
++                                IndexedDBKeyType::Number(number as f64),
++                                value,
++                                Some(number + 1),
++                            )
++                        },
++                    };
++                    let put = Self::put_item(
++                        connection,
++                        object_store,
++                        key,
++                        value,
++                        should_overwrite,
++                        key_generator_current_number,
++                    );
++                    outcome.failed |= !matches!(put, Ok(PutItemResult::Key(_)));
++                    let _ = callback.send(put.map_err(|error| outcome.fault(error)));
++                },
++                AsyncOperation::ReadWrite(AsyncReadWriteOperation::RemoveItem {
++                    callback,
++                    key_range,
++                }) => {
++                    let _ = callback.send(
++                        Self::delete_item(connection, object_store, key_range)
++                            .map_err(|error| outcome.fault(error)),
++                    );
++                },
++                AsyncOperation::ReadWrite(AsyncReadWriteOperation::Clear(sender)) => {
++                    let _ = sender.send(
++                        Self::clear(connection, object_store)
++                            .map_err(|error| outcome.fault(error)),
++                    );
++                },
++                AsyncOperation::Schema(AsyncSchemaOperation::CreateIndex {
++                    callback,
++                    index_name,
++                    key_path,
++                    unique,
++                    multi_entry
++                }) => {
++                    match Self::create_index(
++                        connection,
++                        &request.store_name,
++                        index_name,
++                        key_path,
++                        unique,
++                        multi_entry,
++                    ) {
++                        Err(error) => {
++                            let _ = callback.send(outcome.doom(backend_error_from_sqlite_error(error)));
++                        },
++                        Ok(CreateObjectResult::NotUnique) => {
++                            let _ = callback.send(outcome.doom(BackendError::NotUnique));
++                        },
++                        Ok(CreateObjectResult::Created | CreateObjectResult::AlreadyExists) => {
++                        },
++                    }
++                },
++                AsyncOperation::Schema(AsyncSchemaOperation::CreateObjectStore { .. }) => {
++                    unreachable!("Should be handled above");
++                },
++                AsyncOperation::Schema(AsyncSchemaOperation::DeleteIndex { index_name, callback }) => {
++                    if let Err(error) = Self::delete_index(connection, &request.store_name, index_name) {
++                        let _ = callback.send(outcome.doom(backend_error_from_sqlite_error(error)));
++                    }
++                },
++                AsyncOperation::Schema(AsyncSchemaOperation::DeleteObjectStore { callback }) => {
++                    if let Err(error) = Self::delete_store(connection, &request.store_name) {
++                        let _ = callback.send(outcome.doom(backend_error_from_sqlite_error(error)));
++                    }
++                },
++                AsyncOperation::Schema(AsyncSchemaOperation::RenameObjectStore { new_name, callback }) => {
++                    let renamed = connection.execute(
++                        "UPDATE object_store SET name = ? WHERE id = ?",
++                        params![new_name, object_store.id],
++                    );
++                    if let Err(error) = renamed {
++                        let _ = callback.send(outcome.doom(backend_error_from_sqlite_error(error)));
++                    }
++                },
++                AsyncOperation::Schema(AsyncSchemaOperation::RenameIndex { index_name, new_name, callback }) =>  {
++                    if let Err(error) = Self::rename_index(
++                        connection,
++                        &request.store_name,
++                        &index_name,
++                        &new_name
++                    ) {
++                        let _ = callback.send(outcome.doom(backend_error_from_sqlite_error(error)));
++                    }
++                },
++            }
++        }
+     }
+ }
+ 
+-impl KvsEngine for SqliteEngine {
+-    type Error = Error;
++/// (kweb) How it went with some requests.
++#[derive(Default)]
++struct Outcome {
++    failed: bool,
++    /// The last error of SQLite's own.
++    error: Option<BackendError>,
++    /// Why the transaction can only be undone: what makes and deletes stores and indexes is no
++    /// request of the page's that it could handle the failure of.
++    doomed: Option<BackendError>,
++}
+ 
+-    fn create_store(
+-        &self,
+-        store_name: &str,
+-        key_path: Option<KeyPath>,
+-        auto_increment: bool,
+-    ) -> Result<CreateObjectResult, Self::Error> {
+-        Self::create_store(&self.connection, store_name, key_path, auto_increment)
++impl Outcome {
++    fn fault(&mut self, error: Error) -> BackendError {
++        self.failed = true;
++        let error = backend_error_from_sqlite_error(error);
++        self.error = Some(error.clone());
++        error
+     }
+-    fn create_index(
+-        &self,
+-        store_name: &str,
+-        index_name: String,
+-        key_path: KeyPath,
+-        unique: bool,
+-        multi_entry: bool,
+-    ) -> Result<CreateObjectResult, Self::Error> {
+-        Self::create_index(
+-            &self.connection,
+-            store_name,
+-            index_name,
+-            key_path,
+-            unique,
+-            multi_entry,
+-        )
++
++    fn doom(&mut self, error: BackendError) -> BackendError {
++        self.failed = true;
++        self.doomed.get_or_insert(error).clone()
+     }
++}
+ 
+-    fn delete_store(&self, store_name: &str) -> Result<(), Self::Error> {
+-        Self::delete_store(&self.connection, store_name)
++/// (kweb) A value with the number that its store has given it, if that is to be in it.
++fn numbered(
++    store: &object_store_model::Model,
++    mut value: Vec<u8>,
++    number: i64,
++) -> Option<Vec<u8>> {
++    if let Some(key_path) = &store.key_path {
++        let key_path: KeyPath = postcard::from_bytes(key_path).ok()?;
++        set_number(&mut value, &key_path, number as f64)?;
+     }
++    Some(value)
++}
++
++impl KvsEngine for SqliteEngine {
++    type Error = Error;
+ 
+     fn close_store(&self, _store_name: &str) -> Result<(), Self::Error> {
+         // TODO: do something
+@@ -489,16 +618,19 @@
+ 
+     fn process_transaction(
+         &self,
++        begin: KvsBegin,
+         transaction: KvsTransaction,
+-        on_complete: Box<dyn FnOnce() + Send + 'static>,
++        on_complete: Box<dyn FnOnce(bool) + Send + 'static>,
+     ) {
+-        let spawning_pool = if transaction.mode == IndexedDBTxnMode::Readonly {
+-            self.read_pool.clone()
+-        } else {
+-            self.write_pool.clone()
+-        };
++        if transaction.mode != IndexedDBTxnMode::Readonly {
++            let writing = self.writing.clone();
++            self.write_pool.spawn(move || {
++                on_complete(writing.write(begin, transaction.requests));
++            });
++            return;
++        }
+         let path = self.db_path.clone();
+-        spawning_pool.spawn(move || {
++        self.read_pool.spawn(move || {
+             let connection = match Connection::open(path) {
+                 Ok(connection) => connection,
+                 Err(error) => {
+@@ -507,228 +639,36 @@
+                             .operation
+                             .notify_error(BackendError::DbErr(format!("{error:?}")));
+                     }
+-                    on_complete();
++                    on_complete(true);
+                     return;
+                 },
+             };
+-            for request in transaction.requests {
+-                if let AsyncOperation::Schema(AsyncSchemaOperation::CreateObjectStore {
+-                    callback,
+-                    key_path,
+-                    auto_increment
+-                }) = &request.operation {
+-                    if let Err(error) =
+-                        Self::create_store(&connection, &request.store_name, key_path.clone(), *auto_increment)
+-                    {
+-                        let _ = callback.send(BackendError::DbErr(format!("{error:?}")));
+-                    }
+-                    continue;
+-                }
++            // (kweb) (If that can't be, its stores are as good as before.)
++            let indexed = indexes::complete(&connection)
++                .inspect_err(|error| warn!("The indexes could not be made: {error:?}"))
++                .is_ok();
++            let mut outcome = Outcome::default();
++            Self::answer(&connection, transaction.requests, indexed, &mut outcome, |_| None);
++            on_complete(outcome.failed);
++        });
++    }
+ 
+-                let object_store = connection
+-                    .prepare("SELECT * FROM object_store WHERE name = ?")
+-                    .and_then(|mut stmt| {
+-                        stmt.query_row(params![request.store_name.to_string()], |row| {
+-                            object_store_model::Model::try_from(row)
+-                        })
+-                        .optional()
+-                    });
+-                let object_store = match object_store {
+-                    Ok(Some(store)) => store,
+-                    Ok(None) => {
+-                        request.operation.notify_error(BackendError::StoreNotFound);
+-                        continue;
+-                    },
+-                    Err(error) => {
+-                        request
+-                            .operation
+-                            .notify_error(BackendError::DbErr(format!("{error:?}")));
+-                        continue;
+-                    },
+-                };
++    fn commit(
++        &self,
++        begin: KvsBegin,
++        on_complete: Box<dyn FnOnce(BackendResult<()>) + Send + 'static>,
++    ) {
++        let writing = self.writing.clone();
++        self.write_pool
++            .spawn(move || on_complete(writing.commit(begin)));
++    }
+ 
+-                match request.operation {
+-                    AsyncOperation::ReadWrite(AsyncReadWriteOperation::PutItem {
+-                        callback,
+-                        key,
+-                        value,
+-                        should_overwrite,
+-                        key_generator_current_number,
+-                    }) => {
+-                        let (key, key_generator_current_number) = match key {
+-                            Some(key) => (key, key_generator_current_number),
+-                            None => {
+-                                if object_store.auto_increment == 0 {
+-                                    if let Err(error) = callback.send(Err(BackendError::DbErr(
+-                                        "Missing key for PutItem request".to_string(),
+-                                    ))) {
+-                                        warn!("Failed to send PutItem missing key error: {error:?}");
+-                                    }
+-                                    continue;
+-                                }
+-                                let Some(next_key_generator_current_number) =
+-                                    object_store.auto_increment.checked_add(1)
+-                                else {
+-                                    if let Err(error) = callback.send(Err(BackendError::DbErr(
+-                                        "Key generator overflow".to_string(),
+-                                    ))) {
+-                                        warn!(
+-                                            "Failed to send PutItem key generator overflow error: {error:?}"
+-                                        );
+-                                    }
+-                                    continue;
+-                                };
+-                                (
+-                                    IndexedDBKeyType::Number(object_store.auto_increment as f64),
+-                                    Some(next_key_generator_current_number),
+-                                )
+-                            },
+-                        };
+-                        let _ = callback.send(
+-                            Self::put_item(
+-                                &connection,
+-                                object_store,
+-                                key,
+-                                value,
+-                                should_overwrite,
+-                                key_generator_current_number,
+-                            )
+-                            .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetItem {
+-                        callback,
+-                        key_range,
+-                    }) => {
+-                        let _ = callback.send(
+-                            Self::get_item(&connection, object_store, key_range)
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetAllKeys {
+-                        callback,
+-                        key_range,
+-                        count,
+-                    }) => {
+-                        let _ = callback.send(
+-                            Self::get_all_keys(&connection, object_store, key_range, count)
+-                                .map(|keys| {
+-                                    keys.into_iter()
+-                                        .map(|k| encoding::deserialize(&k).unwrap())
+-                                        .collect()
+-                                })
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetAllItems {
+-                        callback,
+-                        key_range,
+-                        count,
+-                    }) => {
+-                        let _ = callback.send(
+-                            Self::get_all_items(&connection, object_store, key_range, count)
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadWrite(AsyncReadWriteOperation::RemoveItem {
+-                        callback,
+-                        key_range,
+-                    }) => {
+-                        let _ = callback.send(
+-                            Self::delete_item(&connection, object_store, key_range)
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Count {
+-                        callback,
+-                        key_range,
+-                    }) => {
+-                        let _ = callback.send(
+-                            Self::count(&connection, object_store, key_range)
+-                                .map(|r| r as u64)
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Iterate {
+-                        callback,
+-                        key_range,
+-                    }) => {
+-                        let _ = callback.send(
+-                            Self::get_all_records(&connection, object_store, key_range)
+-                                .map(|records| {
+-                                    records
+-                                        .into_iter()
+-                                        .map(|(key, data)| IndexedDBRecord {
+-                                            key: encoding::deserialize(&key).unwrap(),
+-                                            primary_key: encoding::deserialize(&key).unwrap(),
+-                                            value: data,
+-                                        })
+-                                        .collect()
+-                                })
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadWrite(AsyncReadWriteOperation::Clear(sender)) => {
+-                        let _ = sender.send(
+-                            Self::clear(&connection, object_store)
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetKey {
+-                        callback,
+-                        key_range,
+-                    }) => {
+-                        let _ = callback.send(
+-                            Self::get_key(&connection, object_store, key_range)
+-                                .map(|key| key.map(|k| encoding::deserialize(&k).unwrap()))
+-                                .map_err(|e| BackendError::DbErr(format!("{:?}", e))),
+-                        );
+-                    },
+-                    AsyncOperation::Schema(AsyncSchemaOperation::CreateIndex {
+-                        callback,
+-                        index_name,
+-                        key_path,
+-                        unique,
+-                        multi_entry
+-                    }) => {
+-                        if let Err(error) = Self::create_index(
+-                            &connection,
+-                            &request.store_name,
+-                            index_name,
+-                            key_path,
+-                            unique,
+-                            multi_entry
+-                        ) {
+-                            let _ = callback.send(BackendError::DbErr(format!("{error:?}")));
+-                        }
+-                    },
+-                    AsyncOperation::Schema(AsyncSchemaOperation::CreateObjectStore { .. }) => {
+-                        unreachable!("Should be handled above");
+-                    },
+-                    AsyncOperation::Schema(AsyncSchemaOperation::DeleteIndex { index_name, callback }) => {
+-                        if let Err(error) = Self::delete_index(&connection, &request.store_name, index_name) {
+-                            let _ = callback.send(BackendError::DbErr(format!("{error:?}")));
+-                        }
+-                    },
+-                    AsyncOperation::Schema(AsyncSchemaOperation::DeleteObjectStore { callback }) => {
+-                        if let Err(error) = Self::delete_store(&connection, &request.store_name) {
+-                            let _ = callback.send(BackendError::DbErr(format!("{error:?}")));
+-                        }
+-                    },
+-                    AsyncOperation::Schema(AsyncSchemaOperation::RenameIndex { index_name, new_name, callback }) =>  {
+-                        if let Err(error) = Self::rename_index(
+-                            &connection,
+-                            &request.store_name,
+-                            &index_name,
+-                            &new_name
+-                        ) {
+-                            let _ = callback.send(BackendError::DbErr(format!("{error:?}")));
+-                        }
+-                    },
+-                }
+-            }
+-            on_complete();
+-        });
++    fn roll_back(&self, id: u64, running: bool) {
++        self.writing.roll_back(id, running);
++    }
++
++    fn rest(&self) {
++        self.writing.rest();
+     }
+ 
+     fn key_generator_current_number(&self, store_name: &str) -> Option<i64> {
+@@ -745,32 +685,6 @@
+             .and_then(|current_number| (current_number != 0).then_some(current_number))
+     }
+ 
+-    fn set_key_generator_current_number(
+-        &self,
+-        store_name: &str,
+-        current_number: i64,
+-    ) -> Result<(), Self::Error> {
+-        // Ensure missing store is reported as QueryReturnedNoRows even when an
+-        // UPDATE might affect zero rows due to no-op assignment.
+-        let store_exists: bool = self.connection.query_row(
+-            "SELECT EXISTS(SELECT 1 FROM object_store WHERE name = ?)",
+-            params![store_name],
+-            |row| row.get(0),
+-        )?;
+-        if !store_exists {
+-            return Err(Error::QueryReturnedNoRows);
+-        }
+-
+-        let rows_affected = self.connection.execute(
+-            "UPDATE object_store SET auto_increment = ? WHERE name = ?",
+-            params![current_number, store_name],
+-        )?;
+-        if rows_affected > 1 {
+-            return Err(Error::QueryReturnedMoreThanOneRow);
+-        }
+-        Ok(())
+-    }
+-
+     fn key_path(&self, store_name: &str) -> Option<KeyPath> {
+         self.connection
+             .prepare("SELECT * FROM object_store WHERE name = ?")
+@@ -818,27 +732,12 @@
+         Ok(indexes)
+     }
+ 
+-    fn delete_index(&self, store_name: &str, index_name: String) -> Result<(), Self::Error> {
+-        Self::delete_index(&self.connection, store_name, index_name)
+-    }
+-
+     fn version(&self) -> Result<u64, Self::Error> {
+         let version: i64 =
+             self.connection
+                 .query_row("SELECT version FROM database LIMIT 1", [], |row| row.get(0))?;
+         Ok(u64::from_ne_bytes(version.to_ne_bytes()))
+     }
+-
+-    fn set_version(&self, version: u64) -> Result<(), Self::Error> {
+-        let rows_affected = self.connection.execute(
+-            "UPDATE database SET version = ?",
+-            params![i64::from_ne_bytes(version.to_ne_bytes())],
+-        )?;
+-        if rows_affected == 0 {
+-            return Err(Error::QueryReturnedNoRows);
+-        }
+-        Ok(())
+-    }
+ }
+ 
+ fn get_db_status(connection: &Connection, op: i32) -> Result<i32, i32> {
+@@ -864,7 +763,8 @@
+             get_db_status(&self.connection, rusqlite::ffi::SQLITE_DBSTATUS_SCHEMA_USED)
+                 .unwrap_or_default() as usize +
+             get_db_status(&self.connection, rusqlite::ffi::SQLITE_DBSTATUS_STMT_USED)
+-                .unwrap_or_default() as usize
++                .unwrap_or_default() as usize +
++            self.writing.size()
+     }
+ }
+ 
+@@ -1275,6 +1175,7 @@
+                         operation: AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetItem {
+                             callback: get_callback(get_item_some.0),
+                             key_range: IndexedDBKeyRange::only(IndexedDBKeyType::Number(1.0)),
++                            index: None,
+                         }),
+                     },
+                     KvsOperation {
+@@ -1282,6 +1183,7 @@
+                         operation: AsyncOperation::ReadOnly(AsyncReadOnlyOperation::GetItem {
+                             callback: get_callback(get_item_none.0),
+                             key_range: IndexedDBKeyRange::only(IndexedDBKeyType::Number(5.0)),
++                            index: None,
+                         }),
+                     },
+                     KvsOperation {
+@@ -1293,6 +1195,7 @@
+                                 false,
+                             ),
+                             count: None,
++                            index: None,
+                         }),
+                     },
+                     KvsOperation {
+@@ -1300,6 +1203,7 @@
+                         operation: AsyncOperation::ReadOnly(AsyncReadOnlyOperation::Count {
+                             callback: get_callback(count.0),
+                             key_range: IndexedDBKeyRange::only(IndexedDBKeyType::Number(1.0)),
++                            index: None,
+                         }),
+                     },
+                     KvsOperation {
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/indexeddb/mod.rs b/servo-storage/indexeddb/mod.rs
+--- a/servo-storage/indexeddb/mod.rs
++++ b/servo-storage/indexeddb/mod.rs
+@@ -23,15 +23,17 @@
+ use servo_base::generic_channel::{self, GenericReceiver, GenericSender, ReceiveError};
+ use servo_base::threadpool::ThreadPool;
+ use servo_url::origin::ImmutableOrigin;
+-use storage_traits::client_storage::StorageProxyMap;
++use storage_traits::client_storage::{
++    ClientStorageThreadHandle, ClientStorageThreadMessage, StorageProxyMap,
++};
+ use storage_traits::indexeddb::{
+-    AsyncOperation, BackendError, BackendResult, ConnectionMsg, CreateObjectResult, DatabaseInfo,
+-    DbResult, IndexedDBIndex, IndexedDBObjectStore, IndexedDBThreadMsg, IndexedDBTxnMode, KeyPath,
++    AsyncOperation, BackendError, BackendResult, ConnectionMsg, DatabaseInfo, DbResult,
++    IndexedDBIndex, IndexedDBObjectStore, IndexedDBThreadMsg, IndexedDBTxnMode, KeyPath,
+     SyncOperation, TxnCompleteMsg,
+ };
+ use uuid::Uuid;
+ 
+-use crate::indexeddb::engines::{KvsEngine, KvsOperation, KvsTransaction, SqliteEngine};
++use crate::indexeddb::engines::{KvsBegin, KvsEngine, KvsOperation, KvsTransaction, SqliteEngine};
+ use crate::shared::is_sqlite_disk_full_error;
+ 
+ pub trait IndexedDBThreadFactory {
+@@ -72,26 +74,25 @@
+ }
+ 
+ #[derive(MallocSizeOf)]
+-struct KeyGeneratorSnapshot {
+-    // Mirrors IndexedDB's "key generator current number" for rollback on abort.
+-    // https://w3c.github.io/IndexedDB/#key-generator-current-number
+-    // Backed by i64 so we can represent the IndexedDB-mandated range.
+-    store_name: String,
+-    current_number: i64,
+-}
+-
+-#[derive(MallocSizeOf)]
+-struct TxnScopeStore {
+-    name: String,
+-    key_generator_snapshot: Option<KeyGeneratorSnapshot>,
+-}
+-
+-#[derive(MallocSizeOf)]
+ struct TxnInfo {
+     created_seq: u64,
+     mode: IndexedDBTxnMode,
+-    scope: Vec<TxnScopeStore>,
++    scope: Vec<String>,
+     live: bool,
++    /// (kweb) The connection it was made with.
++    connection: Uuid,
++    /// (kweb) The version that it gives the database, if it is an upgrade (until it is committed).
++    version: Option<u64>,
++    /// (kweb) Whether it is to be on the disk by when it is complete.
++    strict: bool,
++    /// (kweb) Whether the page wants it committed, and asks for nothing more in it.
++    commit_called: bool,
++    /// (kweb) Its page has gone after that: it goes on by itself.
++    left: bool,
++    /// (kweb) How many of its requests are answered, and how many were when one had failed. (The
++    /// page may handle that. If it did not, the transaction is aborted.)
++    answered: u64,
++    failed_by: u64,
+ }
+ 
+ #[derive(MallocSizeOf)]
+@@ -107,10 +108,18 @@
+     queued_readwrite_set: FxHashSet<u64>,
+     queued_readonly_set: FxHashSet<u64>,
+     running_readwrite: Option<u64>,
++    /// (kweb) The transaction whose changes are neither kept nor undone yet. Others that write
++    /// wait for it.
++    writing: Option<u64>,
+     running_readonly: HashSet<u64>,
+     handled_next_unhandled_request_id: FxHashMap<u64, u64>,
+     handled_pending: FxHashMap<u64, HashSet<u64>>,
+     pending_commit_callbacks: FxHashMap<u64, Vec<GenericCallback<TxnCompleteMsg>>>,
++    /// (kweb) The transactions whose pages have been told that they may commit, and of which
++    /// nothing has changed since: they are not told again whenever another one ends. Upstream
++    /// they were, all of them: a page that reads a thousand values in as many transactions
++    /// got half a million messages (theverge.com, whose process went to 5 GB).
++    told_of_commit: HashSet<u64>,
+     pending_abort_callbacks: FxHashMap<u64, Vec<GenericCallback<TxnCompleteMsg>>>,
+ }
+ 
+@@ -130,37 +139,28 @@
+             queued_readwrite_set: FxHashSet::default(),
+             queued_readonly_set: FxHashSet::default(),
+             running_readwrite: None,
++            writing: None,
+             running_readonly: HashSet::new(),
+             handled_next_unhandled_request_id: FxHashMap::default(),
+             handled_pending: FxHashMap::default(),
+             pending_commit_callbacks: FxHashMap::default(),
++            told_of_commit: Default::default(),
+             pending_abort_callbacks: FxHashMap::default(),
+         }
+     }
+ 
+-    fn register_transaction(&mut self, txn: u64, mode: IndexedDBTxnMode, scope: Vec<String>) {
++    fn register_transaction(
++        &mut self,
++        txn: u64,
++        mode: IndexedDBTxnMode,
++        scope: Vec<String>,
++        connection: Uuid,
++        version: Option<u64>,
++        strict: bool,
++    ) {
+         if self.txn_info.contains_key(&txn) {
+             return;
+         }
+-        let scope: HashSet<String> = scope.into_iter().collect();
+-        let scope: Vec<TxnScopeStore> = scope
+-            .into_iter()
+-            .map(|store_name| {
+-                let key_generator_snapshot = if mode == IndexedDBTxnMode::Readwrite {
+-                    self.key_generator_current_number(&store_name)
+-                        .map(|current_number| KeyGeneratorSnapshot {
+-                            store_name: store_name.clone(),
+-                            current_number,
+-                        })
+-                } else {
+-                    None
+-                };
+-                TxnScopeStore {
+-                    name: store_name,
+-                    key_generator_snapshot,
+-                }
+-            })
+-            .collect();
+         let created_seq = self.next_created_seq;
+         self.next_created_seq += 1;
+         self.txn_info.insert(
+@@ -170,6 +170,13 @@
+                 mode: mode.clone(),
+                 scope,
+                 live: true,
++                connection,
++                version,
++                strict,
++                commit_called: false,
++                left: false,
++                answered: 0,
++                failed_by: 0,
+             },
+         );
+         self.transactions
+@@ -194,7 +201,7 @@
+ 
+         a.scope
+             .iter()
+-            .any(|store| b.scope.iter().any(|other| other.name == store.name))
++            .any(|store| b.scope.iter().any(|other| other == store))
+     }
+ 
+     fn earlier_overlapping_live_exists<F>(&self, transaction: u64, predicate: F) -> bool
+@@ -253,6 +260,12 @@
+         mode: IndexedDBTxnMode,
+         operation: AsyncOperation,
+     ) {
++        // (kweb) (One that has ended. Upstream the request was never answered.)
++        if !self.txn_info.contains_key(&serial_number) {
++            operation.notify_error(BackendError::Abort);
++            return;
++        }
++        self.told_of_commit.remove(&serial_number);
+         let mut enqueue_mode = None;
+         match self.transactions.entry(serial_number) {
+             Entry::Occupied(mut entry) => {
+@@ -350,7 +363,8 @@
+             if transaction.requests.is_empty() {
+                 continue;
+             }
+-            if !self.can_start_by_spec(txn) {
++            // (kweb) (Or another one is not at its end.)
++            if self.writing.is_some_and(|writing| writing != txn) || !self.can_start_by_spec(txn) {
+                 if self.queued_readwrite_set.insert(txn) {
+                     self.queued_readwrite.push_back(txn);
+                 }
+@@ -360,6 +374,7 @@
+             // Mark running and start async.
+             // DO NOT clear here; clear on EngineTxnBatchComplete.
+             self.running_readwrite = Some(txn);
++            self.writing = Some(txn);
+             self.start_transaction(origin, db_name.to_string(), txn, None);
+             return;
+         }
+@@ -402,9 +417,11 @@
+         }
+ 
+         let manager_sender = self.manager_sender.clone();
++        let answered = requests.len() as u64;
+         self.engine.process_transaction(
++            self.begin_of(txn),
+             KvsTransaction { mode, requests },
+-            Box::new(move || {
++            Box::new(move |failed| {
+                 // Notify the manager thread when the engine finishes so it can:
+                 // - clear running_readonly / running_readwrite
+                 // - re-run scheduling (maybe start next queued txn or next batch)
+@@ -412,6 +429,8 @@
+                     origin,
+                     db_name,
+                     txn,
++                    answered,
++                    failed,
+                 }) {
+                     error!(
+                         "Failed to send IndexedDBThreadMsg::EngineTxnBatchComplete: {:?}",
+@@ -430,7 +449,129 @@
+         );
+     }
+ 
++    fn begin_of(&self, txn: u64) -> KvsBegin {
++        let info = self.txn_info.get(&txn);
++        KvsBegin {
++            id: txn,
++            version: info.and_then(|info| info.version),
++            strict: info.is_some_and(|info| info.strict),
++        }
++    }
++
++    /// (kweb) <https://w3c.github.io/IndexedDB/#commit-a-transaction>, for one that can commit now:
++    /// `committed` tells those who wait for it. (Upstream there was nothing to keep: each request
++    /// had been, as it was answered.)
++    fn commit(&mut self, origin: ImmutableOrigin, db_name: String, txn: u64) {
++        let begin = self.begin_of(txn);
++        if self.writing != Some(txn) && begin.version.is_none() {
++            // It wrote nothing.
++            self.answer_commit(&origin, &db_name, txn, Ok(()));
++            return;
++        }
++        self.writing = Some(txn);
++        self.running_readwrite = Some(txn);
++        let manager_sender = self.manager_sender.clone();
++        self.engine.commit(
++            begin,
++            Box::new(move |result| {
++                let committed = IndexedDBThreadMsg::EngineTxnCommitted {
++                    origin,
++                    db_name,
++                    txn,
++                    result,
++                };
++                if let Err(error) = manager_sender.send(committed) {
++                    error!("Failed to send IndexedDBThreadMsg::EngineTxnCommitted: {error:?}");
++                }
++            }),
++        );
++    }
++
++    fn committed(
++        &mut self,
++        origin: &ImmutableOrigin,
++        db_name: &str,
++        txn: u64,
++        result: BackendResult<()>,
++    ) {
++        // (Its page went meanwhile, and all of it was ended.)
++        if self.running_readwrite != Some(txn) {
++            return;
++        }
++        self.running_readwrite = None;
++        self.writing = None;
++        if let Some(info) = self.txn_info.get_mut(&txn) {
++            info.version = None;
++        }
++        self.answer_commit(origin, db_name, txn, result);
++        self.abort(origin, db_name, txn);
++    }
++
++    fn answer_commit(
++        &mut self,
++        origin: &ImmutableOrigin,
++        db_name: &str,
++        txn: u64,
++        result: BackendResult<()>,
++    ) {
++        for callback in self.take_pending_commit_callbacks(txn) {
++            let message = TxnCompleteMsg {
++                origin: origin.clone(),
++                db_name: db_name.into(),
++                txn,
++                result: result.clone(),
++            };
++            if callback.send(message).is_err() {
++                error!("Failed to send commit completion for db '{db_name}' txn {txn}.");
++            }
++        }
++    }
++
++    /// (kweb) Undoes what a transaction did, unless it is committed.
++    fn roll_back(&mut self, txn: u64) {
++        if self.writing == Some(txn) {
++            self.engine
++                .roll_back(txn, self.running_readwrite == Some(txn));
++            self.writing = None;
++        }
++    }
++
++    /// (kweb) The transactions made with a connection that have not ended.
++    fn made_with(&self, connection: Uuid) -> impl Iterator<Item = u64> + '_ {
++        self.txn_info
++            .iter()
++            .filter(move |(_, info)| info.connection == connection)
++            .map(|(txn, _)| *txn)
++    }
++
++    /// (kweb) The page of a connection has gone: its transactions are aborted, but for those that
++    /// it had called `commit()` for.
++    fn leave(&mut self, connection: Uuid) {
++        let left: Vec<u64> = self.made_with(connection).collect();
++        for txn in left {
++            self.pending_abort_callbacks.remove(&txn);
++            if let Some(info) = self.txn_info.get_mut(&txn) &&
++                info.commit_called &&
++                info.mode == IndexedDBTxnMode::Readwrite
++            {
++                info.left = true;
++                self.told_of_commit.remove(&txn);
++            } else {
++                self.finish_transaction(txn);
++            }
++        }
++    }
++
++    /// (kweb) Whether a request failed that the page did not come to handle.
++    fn has_failed(&self, txn: u64) -> bool {
++        let handled = self.handled_next_unhandled_request_id.get(&txn).copied();
++        self.txn_info
++            .get(&txn)
++            .is_some_and(|info| handled.unwrap_or(0) < info.failed_by)
++    }
++
+     fn mark_request_handled(&mut self, txn: u64, request_id: u64) {
++        self.told_of_commit.remove(&txn);
+         let current = self
+             .handled_next_unhandled_request_id
+             .get(&txn)
+@@ -495,7 +636,10 @@
+             .txn_info
+             .iter()
+             .filter_map(|(txn, info)| {
+-                if !info.live || !self.can_commit_now(*txn) {
++                // (kweb) (One whose page waits to be answered goes on in any case.)
++                let known = self.told_of_commit.contains(txn) &&
++                    !self.pending_commit_callbacks.contains_key(txn);
++                if !info.live || known || !self.can_commit_now(*txn) {
+                     return None;
+                 }
+                 Some((*txn, info.created_seq))
+@@ -506,6 +650,7 @@
+     }
+ 
+     fn finish_transaction(&mut self, txn: u64) {
++        self.roll_back(txn);
+         if let Some(info) = self.txn_info.get_mut(&txn) {
+             info.live = false;
+         }
+@@ -522,30 +667,16 @@
+         self.handled_next_unhandled_request_id.remove(&txn);
+         self.handled_pending.remove(&txn);
+         self.pending_commit_callbacks.remove(&txn);
++        self.told_of_commit.remove(&txn);
+     }
+ 
+     fn abort_transaction(&mut self, txn: u64) {
+-        let key_generator_snapshots = self
+-            .txn_info
+-            .get(&txn)
+-            .filter(|info| info.mode == IndexedDBTxnMode::Readwrite)
+-            .map(|info| {
+-                info.scope
+-                    .iter()
+-                    .filter_map(|store| store.key_generator_snapshot.as_ref())
+-                    .map(|snapshot| KeyGeneratorSnapshot {
+-                        store_name: snapshot.store_name.clone(),
+-                        current_number: snapshot.current_number,
+-                    })
+-                    .collect::<Vec<_>>()
+-            })
+-            .unwrap_or_default();
+         // https://w3c.github.io/IndexedDB/#key-generator-construct
+         // Likewise, if a transaction is aborted, the current number of the
+         // key generator for each object store in the transaction’s scope is
+         // reverted to the value it had before the transaction was started.
+-        let res = self.restore_key_generators_after_abort(&key_generator_snapshots);
+-        debug_assert!(res.is_ok(), "Restoring key generators should not fail.");
++        // (kweb) As all else.
++        self.roll_back(txn);
+ 
+         // Keep scheduling metadata until script reports TransactionFinished.
+         // https://w3c.github.io/IndexedDB/#transaction-lifetime
+@@ -561,56 +692,13 @@
+         self.handled_next_unhandled_request_id.remove(&txn);
+         self.handled_pending.remove(&txn);
+         self.pending_commit_callbacks.remove(&txn);
++        self.told_of_commit.remove(&txn);
+     }
+ 
+     fn key_generator_current_number(&self, store_name: &str) -> Option<i64> {
+         self.engine.key_generator_current_number(store_name)
+     }
+ 
+-    fn set_key_generator_current_number(
+-        &self,
+-        store_name: &str,
+-        current_number: i64,
+-    ) -> DbResult<()> {
+-        self.engine
+-            .set_key_generator_current_number(store_name, current_number)
+-            .map_err(|err| format!("{err:?}"))
+-    }
+-
+-    /// <https://w3c.github.io/IndexedDB/#key-generator-construct>
+-    fn restore_key_generators_after_abort(
+-        &self,
+-        key_generator_snapshots: &[KeyGeneratorSnapshot],
+-    ) -> DbResult<()> {
+-        // Likewise, if a transaction is aborted, the current number of the key
+-        // generator for each object store in the transaction’s scope is
+-        // reverted to the value it had before the transaction was started.
+-        for snapshot in key_generator_snapshots {
+-            self.set_key_generator_current_number(&snapshot.store_name, snapshot.current_number)?;
+-        }
+-        Ok(())
+-    }
+-
+-    /// <https://w3c.github.io/IndexedDB/#key-generator-construct>
+-    fn object_store(&self, store_name: &str) -> DbResult<IndexedDBObjectStore> {
+-        // A key generator has a current number.
+-        let key_generator_current_number = self.key_generator_current_number(store_name);
+-        Ok(IndexedDBObjectStore {
+-            key_path: self.key_path(store_name),
+-            has_key_generator: key_generator_current_number.is_some(),
+-            key_generator_current_number,
+-            indexes: self.indexes(store_name)?,
+-            name: store_name.to_string(),
+-        })
+-    }
+-
+-    fn object_stores(&self) -> DbResult<Vec<IndexedDBObjectStore>> {
+-        self.object_store_names()?
+-            .into_iter()
+-            .map(|store_name| self.object_store(&store_name))
+-            .collect()
+-    }
+-
+     fn key_path(&self, store_name: &str) -> Option<KeyPath> {
+         self.engine.key_path(store_name)
+     }
+@@ -627,140 +715,33 @@
+             .map_err(|err| format!("{err:?}"))
+     }
+ 
+-    fn create_index(
+-        &self,
+-        store_name: &str,
+-        index_name: String,
+-        key_path: KeyPath,
+-        unique: bool,
+-        multi_entry: bool,
+-    ) -> DbResult<CreateObjectResult> {
+-        self.engine
+-            .create_index(store_name, index_name, key_path, unique, multi_entry)
+-            .map_err(|err| format!("{err:?}"))
+-    }
+-
+-    fn delete_index(&self, store_name: &str, index_name: String) -> DbResult<()> {
+-        self.engine
+-            .delete_index(store_name, index_name)
+-            .map_err(|err| format!("{err:?}"))
+-    }
+-
+-    fn create_object_store(
+-        &mut self,
+-        store_name: &str,
+-        key_path: Option<KeyPath>,
+-        auto_increment: bool,
+-    ) -> DbResult<CreateObjectResult> {
+-        self.engine
+-            .create_store(store_name, key_path, auto_increment)
+-            .map_err(|err| format!("{err:?}"))
++    fn version(&self) -> Result<u64, E::Error> {
++        self.engine.version()
+     }
+ 
+-    fn delete_object_store(&mut self, store_name: &str) -> DbResult<()> {
+-        // https://www.w3.org/TR/IndexedDB-3/#dom-idbdatabase-deleteobjectstore
+-        // Step 7. Destroy store.
+-        let indexes = self
+-            .engine
+-            .indexes(store_name)
+-            .map_err(|err| format!("{err:?}"))?;
+-        for index in indexes {
+-            self.engine
+-                .delete_index(store_name, index.name)
+-                .map_err(|err| format!("{err:?}"))?;
++    /// (kweb) It is done away with: all that waits in it for its turn has failed. (Its page may
++    /// have closed the connection, whose transactions go on, and then hears of it by this alone.)
++    fn forget(mut self, key: &IndexedDBDescription) {
++        if let Some(txn) = self.writing {
++            self.roll_back(txn);
+         }
+-        self.engine
+-            .delete_store(store_name)
+-            .map_err(|err| format!("{err:?}"))
+-    }
+-
+-    /// Restores the object-store metadata snapshot captured before an aborted
+-    /// upgrade: remove stores/indexes created during the aborted upgrade, create
+-    /// stores/indexes that existed before it, and reset key-generator current
+-    /// numbers for stores that use key generators.
+-    fn restore_object_stores(&mut self, object_stores: &[IndexedDBObjectStore]) -> DbResult<()> {
+-        let mut current_store_names: HashSet<String> =
+-            self.object_store_names()?.into_iter().collect();
+-        let expected_store_names: HashSet<String> = object_stores
+-            .iter()
+-            .map(|store| store.name.clone())
+-            .collect();
+-
+-        for store_name in current_store_names.clone() {
+-            if !expected_store_names.contains(&store_name) {
+-                self.delete_object_store(&store_name)?;
+-                current_store_names.remove(&store_name);
+-            }
+-        }
+-
+-        for store in object_stores {
+-            if !current_store_names.contains(&store.name) {
+-                // https://w3c.github.io/IndexedDB/#key-generator-construct
+-                // The initial value of a key generator’s current number is 1,
+-                // set when the associated object store is created.
+-                self.create_object_store(
+-                    &store.name,
+-                    store.key_path.clone(),
+-                    store.has_key_generator,
+-                )?;
+-                current_store_names.insert(store.name.clone());
+-            }
+-
+-            if let Some(current_number) = store.key_generator_current_number {
+-                // https://w3c.github.io/IndexedDB/#key-generator-construct
+-                // Modifying a key generator’s current number is considered part
+-                // of a database operation. This means that if the operation
+-                // fails and the operation is reverted, the current number is
+-                // reverted to the value it had before the operation started.
+-                // Likewise, if a transaction is aborted, the current number of
+-                // the key generator for each object store in the transaction’s
+-                // scope is reverted to the value it had before the transaction
+-                // was started.
+-                self.set_key_generator_current_number(&store.name, current_number)?;
+-            }
+-
+-            let mut current_index_names: HashSet<String> = self
+-                .indexes(&store.name)?
+-                .into_iter()
+-                .map(|index| index.name)
+-                .collect();
+-            let expected_index_names: HashSet<String> = store
+-                .indexes
+-                .iter()
+-                .map(|index| index.name.clone())
+-                .collect();
+-
+-            for index_name in current_index_names.clone() {
+-                if !expected_index_names.contains(&index_name) {
+-                    self.delete_index(&store.name, index_name.clone())?;
+-                    current_index_names.remove(&index_name);
+-                }
+-            }
+-
+-            for index in &store.indexes {
+-                if !current_index_names.contains(&index.name) {
+-                    self.create_index(
+-                        &store.name,
+-                        index.name.clone(),
+-                        index.key_path.clone(),
+-                        index.unique,
+-                        index.multi_entry,
+-                    )?;
+-                }
++        for request in self.transactions.into_values().flat_map(|its| its.requests) {
++            request.operation.notify_error(BackendError::Abort);
++        }
++        let ended = self
++            .pending_commit_callbacks
++            .into_iter()
++            .chain(self.pending_abort_callbacks);
++        for (txn, callbacks) in ended {
++            for callback in callbacks {
++                let _ = callback.send(TxnCompleteMsg {
++                    origin: key.origin.clone(),
++                    db_name: key.name.clone(),
++                    txn,
++                    result: Err(BackendError::Abort),
++                });
+             }
+         }
+-
+-        Ok(())
+-    }
+-
+-    fn version(&self) -> Result<u64, E::Error> {
+-        self.engine.version()
+-    }
+-
+-    fn set_version(&mut self, version: u64) -> DbResult<()> {
+-        self.engine
+-            .set_version(version)
+-            .map_err(|err| format!("{err:?}"))
+     }
+ 
+     /// <https://w3c.github.io/IndexedDB/#abort-a-transaction>
+@@ -770,8 +751,6 @@
+     ///
+     /// This only aborts the transaction if one was previously queued by adding an abort
+     /// callback to [`Self::pending_abort_callbacks`].
+-    ///
+-    /// TODO: implement the abort algorithm and rollback for the engine.
+     fn abort(&mut self, origin: &ImmutableOrigin, database_name: &str, transaction: u64) -> bool {
+         let message = || TxnCompleteMsg {
+             origin: origin.clone(),
+@@ -849,6 +828,9 @@
+ 
+         /// <https://storage.spec.whatwg.org/#storage-proxy-map>
+         proxy_map: StorageProxyMap,
++
++        /// (kweb) The number of the page process that asks.
++        process: u64,
+     },
+     Delete {
+         /// The callback used to send a result to script.
+@@ -867,6 +849,18 @@
+ 
+         /// <https://storage.spec.whatwg.org/#storage-proxy-map>
+         proxy_map: StorageProxyMap,
++
++        /// (kweb) Whether the connections open on the database have been told of the
++        /// deletion (a `versionchange` event with no new version): once, when the
++        /// request is first at the front of its queue.
++        asked: bool,
++
++        /// (kweb) This request is pending on these connections to close, and on these to
++        /// have fired their `versionchange` event, as an open request that upgrades is.
++        /// Servo deleted the database under its open connections, and a page that then
++        /// asked one of them for a transaction ended its thread.
++        pending_close: HashSet<Uuid>,
++        pending_versionchange: HashSet<Uuid>,
+     },
+ }
+ 
+@@ -882,7 +876,7 @@
+                 pending_close: _,
+                 pending_versionchange: _,
+                 id,
+-                proxy_map: _,
++                ..
+             } => id,
+             OpenRequest::Delete {
+                 sender: _,
+@@ -891,6 +885,7 @@
+                 processed: _,
+                 proxy_map: _,
+                 id,
++                ..
+             } => id,
+         };
+         *id
+@@ -907,7 +902,7 @@
+                 pending_close: _,
+                 pending_versionchange: _,
+                 id: _,
+-                proxy_map: _,
++                ..
+             } => true,
+             OpenRequest::Delete {
+                 sender: _,
+@@ -916,6 +911,7 @@
+                 processed: _,
+                 proxy_map: _,
+                 id: _,
++                ..
+             } => false,
+         }
+     }
+@@ -933,7 +929,7 @@
+                 pending_close,
+                 pending_versionchange,
+                 id: _,
+-                proxy_map: _,
++                ..
+             } => {
+                 !processed ||
+                     pending_upgrade.is_some() ||
+@@ -947,6 +943,7 @@
+                 processed,
+                 id: _,
+                 proxy_map: _,
++                ..
+             } => !processed,
+         }
+     }
+@@ -964,7 +961,7 @@
+                 pending_versionchange: _,
+                 pending_upgrade,
+                 id,
+-                proxy_map: _,
++                ..
+             } => {
+                 if sender
+                     .send(ConnectionMsg::AbortError {
+@@ -984,6 +981,7 @@
+                 processed: _,
+                 id: _,
+                 proxy_map: _,
++                ..
+             } => {
+                 if sender.send(Err(BackendError::DbNotFound)).is_err() {
+                     error!("Failed to send result of database delete to script.");
+@@ -999,7 +997,6 @@
+     old: u64,
+     new: u64,
+     transaction: u64,
+-    object_stores: Vec<IndexedDBObjectStore>,
+ }
+ 
+ /// <https://w3c.github.io/IndexedDB/#connection>
+@@ -1010,6 +1007,9 @@
+ 
+     /// The callback used to send a result to script.
+     sender: GenericCallback<ConnectionMsg>,
++
++    /// (kweb) The number of the page process that has it.
++    process: u64,
+ }
+ 
+ struct IndexedDBManager {
+@@ -1029,6 +1029,10 @@
+ 
+     /// <https://w3c.github.io/IndexedDB/#connection>
+     connections: HashMap<IndexedDBDescription, HashMap<Uuid, Connection>>,
++
++    /// (kweb) Requests whose database was forgotten in the middle of its upgrade, by the upgrade's
++    /// transaction: their page is told that they failed once it has ended that.
++    forgotten_upgrades: HashMap<u64, (IndexedDBDescription, OpenRequest)>,
+ }
+ 
+ impl IndexedDBManager {
+@@ -1046,6 +1050,7 @@
+             serial_number_counter: 0,
+             connection_queues: Default::default(),
+             connections: Default::default(),
++            forgotten_upgrades: Default::default(),
+         }
+     }
+ }
+@@ -1087,12 +1092,17 @@
+                         // Queues an operation for a transaction without starting it
+                         db.queue_operation(&store_name, txn, mode, operation);
+                         db.schedule_transactions(origin, &db_name);
++                    } else {
++                        // (kweb) (Forgotten. Upstream the request was never answered.)
++                        operation.notify_error(BackendError::Abort);
+                     }
+                 },
+                 IndexedDBThreadMsg::EngineTxnBatchComplete {
+                     origin,
+                     db_name,
+                     txn,
++                    answered,
++                    failed,
+                 } => {
+                     let should_notify = self
+                         .get_database_mut(origin.clone(), db_name.clone())
+@@ -1113,6 +1123,13 @@
+                                 },
+                             }
+ 
++                            if let Some(info) = db.txn_info.get_mut(&txn) {
++                                info.answered += answered;
++                                if failed {
++                                    info.failed_by = info.answered;
++                                }
++                            }
++
+                             if db.abort(&origin, &db_name, txn) {
+                                 return false;
+                             }
+@@ -1131,6 +1148,25 @@
+                         });
+                     }
+                 },
++                IndexedDBThreadMsg::EngineTxnCommitted {
++                    origin,
++                    db_name,
++                    txn,
++                    result,
++                } => {
++                    self.handle_committed(origin, db_name, txn, result);
++                },
++                IndexedDBThreadMsg::PageProcessEnded(process) => {
++                    self.handle_page_process_ended(process);
++                },
++                IndexedDBThreadMsg::Forget {
++                    origins,
++                    client_storage,
++                    sender,
++                } => {
++                    self.forget(origins, client_storage);
++                    let _ = sender.send(());
++                },
+                 IndexedDBThreadMsg::CollectMemoryReport(sender) => {
+                     let reports = self.collect_memory_reports();
+                     sender.send(ProcessReports::new(reports));
+@@ -1166,17 +1202,17 @@
+             origin,
+             name: db_name.clone(),
+         };
+-        let Some(connections) = self.connections.get(&key) else {
+-            return;
+-        };
+-        for connection in connections.values() {
+-            if connection.close_pending {
+-                continue;
+-            }
+-            let _ = connection.sender.send(ConnectionMsg::TxnMaybeCommit {
+-                db_name: db_name.clone(),
+-                txn,
+-            });
++        // (kweb) To its own connection, also if that is closing: it does so once the transaction
++        // has ended. (Upstream all others got it, too.)
++        let connection = self
++            .databases
++            .get(&key)
++            .and_then(|db| db.txn_info.get(&txn))
++            .and_then(|info| self.connections.get(&key)?.get(&info.connection));
++        if let Some(connection) = connection {
++            let _ = connection
++                .sender
++                .send(ConnectionMsg::TxnMaybeCommit { db_name, txn });
+         }
+     }
+ 
+@@ -1185,37 +1221,230 @@
+             origin: origin.clone(),
+             name: db_name.clone(),
+         };
+-        let callbacks = {
+-            let Some(db) = self.databases.get_mut(&key) else {
+-                return;
+-            };
+-            if !db.can_commit_now(txn) {
+-                return;
++        let Some(db) = self.databases.get_mut(&key) else {
++            return;
++        };
++        if !db.can_commit_now(txn) {
++            return;
++        }
++        if db.txn_info.get(&txn).is_some_and(|info| info.left) {
++            // (kweb) Nobody waits for it. (<https://w3c.github.io/IndexedDB/#commit-a-transaction>,
++            // steps 2.2 and 2.3)
++            if db.writing == Some(txn) && !db.has_failed(txn) {
++                db.commit(origin, db_name, txn);
++            } else {
++                db.finish_transaction(txn);
++                self.after_transactions_ended(&key);
+             }
+-            db.take_pending_commit_callbacks(txn)
++        } else if db.pending_commit_callbacks.contains_key(&txn) {
++            db.commit(origin, db_name, txn);
++        } else {
++            db.told_of_commit.insert(txn);
++            self.dispatch_txn_maybe_commit(origin, db_name, txn);
++        }
++    }
++
++    /// (kweb) What a transaction did is kept, or none of it.
++    fn handle_committed(
++        &mut self,
++        origin: ImmutableOrigin,
++        db_name: String,
++        txn: u64,
++        result: BackendResult<()>,
++    ) {
++        let key = IndexedDBDescription {
++            origin,
++            name: db_name,
+         };
++        let Some(db) = self.databases.get_mut(&key) else {
++            return;
++        };
++        db.committed(&key.origin, &key.name, txn, result);
++        if db.txn_info.get(&txn).is_some_and(|info| info.left) {
++            db.finish_transaction(txn);
++            self.after_transactions_ended(&key);
++        } else {
++            db.schedule_transactions(key.origin.clone(), &key.name);
++        }
++    }
+ 
+-        if callbacks.is_empty() {
+-            self.dispatch_txn_maybe_commit(origin, db_name, txn);
++    /// (kweb) Others may start, or end, and connections may close.
++    fn after_transactions_ended(&mut self, key: &IndexedDBDescription) {
++        let candidates = match self.databases.get_mut(key) {
++            Some(db) => {
++                db.schedule_transactions(key.origin.clone(), &key.name);
++                db.maybe_commit_candidates()
++            },
++            None => Vec::new(),
++        };
++        for candidate in candidates {
++            self.handle_txn_maybe_commit(key.origin.clone(), key.name.clone(), candidate);
++        }
++        self.close_those_due(key);
++    }
++
++    /// (kweb) <https://w3c.github.io/IndexedDB/#closing-connection>, step 3: "Wait for all
++    /// transactions created using connection to complete. Once they are complete, connection is
++    /// closed." (Upstream it was at once: another version of the database came before what the
++    /// page still wrote.)
++    fn close_those_due(&mut self, key: &IndexedDBDescription) {
++        let Some(connections) = self.connections.get(key) else {
+             return;
++        };
++        let db = self.databases.get(key);
++        let due: Vec<Uuid> = connections
++            .iter()
++            .filter(|(id, connection)| {
++                connection.close_pending &&
++                    db.is_none_or(|db| db.made_with(**id).next().is_none())
++            })
++            .map(|(id, _)| *id)
++            .collect();
++        for id in due {
++            self.connection_closed(key.clone(), id, false);
+         }
++    }
+ 
+-        for callback in callbacks {
+-            if callback
+-                .send(TxnCompleteMsg {
+-                    origin: origin.clone(),
+-                    db_name: db_name.clone(),
+-                    txn,
+-                    result: Ok(()),
+-                })
+-                .is_err()
+-            {
+-                error!(
+-                    "Failed to send deferred commit completion for db '{}' txn {}.",
+-                    db_name, txn
+-                );
++    /// (kweb) The page that opened these connections has gone, or never gets them: with the forced
++    /// flag of <https://w3c.github.io/IndexedDB/#closing-connection>.
++    fn close_by_force(&mut self, key: IndexedDBDescription, ids: &HashSet<Uuid>) {
++        let mut upgrade = None;
++        let mut was_first = false;
++        if let Some(queue) = self.connection_queues.get_mut(&key) {
++            let is_theirs =
++                |request: &OpenRequest| request.is_open() && ids.contains(&request.get_id());
++            was_first = queue.front().is_some_and(is_theirs);
++            queue.retain(|request| {
++                if !is_theirs(request) {
++                    return true;
++                }
++                if let (Some(its), OpenRequest::Open { proxy_map, .. }) = (request.abort(), request)
++                {
++                    upgrade = Some((its, proxy_map.clone()));
++                }
++                false
++            });
++            if queue.is_empty() {
++                self.connection_queues.remove(&key);
+             }
+         }
++        if let Some((upgrade, proxy_map)) = upgrade {
++            self.revert_aborted_upgrade(&key, &upgrade, &proxy_map);
++        }
++        for id in ids {
++            let goes_on = self.databases.get_mut(&key).is_some_and(|db| {
++                db.leave(*id);
++                db.made_with(*id).next().is_some()
++            });
++            if goes_on {
++                if let Some(connection) = self
++                    .connections
++                    .get_mut(&key)
++                    .and_then(|connections| connections.get_mut(id))
++                {
++                    connection.close_pending = true;
++                }
++            } else if was_first {
++                // (The next request has not begun: it finds this one gone.)
++                self.remove_connection(&key, id);
++            } else {
++                self.connection_closed(key.clone(), *id, true);
++            }
++        }
++        if was_first && self.connection_queues.contains_key(&key) {
++            self.advance_connection_queue(key.clone());
++        }
++        self.after_transactions_ended(&key);
++    }
++
++    /// (kweb) Upstream what a page had open that crashed stayed so: no other could have a newer
++    /// version of its databases, or write where it had, until all ended.
++    fn handle_page_process_ended(&mut self, process: u64) {
++        let is_its = |request: &OpenRequest| match request {
++            OpenRequest::Open { process: its, .. } => *its == process,
++            OpenRequest::Delete { .. } => false,
++        };
++        self.forgotten_upgrades
++            .retain(|_, (_, request)| !is_its(request));
++        let mut left: HashMap<IndexedDBDescription, HashSet<Uuid>> = HashMap::new();
++        for (key, connections) in &self.connections {
++            for (id, connection) in connections {
++                if connection.process == process {
++                    left.entry(key.clone()).or_default().insert(*id);
++                }
++            }
++        }
++        for (key, queue) in &self.connection_queues {
++            for request in queue.iter().filter(|request| is_its(request)) {
++                left.entry(key.clone()).or_default().insert(request.get_id());
++            }
++        }
++        for (key, ids) in left {
++            self.close_by_force(key, &ids);
++        }
++    }
++
++    /// (kweb) Does away with the databases of these origins, or of all, whoever uses them
++    /// (`IndexedDBThreadMsg::Forget`).
++    fn forget(&mut self, origins: Option<Vec<String>>, client_storage: ClientStorageThreadHandle) {
++        let is_of_them = |key: &IndexedDBDescription| {
++            origins.as_ref().is_none_or(|origins| {
++                let origin = key.origin.ascii_serialization();
++                origins.iter().any(|one| *one == origin)
++            })
++        };
++
++        // The connections first: an upgrade is ended by the page it runs in.
++        self.connections.retain(|key, connections| {
++            if !is_of_them(key) {
++                return true;
++            }
++            for (id, connection) in connections.iter() {
++                let _ = connection.sender.send(ConnectionMsg::ForcedClose {
++                    name: key.name.clone(),
++                    id: *id,
++                });
++            }
++            false
++        });
++
++        let queues: Vec<_> = self
++            .connection_queues
++            .extract_if(|key, _| is_of_them(key))
++            .collect();
++        for (key, queue) in queues {
++            for request in queue {
++                let upgrades = match &request {
++                    OpenRequest::Open {
++                        pending_upgrade, ..
++                    } => pending_upgrade.as_ref().map(|upgrade| upgrade.transaction),
++                    // (It is done.)
++                    OpenRequest::Delete { sender, .. } => {
++                        let _ = sender.send(Ok(0));
++                        continue;
++                    },
++                };
++                match upgrades {
++                    Some(transaction) => {
++                        self.forgotten_upgrades
++                            .insert(transaction, (key.clone(), request));
++                    },
++                    None => {
++                        request.abort();
++                    },
++                }
++            }
++        }
++
++        for (key, database) in self.databases.extract_if(|key, _| is_of_them(key)) {
++            database.forget(&key);
++        }
++
++        let (sender, receiver) = generic_channel::channel().unwrap();
++        let _ = client_storage.send(ClientStorageThreadMessage::Forget { origins, sender });
++        if let Ok(Err(error)) = receiver.recv() {
++            error!("Failed to forget databases: {error}");
++        }
+     }
+ 
+     /// Handle when an upgrade transaction finishes in script.
+@@ -1230,6 +1459,18 @@
+             name: name.clone(),
+             origin: origin.clone(),
+         };
++        // (kweb) Of a database that was forgotten meanwhile. (Its own: a page's process may name
++        // another's transaction.)
++        if self
++            .forgotten_upgrades
++            .get(&txn)
++            .is_some_and(|(of, _)| *of == key)
++        {
++            if let Some((_, request)) = self.forgotten_upgrades.remove(&txn) {
++                request.abort();
++            }
++            return;
++        }
+ 
+         if committed {
+             let Some(queue) = self.connection_queues.get_mut(&key) else {
+@@ -1261,7 +1502,7 @@
+                 pending_close: _,
+                 pending_versionchange: _,
+                 id,
+-                proxy_map: _,
++                ..
+             } = open_request
+             else {
+                 return;
+@@ -1379,6 +1620,10 @@
+ 
+         if is_empty {
+             self.connections.remove(key);
++            // (kweb)
++            if let Some(db) = self.databases.get(key) {
++                db.engine.rest();
++            }
+         }
+     }
+ 
+@@ -1399,6 +1644,11 @@
+         upgrade: &VersionUpgrade,
+         proxy_map: &StorageProxyMap,
+     ) {
++        // (kweb) Steps 3 and 4: with all else that the upgrade did.
++        if let Some(db) = self.databases.get_mut(key) {
++            db.finish_transaction(upgrade.transaction);
++        }
++
+         if upgrade.old == 0 {
+             if let Some(db) = self.databases.remove(key) {
+                 // Note: ensure db is dropped before deleting directory,
+@@ -1416,20 +1666,7 @@
+                     error!("Failed to delete database {:?}", key.name);
+                 }
+             }
+-            return;
+         }
+-
+-        let Some(db) = self.databases.get_mut(key) else {
+-            return debug_assert!(false, "Db should have been created");
+-        };
+-        let res = db.set_version(upgrade.old);
+-        debug_assert!(res.is_ok(), "Setting a db version should not fail.");
+-
+-        // Step 4. Set connection’s object store set to the set of object stores
+-        // in database if database previously existed, or the empty set if
+-        // database was newly created.
+-        let res = db.restore_object_stores(&upgrade.object_stores);
+-        debug_assert!(res.is_ok(), "Restoring object stores should not fail.");
+     }
+ 
+     /// Aborting the current upgrade for an origin.
+@@ -1471,49 +1708,26 @@
+ 
+     /// Aborting all upgrades for an origin
+     // https://w3c.github.io/IndexedDB/#abort-an-upgrade-transaction
+-    /// Note: this only reverts the version at this point.
++    /// (kweb) And closing the connections, for their page has gone.
+     fn abort_pending_upgrades(
+         &mut self,
+         pending_upgrades: HashMap<String, HashSet<Uuid>>,
+         origin: ImmutableOrigin,
+-        proxy_map: StorageProxyMap,
+     ) {
++        // (kweb) (Their page is gone.)
++        self.forgotten_upgrades
++            .retain(|_, (of, request)| {
++                of.origin != origin ||
++                    !pending_upgrades
++                        .get(&of.name)
++                        .is_some_and(|ids| ids.contains(&request.get_id()))
++            });
+         for (name, ids) in pending_upgrades.into_iter() {
+-            let mut upgrade_to_revert: Option<VersionUpgrade> = None;
+             let key = IndexedDBDescription {
+-                name: name.clone(),
++                name,
+                 origin: origin.clone(),
+             };
+-            for id in ids.iter() {
+-                self.remove_connection(&key, id);
+-            }
+-            {
+-                let is_empty = {
+-                    let Some(queue) = self.connection_queues.get_mut(&key) else {
+-                        continue;
+-                    };
+-                    queue.retain_mut(|open_request| {
+-                        if ids.contains(&open_request.get_id()) {
+-                            let upgrade = open_request.abort();
+-                            if upgrade_to_revert.is_none() &&
+-                                let Some(upgrade) = upgrade
+-                            {
+-                                upgrade_to_revert = Some(upgrade);
+-                            }
+-                            false
+-                        } else {
+-                            true
+-                        }
+-                    });
+-                    queue.is_empty()
+-                };
+-                if is_empty {
+-                    self.connection_queues.remove(&key);
+-                }
+-            }
+-            if let Some(upgrade) = upgrade_to_revert {
+-                self.revert_aborted_upgrade(&key, &upgrade, &proxy_map);
+-            }
++            self.close_by_force(key, &ids);
+         }
+     }
+ 
+@@ -1526,6 +1740,7 @@
+         version: Option<u64>,
+         id: Uuid,
+         proxy_map: StorageProxyMap,
++        process: u64,
+     ) {
+         let key = IndexedDBDescription {
+             name: db_name.clone(),
+@@ -1541,6 +1756,7 @@
+             pending_upgrade: None,
+             id,
+             proxy_map,
++            process,
+         };
+         let should_continue = {
+             // Step 1: Let queue be the connection queue for storageKey and name.
+@@ -1603,7 +1819,7 @@
+             pending_close: _,
+             pending_versionchange: _,
+             pending_upgrade,
+-            proxy_map: _,
++            ..
+         } = open_request
+         else {
+             return;
+@@ -1626,7 +1842,17 @@
+ 
+         // Step 4: Set db’s upgrade transaction to transaction.
+         // Backend tracks the active upgrade transaction in `pending_upgrade` below.
+-        db.register_transaction(transaction, IndexedDBTxnMode::Versionchange, scope.clone());
++        // Step 8: Set db’s version to version. This change is considered part of the
++        // transaction, and so if the transaction is aborted, this change is reverted.
++        // (kweb) It is the first that the transaction does.
++        db.register_transaction(
++            transaction,
++            IndexedDBTxnMode::Versionchange,
++            scope.clone(),
++            *id,
++            Some(new_version),
++            false,
++        );
+ 
+         // Step 5: Set transaction’s state to inactive.
+         // Step 6: Start transaction.
+@@ -1635,14 +1861,6 @@
+ 
+         // Step 7: Let old version be db’s version.
+         let old_version = db.version().expect("DB should have a version.");
+-        let object_stores = db
+-            .object_stores()
+-            .expect("Fetching object stores should not fail.");
+-
+-        // Step 8: Set db’s version to version. This change is considered part of the
+-        // transaction, and so if the transaction is aborted, this change is reverted.
+-        db.set_version(new_version)
+-            .expect("Setting the version should not fail");
+ 
+         // Step 9: Set request’s processed flag to true.
+         *processed = true;
+@@ -1650,7 +1868,6 @@
+             old: old_version,
+             new: new_version,
+             transaction,
+-            object_stores,
+         });
+ 
+         // Step 10: Queue a database task to run these steps.
+@@ -1685,12 +1902,23 @@
+             origin,
+         };
+         let (can_upgrade, version) = {
++            // (kweb) (No queue: the request that waited on this is done already.)
+             let Some(queue) = self.connection_queues.get_mut(&key) else {
+-                return debug_assert!(false, "A connection queue should exist.");
++                return;
+             };
+             let Some(open_request) = queue.front_mut() else {
+                 return debug_assert!(false, "An open request should be in the queue.");
+             };
++            // (kweb) A request to delete the database waits on the same events.
++            if let OpenRequest::Delete {
++                pending_versionchange,
++                ..
++            } = open_request
++            {
++                pending_versionchange.remove(&from_id);
++                self.continue_delete_database(key);
++                return;
++            }
+             let OpenRequest::Open {
+                 sender,
+                 db_name: _,
+@@ -1700,7 +1928,7 @@
+                 processed: _,
+                 pending_versionchange,
+                 pending_close,
+-                proxy_map: _,
++                ..
+             } = open_request
+             else {
+                 return debug_assert!(
+@@ -1708,10 +1936,12 @@
+                     "An request to open a connection should be in the queue."
+                 );
+             };
+-            debug_assert!(
+-                pending_versionchange.contains(&from_id),
+-                "The open request should be pending on the versionchange event for the connection sending the message."
+-            );
++            // (kweb) A message for a request that no longer waits on it (the connection
++            // closed first, which ends the wait for it too): nothing to do. Upstream
++            // asserted here, and went on to upgrade.
++            if !pending_versionchange.contains(&from_id) {
++                return;
++            }
+ 
+             pending_versionchange.remove(&from_id);
+ 
+@@ -1778,6 +2008,7 @@
+             pending_close,
+             pending_versionchange,
+             proxy_map,
++            process,
+         } = open_request
+         else {
+             return debug_assert!(
+@@ -1922,6 +2153,7 @@
+         let connection = Connection {
+             close_pending: false,
+             sender: sender.clone(),
++            process: *process,
+         };
+         let entry = self.connections.entry(key.clone()).or_default();
+         entry.insert(*id, connection);
+@@ -1932,8 +2164,13 @@
+             // except connection, associated with db.
+             let open_connections = entry
+                 .iter_mut()
+-                .filter(|(other_id, conn)| !conn.close_pending && *other_id != id);
++                .filter(|(other_id, _)| *other_id != id);
+             for (id_to_close, conn) in open_connections {
++                // (kweb) It closes when its transactions have ended.
++                if conn.close_pending {
++                    pending_close.insert(*id_to_close);
++                    continue;
++                }
+                 // Step 10.2: For each entry of openConnections
+                 // queue a database task to fire a version change event
+                 // named versionchange at entry with db’s version and version.
+@@ -1999,6 +2236,9 @@
+             processed: false,
+             proxy_map,
+             id,
++            asked: false,
++            pending_close: Default::default(),
++            pending_versionchange: Default::default(),
+         };
+ 
+         let should_continue = {
+@@ -2017,6 +2257,15 @@
+         }
+     }
+ 
++    /// (kweb) A request to delete a database that waited on its connections is looked at
++    /// again; done, the queue moves on.
++    fn continue_delete_database(&mut self, key: IndexedDBDescription) {
++        self.delete_database(key.clone());
++        if self.maybe_remove_front_from_queue(&key) {
++            self.advance_connection_queue(key);
++        }
++    }
++
+     /// <https://www.w3.org/TR/IndexedDB/#delete-a-database>
+     fn delete_database(&mut self, key: IndexedDBDescription) {
+         let Some(queue) = self.connection_queues.get_mut(&key) else {
+@@ -2032,6 +2281,9 @@
+             processed,
+             id: _,
+             proxy_map,
++            asked,
++            pending_close,
++            pending_versionchange,
+         } = open_request
+         else {
+             return debug_assert!(
+@@ -2040,8 +2292,62 @@
+             );
+         };
+ 
++        // (kweb) Steps 5 to 9, which Servo left out (it deleted the database at once):
++        // the connections open on the database are told (a `versionchange` event with no
++        // new version, sent as version 0, which no database has), and the request waits
++        // until they have closed; `handle_version_change_done` and `close_database`
++        // come back here. The `blocked` event at the request (step 8) is not fired: its
++        // callback takes a result only.
++        if !*asked {
++            *asked = true;
++            let old_version = self
++                .databases
++                .get(&key)
++                .and_then(|db| db.version().ok())
++                .unwrap_or(0);
++            if let Some(connections) = self.connections.get(&key) {
++                for (connection_id, connection) in connections {
++                    if connection.close_pending {
++                        pending_close.insert(*connection_id);
++                        continue;
++                    }
++                    if connection
++                        .sender
++                        .send(ConnectionMsg::VersionChange {
++                            name: db_name.clone(),
++                            id: *connection_id,
++                            version: 0,
++                            old_version,
++                        })
++                        .is_err()
++                    {
++                        // (Its page is gone: nothing to wait for.)
++                        continue;
++                    }
++                    pending_close.insert(*connection_id);
++                    pending_versionchange.insert(*connection_id);
++                }
++            }
++        }
++        if !pending_close.is_empty() || !pending_versionchange.is_empty() {
++            return;
++        }
++
+         // Step 4: Let db be the database named name in storageKey, if one exists. Otherwise, return 0 (zero).
+-        let version = if let Some(db) = self.databases.remove(&key) {
++        // (kweb) Not only among those opened since the start: one that was not is on disk alone.
++        // It stayed there, and the page was told that it was deleted.
++        let db = self.databases.remove(&key);
++        let unopened = match db {
++            Some(_) => None,
++            None => proxy_map
++                .handle
++                .databases(proxy_map.bottle_id)
++                .recv()
++                .ok()
++                .and_then(Result::ok)
++                .and_then(|stored| stored.into_iter().find(|(name, _)| name == db_name)),
++        };
++        let version = if db.is_some() || unopened.is_some() {
+             // Step 5: Let openConnections be the set of all connections associated with db.
+             // Step6: For each entry of openConnections that does not have its close pending flag set to true,
+             // queue a database task to fire a version change event named versionchange
+@@ -2054,7 +2360,11 @@
+             // TODO: implement connections.
+ 
+             // Step 10: Let version be db’s version.
+-            let res = db.version();
++            let res = match (&db, &unopened) {
++                (Some(db), _) => db.version(),
++                (_, Some((_, folder))) => Ok(SqliteEngine::version_in(folder).unwrap_or(0)),
++                (None, None) => Ok(0),
++            };
+             let Ok(version) = res else {
+                 *processed = true;
+                 if sender
+@@ -2080,6 +2390,8 @@
+                 .delete_database(proxy_map.bottle_id, db_name.clone())
+                 .recv()
+             else {
++                // (kweb) Here and below: or the next request for the name waits for ever.
++                *processed = true;
+                 if sender
+                     .send(BackendResult::Err(BackendError::DbErr(
+                         "Failed to communicate with client storage.".to_string(),
+@@ -2091,6 +2403,7 @@
+                 return;
+             };
+             if let Err(err) = response {
++                *processed = true;
+                 if sender
+                     .send(BackendResult::Err(BackendError::DbErr(format!(
+                         "Client storage error: {err:?}"
+@@ -2122,20 +2435,52 @@
+         // Step 2: If the forced flag is true,
+         // then for each transaction created using connection
+         // run abort a transaction with transaction and newly created "AbortError" DOMException.
++        // (kweb) `close_by_force`.
++
+         // Step 3: Wait for all transactions created using connection to complete.
+         // Once they are complete, connection is closed.
+-        // TODO: transaction lifecycle.
++        let key = IndexedDBDescription { origin, name };
++        match self
++            .connections
++            .get_mut(&key)
++            .and_then(|connections| connections.get_mut(&id))
++        {
++            Some(connection) => {
++                connection.close_pending = true;
++                self.close_those_due(&key);
++            },
++            None => self.connection_closed(key, id, false),
++        }
+ 
+         // Step 4: If the forced flag is true, then fire an event named close at connection.
+         // TODO: implement, probably only on the script side of things.
++    }
+ 
++    /// The connection is closed. (kweb) If its page has gone, it fires no event any more either.
++    fn connection_closed(&mut self, key: IndexedDBDescription, id: Uuid, page_gone: bool) {
+         // Note: below we are continuing
+         // <https://w3c.github.io/IndexedDB/#open-a-database-connection>
+         // in the case that an open request is waiting for connections to close.
+-        let key = IndexedDBDescription { origin, name };
+         let (can_upgrade, version) = {
+             self.remove_connection(&key, &id);
+ 
++            // (kweb) A request to delete the database that waits for its connections to
++            // close (a closed one fires no event any more either).
++            if let Some(OpenRequest::Delete {
++                pending_close,
++                pending_versionchange,
++                ..
++            }) = self
++                .connection_queues
++                .get_mut(&key)
++                .and_then(|queue| queue.front_mut())
++            {
++                pending_close.remove(&id);
++                pending_versionchange.remove(&id);
++                self.continue_delete_database(key);
++                return;
++            }
++
+             let Some(queue) = self.connection_queues.get_mut(&key) else {
+                 return;
+             };
+@@ -2151,13 +2496,18 @@
+                 pending_upgrade,
+                 pending_versionchange,
+                 pending_close,
+-                proxy_map: _,
++                ..
+             } = open_request
+             {
+-                pending_close.remove(&id);
++                let mut waited = pending_close.remove(&id);
++                if page_gone {
++                    waited |= pending_versionchange.remove(&id);
++                }
+                 (
+                     // Note: need to exclude requests that have already started upgrading.
+-                    pending_close.is_empty() &&
++                    // (kweb) (And those that did not wait for this one.)
++                    waited &&
++                        pending_close.is_empty() &&
+                         pending_versionchange.is_empty() &&
+                         !pending_upgrade.is_some(),
+                     *version,
+@@ -2191,7 +2541,7 @@
+ 
+     fn handle_sync_operation(&mut self, operation: SyncOperation) {
+         match operation {
+-            SyncOperation::GetDatabases(sender, origin) => {
++            SyncOperation::GetDatabases(sender, origin, proxy_map) => {
+                 // The in-parallel steps of https://www.w3.org/TR/IndexedDB/#dom-idbfactory-databases
+ 
+                 // Step 4.1 Let databases be the set of databases in storageKey.
+@@ -2200,9 +2550,10 @@
+                 // (e.g. an "UnknownError" DOMException) and terminate these steps.
+                 // TODO: separate database and connection concepts.
+                 // For now using `self.databases`, which track connections.
++                // (kweb) And, below, those that are on disk and were not opened yet.
+ 
+                 // Step 4.2: Let result be a new list.
+-                let info_list: Vec<DatabaseInfo> = self
++                let mut info_list: Vec<DatabaseInfo> = self
+                     .databases
+                     .iter()
+                     .filter_map(|(description, info)| {
+@@ -2231,6 +2582,26 @@
+                     })
+                     .collect();
+ 
++                // (kweb) After a start nobody has opened any, and a site that deletes all of the
++                // list (as its user signs out) was told that there are none. By their names, as
++                // in Firefox and Chromium.
++                let stored = proxy_map.handle.databases(proxy_map.bottle_id).recv();
++                for (name, folder) in stored.ok().and_then(Result::ok).unwrap_or_default() {
++                    let description = IndexedDBDescription {
++                        origin: origin.clone(),
++                        name,
++                    };
++                    if !self.databases.contains_key(&description) &&
++                        let Some(version @ 1..) = SqliteEngine::version_in(&folder)
++                    {
++                        info_list.push(DatabaseInfo {
++                            name: description.name,
++                            version,
++                        });
++                    }
++                }
++                info_list.sort_by(|one, other| one.name.cmp(&other.name));
++
+                 // IndexedDB `databases()` / "get a list of databases" returns the visible list;
+                 // filtering out non-user-visible entries must not turn success into an internal error.
+                 // https://w3c.github.io/IndexedDB/#dom-idbfactory-databases
+@@ -2244,15 +2615,25 @@
+             SyncOperation::CloseDatabase(origin, id, db_name) => {
+                 self.close_database(origin, id, db_name);
+             },
+-            SyncOperation::OpenDatabase(sender, origin, db_name, version, id, proxy_map) => {
+-                self.open_a_database_connection(sender, origin, db_name, version, id, proxy_map);
++            SyncOperation::OpenDatabase(
++                sender,
++                origin,
++                db_name,
++                version,
++                id,
++                proxy_map,
++                process,
++            ) => {
++                self.open_a_database_connection(
++                    sender, origin, db_name, version, id, proxy_map, process,
++                );
+             },
+             SyncOperation::AbortPendingUpgrades {
+                 pending_upgrades,
+                 origin,
+-                proxy_map,
++                proxy_map: _,
+             } => {
+-                self.abort_pending_upgrades(pending_upgrades, origin, proxy_map);
++                self.abort_pending_upgrades(pending_upgrades, origin);
+             },
+             SyncOperation::DeleteDatabase(callback, origin, db_name, proxy_map, id) => {
+                 let idb_description = IndexedDBDescription {
+@@ -2277,26 +2658,13 @@
+             },
+             SyncOperation::Commit(callback, origin, db_name, txn) => {
+                 // https://w3c.github.io/IndexedDB/#commit-a-transaction
+-                // TODO: implement the commit algorithm and only reply after the backend has
+-                // transitioned the transaction to committed/aborted (should be atomic).
+                 if let Some(db) = self.get_database_mut(origin.clone(), db_name.clone()) {
++                    db.queue_pending_commit_callback(txn, callback);
++                    if let Some(info) = db.txn_info.get_mut(&txn) {
++                        info.commit_called = true;
++                    }
+                     if db.can_commit_now(txn) {
+-                        if callback
+-                            .send(TxnCompleteMsg {
+-                                origin: origin.clone(),
+-                                db_name: db_name.clone(),
+-                                txn,
+-                                result: Ok(()),
+-                            })
+-                            .is_err()
+-                        {
+-                            error!(
+-                                "Failed to send immediate commit completion for db '{}' txn {}.",
+-                                db_name, txn
+-                            );
+-                        }
+-                    } else {
+-                        db.queue_pending_commit_callback(txn, callback);
++                        db.commit(origin.clone(), db_name.clone(), txn);
+                     }
+                     db.schedule_transactions(origin, &db_name);
+                 } else if callback
+@@ -2327,6 +2695,18 @@
+             } => {
+                 self.handle_upgrade_transaction_finished(db_name, origin, txn, committed);
+             },
++            SyncOperation::CommitCalled {
++                origin,
++                db_name,
++                txn,
++            } => {
++                if let Some(info) = self
++                    .get_database_mut(origin, db_name)
++                    .and_then(|db| db.txn_info.get_mut(&txn))
++                {
++                    info.commit_called = true;
++                }
++            },
+             SyncOperation::RequestHandled {
+                 origin,
+                 db_name,
+@@ -2366,17 +2746,14 @@
+                 db_name,
+                 txn,
+             } => {
+-                let maybe_commit_txns =
+-                    if let Some(db) = self.get_database_mut(origin.clone(), db_name.clone()) {
+-                        db.finish_transaction(txn);
+-                        db.schedule_transactions(origin.clone(), &db_name);
+-                        db.maybe_commit_candidates()
+-                    } else {
+-                        Vec::new()
+-                    };
+-                for candidate in maybe_commit_txns {
+-                    self.handle_txn_maybe_commit(origin.clone(), db_name.clone(), candidate);
++                let key = IndexedDBDescription {
++                    origin,
++                    name: db_name,
++                };
++                if let Some(db) = self.databases.get_mut(&key) {
++                    db.finish_transaction(txn);
+                 }
++                self.after_transactions_ended(&key);
+             },
+             SyncOperation::CreateTransaction {
+                 sender,
+@@ -2384,32 +2761,29 @@
+                 db_name,
+                 mode,
+                 scope,
++                connection,
++                strict,
+             } => {
+                 let key = IndexedDBDescription {
+                     origin: origin.clone(),
+                     name: db_name.clone(),
+                 };
+-                if let Some(db) = self.databases.get_mut(&key) {
++                // (kweb) (With a connection that is there. Nobody ended what others made.)
++                let is_open = self
++                    .connections
++                    .get(&key)
++                    .and_then(|connections| connections.get(&connection))
++                    .is_some_and(|connection| !connection.close_pending);
++                if is_open && let Some(db) = self.databases.get_mut(&key) {
+                     let transaction_id = self.serial_number_counter;
+                     self.serial_number_counter += 1;
+-                    db.register_transaction(transaction_id, mode, scope);
++                    db.register_transaction(transaction_id, mode, scope, connection, None, strict);
+                     db.schedule_transactions(origin, &db_name);
+                     let _ = sender.send(Ok(transaction_id));
+                 } else {
+                     let _ = sender.send(Err(BackendError::DbNotFound));
+                 }
+             },
+-            SyncOperation::UpgradeVersion(sender, origin, db_name, _txn, version) => {
+-                if let Some(db) = self.get_database_mut(origin, db_name) {
+-                    if version > db.version().unwrap_or(0) {
+-                        let _ = db.set_version(version);
+-                    }
+-                    // erroring out if the version is not upgraded can be and non-replicable
+-                    let _ = sender.send(db.version().map_err(backend_error_from_sqlite_error));
+-                } else {
+-                    let _ = sender.send(Err(BackendError::DbNotFound));
+-                }
+-            },
+             SyncOperation::Version(sender, origin, db_name) => {
+                 if let Some(db) = self.get_database(origin, db_name) {
+                     let _ = sender.send(db.version().map_err(backend_error_from_sqlite_error));
+@@ -2490,89 +2864,3 @@
+         reports
+     }
+ }
+-
+-#[cfg(test)]
+-mod tests {
+-    use servo_base::generic_channel;
+-    use servo_base::threadpool::ThreadPool;
+-    use servo_url::ImmutableOrigin;
+-    use storage_traits::indexeddb::{IndexedDBTxnMode, KeyPath};
+-    use url::Host;
+-
+-    use super::{IndexedDBDescription, IndexedDBEnvironment};
+-    use crate::indexeddb::engines::SqliteEngine;
+-
+-    fn test_origin() -> ImmutableOrigin {
+-        ImmutableOrigin::Tuple(
+-            "test_origin".to_string(),
+-            Host::Domain("localhost".to_string()),
+-            80,
+-        )
+-    }
+-
+-    #[test]
+-    fn test_restore_object_stores_removes_created_store_and_indexes() {
+-        let base_dir = tempfile::tempdir().expect("Failed to create temp dir");
+-        let thread_pool = ThreadPool::global();
+-        let description = IndexedDBDescription {
+-            name: "test_db".to_string(),
+-            origin: test_origin(),
+-        };
+-        let engine = SqliteEngine::new(
+-            base_dir.path().to_path_buf(),
+-            true,
+-            &description,
+-            thread_pool,
+-        )
+-        .unwrap();
+-        let (sender, _receiver) = generic_channel::channel().unwrap();
+-        let mut env = IndexedDBEnvironment::new(engine, sender);
+-
+-        let object_stores = env.object_stores().unwrap();
+-        assert!(object_stores.is_empty());
+-
+-        env.create_object_store("not_books", None, false).unwrap();
+-        env.create_index(
+-            "not_books",
+-            "not_by_author".to_string(),
+-            KeyPath::String("author".to_string()),
+-            false,
+-            false,
+-        )
+-        .unwrap();
+-
+-        env.restore_object_stores(&object_stores).unwrap();
+-
+-        assert_eq!(env.object_store_names().unwrap(), Vec::<String>::new());
+-    }
+-
+-    #[test]
+-    fn test_abort_transaction_restores_readwrite_key_generator_current_number() {
+-        let base_dir = tempfile::tempdir().expect("Failed to create temp dir");
+-        let thread_pool = ThreadPool::global();
+-        let description = IndexedDBDescription {
+-            name: "test_db".to_string(),
+-            origin: test_origin(),
+-        };
+-        let engine = SqliteEngine::new(
+-            base_dir.path().to_path_buf(),
+-            true,
+-            &description,
+-            thread_pool,
+-        )
+-        .unwrap();
+-        let (sender, _receiver) = generic_channel::channel().unwrap();
+-        let mut env = IndexedDBEnvironment::new(engine, sender);
+-
+-        env.create_object_store("books", None, true).unwrap();
+-        assert_eq!(env.key_generator_current_number("books"), Some(1));
+-
+-        env.register_transaction(1, IndexedDBTxnMode::Readwrite, vec!["books".to_string()]);
+-        env.set_key_generator_current_number("books", 345680)
+-            .unwrap();
+-
+-        env.abort_transaction(1);
+-
+-        assert_eq!(env.key_generator_current_number("books"), Some(1));
+-    }
+-}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/lib.rs b/servo-storage/lib.rs
+--- a/servo-storage/lib.rs
++++ b/servo-storage/lib.rs
+@@ -12,5 +12,7 @@
+ pub use cache_storage::CacheStorageThreadFactory;
+ pub use client_storage::ClientStorageThreadFactory;
+ pub(crate) use indexeddb::IndexedDBThreadFactory;
+-pub use storage_thread::new_storage_threads;
++pub use storage_thread::{
++    new_private_storage_thread_group, new_storage_thread_group, new_storage_threads,
++};
+ pub(crate) use webstorage::WebStorageThreadFactory;
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/storage_thread.rs b/servo-storage/storage_thread.rs
+--- a/servo-storage/storage_thread.rs
++++ b/servo-storage/storage_thread.rs
+@@ -17,7 +17,10 @@
+     WebStorageThreadFactory,
+ };
+ 
+-fn new_storage_thread_group(
++/// (kweb) One set of storage threads (client storage, IndexedDB, web storage, the cache
++/// API), keeping what they hold in `config_dir`, or in memory only without one: for a
++/// private set that must not write where the public one does, or a set of its own.
++pub fn new_storage_thread_group(
+     mem_profiler_chan: MemProfilerChan,
+     config_dir: Option<PathBuf>,
+     temporary_storage: bool,
+@@ -39,6 +42,34 @@
+ 
+     StorageThreads::new(
+         client_storage.into(),
++        idb,
++        web_storage,
++        cache_storage.into(),
++    )
++}
++
++/// (kweb) The private set: what it must have in files (client storage's registry, and
++/// through it the IndexedDB databases) in `folder`, which is the embedder's to remove;
++/// local storage in memory only, as before.
++pub fn new_private_storage_thread_group(
++    mem_profiler_chan: MemProfilerChan,
++    folder: PathBuf,
++) -> StorageThreads {
++    let client_storage: ClientStorageThreadHandle =
++        ClientStorageThreadFactory::new(Some(folder.clone()), true);
++    let idb: GenericSender<IndexedDBThreadMsg> = IndexedDBThreadFactory::new(
++        mem_profiler_chan.clone(),
++        "indexedDB-reporter-private".to_owned(),
++    );
++    let web_storage: GenericSender<WebStorageThreadMsg> = WebStorageThreadFactory::new(
++        None,
++        mem_profiler_chan,
++        "storage-reporter-private".to_owned(),
++    );
++    let cache_storage: CacheStorageThreadHandle = CacheStorageThreadFactory::new(Some(folder), true);
++
++    StorageThreads::new(
++        client_storage.into(),
+         idb,
+         web_storage,
+         cache_storage.into(),
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-storage/webstorage/mod.rs b/servo-storage/webstorage/mod.rs
+--- a/servo-storage/webstorage/mod.rs
++++ b/servo-storage/webstorage/mod.rs
+@@ -21,12 +21,14 @@
+ use profile_traits::path;
+ use rustc_hash::FxHashMap;
+ use serde::{Deserialize, Serialize};
+-use servo_base::generic_channel::{self, GenericReceiver, GenericSender};
++use servo_base::generic_channel::{self, Answered, GenericReceiver, GenericSender};
+ use servo_base::id::WebViewId;
+ use servo_base::threadpool::ThreadPool;
+ use servo_base::{read_json_from_file, write_json_to_file};
+ use servo_url::{ImmutableOrigin, ServoUrl};
+-use storage_traits::webstorage_thread::{OriginDescriptor, WebStorageThreadMsg, WebStorageType};
++use storage_traits::webstorage_thread::{
++    Forgotten, OriginDescriptor, WebStorageThreadMsg, WebStorageType,
++};
+ use uuid::Uuid;
+ 
+ use crate::webstorage::engines::WebStorageEngine;
+@@ -99,6 +101,13 @@
+         self.origin_descriptors.values().cloned().collect()
+     }
+ 
++    /// (kweb) Whether it was there.
++    fn take_origin(&mut self, origin: &ImmutableOrigin) -> bool {
++        self.origin_descriptors
++            .remove(&*origin.ascii_serialization())
++            .is_some()
++    }
++
+     fn take_origins_for_sites(&mut self, sites: &[String]) -> Vec<ImmutableOrigin> {
+         // TODO: This can use `extract_if` once MSVR is bumbed (>=1.88)
+ 
+@@ -285,6 +294,9 @@
+                     self.clear_data_for_sites(storage_type, &sites);
+                     let _ = sender.send(());
+                 },
++                WebStorageThreadMsg::ForgetOrigin(sender, origin) => {
++                    let _ = sender.send(self.forget_origin(&origin));
++                },
+                 WebStorageThreadMsg::CollectMemoryReport(sender) => {
+                     let reports = self.collect_memory_reports();
+                     sender.send(ProcessReports::new(reports));
+@@ -489,7 +501,7 @@
+         let data = self.select_data(storage_type, webview_id, origin);
+         sender
+             .send(data.map_or(0, |entry| entry.inner().len()))
+-            .unwrap();
++            .or_gone();
+     }
+ 
+     fn key(
+@@ -504,7 +516,7 @@
+         let key = data
+             .and_then(|entry| entry.inner().keys().nth(index as usize))
+             .cloned();
+-        sender.send(key).unwrap();
++        sender.send(key).or_gone();
+     }
+ 
+     fn keys(
+@@ -517,7 +529,7 @@
+         let data = self.select_data(storage_type, webview_id, origin);
+         let keys = data.map_or(vec![], |entry| entry.inner().keys().cloned().collect());
+ 
+-        sender.send(keys).unwrap();
++        sender.send(keys).or_gone();
+     }
+ 
+     /// Sends Ok(changed, Some(old_value)) in case there was a previous
+@@ -534,7 +546,7 @@
+         value: String,
+     ) {
+         let Some(entry) = self.ensure_data_mut(storage_type, webview_id, origin.clone()) else {
+-            sender.send(Err(())).unwrap();
++            sender.send(Err(())).or_gone();
+             return;
+         };
+         let total_size = entry.size();
+@@ -542,7 +554,7 @@
+         let mut new_total_size = total_size + value.len();
+         if let Some(old_value) = entry.inner().get(&name) {
+             if old_value == &value {
+-                sender.send(Ok((false, None))).unwrap();
++                sender.send(Ok((false, None))).or_gone();
+                 return;
+             }
+             new_total_size -= old_value.len();
+@@ -561,7 +573,7 @@
+         } else {
+             Ok((true, entry.insert(name, value)))
+         };
+-        sender.send(message).unwrap();
++        sender.send(message).or_gone();
+     }
+ 
+     fn request_item(
+@@ -575,7 +587,7 @@
+         let data = self.select_data(storage_type, webview_id, origin);
+         sender
+             .send(data.and_then(|entry| entry.inner().get(&name)).cloned())
+-            .unwrap();
++            .or_gone();
+     }
+ 
+     /// Sends Some(old_value) in case there was a previous value with the key name, otherwise sends None
+@@ -589,7 +601,7 @@
+     ) {
+         let data = self.select_data_mut(storage_type, webview_id, origin.clone());
+         let old_value = data.and_then(|entry| entry.remove(&name));
+-        sender.send(old_value).unwrap();
++        sender.send(old_value).or_gone();
+         if storage_type == WebStorageType::Local &&
+             let Ok(env) = self.get_environment_mut(&origin)
+         {
+@@ -614,7 +626,7 @@
+                     false
+                 }
+             }))
+-            .unwrap();
++            .or_gone();
+         if storage_type == WebStorageType::Local &&
+             let Ok(env) = self.get_environment_mut(&origin)
+         {
+@@ -639,6 +651,55 @@
+         }
+     }
+ 
++    /// (kweb) See `WebStorageThreadMsg::ForgetOrigin`.
++    fn forget_origin(&mut self, origin: &ImmutableOrigin) -> Forgotten {
++        let mut forgotten = Forgotten::default();
++        if !origin.is_tuple() {
++            return forgotten;
++        }
++        self.session_storage_origins.take_origin(origin);
++        self.session_data.retain(|webview, origins_map| {
++            if origins_map
++                .remove(origin)
++                .is_some_and(|entry| !entry.inner().is_empty())
++            {
++                forgotten.sessions_of.push(*webview);
++            }
++            !origins_map.is_empty()
++        });
++        if self.local_storage_origins.take_origin(origin) {
++            forgotten.local = self
++                .get_environment_mut(origin)
++                .is_ok_and(|environment| !environment.data.inner().is_empty());
++            self.forget_local_storage_of(vec![origin.clone()]);
++        }
++        forgotten
++    }
++
++    /// (kweb) (Out of `clear_data_for_sites`.) Those that `local_storage_origins` no longer has.
++    fn forget_local_storage_of(&mut self, origins: Vec<ImmutableOrigin>) {
++        if self.config_dir.is_some() {
++            for origin in origins {
++                self.environments.remove(&origin);
++
++                let origin_location = self
++                    .get_origin_location(&origin)
++                    .expect("Should always be able to get origin location.");
++
++                if let Err(error) = std::fs::remove_dir_all(&origin_location) {
++                    warn!("Failed to delete origin location: {:?}", error);
++                    self.local_storage_origins.ensure_origin_descriptor(&origin);
++                }
++            }
++
++            self.save_local_storage_origins();
++        } else {
++            for origin in origins {
++                self.environments.remove(&origin);
++            }
++        }
++    }
++
+     fn clear_data_for_sites(&mut self, storage_type: WebStorageType, sites: &[String]) {
+         match storage_type {
+             WebStorageType::Session => {
+@@ -653,27 +714,7 @@
+             },
+             WebStorageType::Local => {
+                 let origins = self.local_storage_origins.take_origins_for_sites(sites);
+-
+-                if self.config_dir.is_some() {
+-                    for origin in origins {
+-                        self.environments.remove(&origin);
+-
+-                        let origin_location = self
+-                            .get_origin_location(&origin)
+-                            .expect("Should always be able to get origin location.");
+-
+-                        if let Err(error) = std::fs::remove_dir_all(&origin_location) {
+-                            warn!("Failed to delete origin location: {:?}", error);
+-                            self.local_storage_origins.ensure_origin_descriptor(&origin);
+-                        }
+-                    }
+-
+-                    self.save_local_storage_origins();
+-                } else {
+-                    for origin in origins {
+-                        self.environments.remove(&origin);
+-                    }
+-                }
++                self.forget_local_storage_of(origins);
+             },
+         }
+     }

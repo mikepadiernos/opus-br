@@ -1,0 +1,21 @@
+[package]
+name = "kweb-print"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license.workspace = true
+description = "Pages of kweb as PDF files, for printing"
+
+[dependencies]
+euclid = "0.22"
+kweb-bridge = { path = "../kweb-bridge" }
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
+# (For the pages of other processes: a photo and shapes where they are drawn as pixels.)
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+resvg = { version = "0.50", default-features = false }
+serde.workspace = true
+# (As servo-net has it.)
+usvg = { version = "0.50", default-features = false, features = ["text"] }
+webrender_api = "0.70"

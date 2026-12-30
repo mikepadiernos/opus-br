@@ -1,0 +1,3263 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/avif.rs b/servo-pixels/avif.rs
+--- a/servo-pixels/avif.rs
++++ b/servo-pixels/avif.rs
+@@ -0,0 +1,352 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) AVIF pictures, which Firefox shows and Servo could not (2026-12-08: mobile.de's
++//! image servers send every picture as AVIF, whatever the browser asks for). The
++//! container is read with Mozilla's mp4parse (what Firefox reads it with), the AV1 data
++//! decoded with rav1d (the Rust port of dav1d, Firefox's decoder, without its assembly)
++//! and the YUV planes made RGBA here: the matrix and range from the AV1 sequence header
++//! (AVIF requires the container's colour information to agree with it), chroma taken
++//! from its nearest sample, more than 8 bits brought down to 8, an alpha item as alpha,
++//! and the container's rotation and mirroring applied. Not done: animated AVIF (the
++//! first picture is shown), clean aperture cropping, ICC profiles, YCgCo.
++
++use std::io::Cursor;
++use std::ptr::NonNull;
++
++use image::error::{DecodingError, ImageFormatHint};
++use image::{ColorType, DynamicImage, ImageDecoder, ImageError, ImageResult, RgbaImage};
++use mp4parse::{ImageMirror, ImageRotation, ParseStrictness};
++use rav1d::include::dav1d::data::Dav1dData;
++use rav1d::include::dav1d::dav1d::{Dav1dContext, Dav1dSettings};
++use rav1d::include::dav1d::headers::{
++    DAV1D_MC_BT2020_CL, DAV1D_MC_BT2020_NCL, DAV1D_MC_BT709, DAV1D_MC_FCC, DAV1D_MC_IDENTITY,
++    DAV1D_MC_SMPTE240, DAV1D_PIXEL_LAYOUT_I400, DAV1D_PIXEL_LAYOUT_I420, DAV1D_PIXEL_LAYOUT_I422,
++};
++use rav1d::include::dav1d::picture::Dav1dPicture;
++use rav1d::src::lib::{
++    dav1d_close, dav1d_data_create, dav1d_data_unref, dav1d_default_settings, dav1d_get_picture,
++    dav1d_open, dav1d_picture_unref, dav1d_send_data,
++};
++
++/// Pictures larger than this (in pixels) are not decoded.
++const LIMIT: u32 = 16384 * 16384;
++const EAGAIN: i32 = -11;
++
++fn error(what: &str) -> ImageError {
++    ImageError::Decoding(DecodingError::new(
++        ImageFormatHint::Name("AVIF".into()),
++        what.to_owned(),
++    ))
++}
++
++/// Whether `buffer` starts as an AVIF file: an ISO BMFF `ftyp` box naming `avif` or
++/// `avis` as its major or one of its compatible brands.
++pub(crate) fn is_avif(buffer: &[u8]) -> bool {
++    if buffer.len() < 16 || &buffer[4..8] != b"ftyp" {
++        return false;
++    }
++    let size = u32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]) as usize;
++    let end = size.clamp(16, buffer.len());
++    let brand = |at: usize| &buffer[at..at + 4] == b"avif" || &buffer[at..at + 4] == b"avis";
++    brand(8) || (16..end.saturating_sub(3)).step_by(4).any(brand)
++}
++
++/// A decoded AV1 picture, handed back to rav1d when dropped.
++struct Picture(Dav1dPicture);
++
++impl Drop for Picture {
++    fn drop(&mut self) {
++        // SAFETY: the picture came from dav1d_get_picture and is unreferenced once.
++        unsafe { dav1d_picture_unref(NonNull::new(&mut self.0)) };
++    }
++}
++
++impl Picture {
++    fn width(&self) -> usize {
++        self.0.p.w.max(0) as usize
++    }
++
++    fn height(&self) -> usize {
++        self.0.p.h.max(0) as usize
++    }
++
++    fn bits(&self) -> u32 {
++        self.0.p.bpc as u32
++    }
++
++    /// The sample of plane `plane` (0 Y, 1 U, 2 V) at `x`, `y` of that plane.
++    fn sample(&self, plane: usize, x: usize, y: usize) -> u32 {
++        let Some(data) = self.0.data[plane] else {
++            return 0;
++        };
++        let stride = self.0.stride[(plane > 0) as usize];
++        // SAFETY: rav1d's planes hold `h` rows of `stride` bytes (rows of the chroma
++        // planes as many as the layout gives); x, y are within the plane.
++        unsafe {
++            let row = (data.as_ptr() as *const u8).offset(y as isize * stride);
++            if self.bits() > 8 {
++                (row as *const u16).add(x).read_unaligned() as u32
++            } else {
++                row.add(x).read() as u32
++            }
++        }
++    }
++
++    /// The matrix coefficients and whether the samples use the full range.
++    fn colour(&self) -> (u32, bool) {
++        match self.0.seq_hdr {
++            // SAFETY: the sequence header lives as long as the picture.
++            Some(header) => unsafe {
++                let header = header.as_ref();
++                (header.mtrx, header.color_range != 0)
++            },
++            None => (2, false),
++        }
++    }
++}
++
++/// Calls rav1d. None if it panicked, which damaged data may bring it to: its objects must be
++/// left alone then (they are lost, with their memory).
++fn guarded<T>(call: impl FnOnce() -> T) -> Option<T> {
++    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).ok()
++}
++
++/// Decodes one AV1 picture (an AVIF item's coded data).
++fn decode_av1(coded: &[u8]) -> ImageResult<Picture> {
++    if coded.is_empty() {
++        return Err(error("no coded data"));
++    }
++    // SAFETY: rav1d's C interface, used as dav1d's is documented: settings filled by
++    // dav1d_default_settings, a context opened and closed once, data created with its
++    // size and filled, a picture taken once and unreferenced by `Picture`.
++    unsafe {
++        let mut settings = std::mem::MaybeUninit::<Dav1dSettings>::uninit();
++        dav1d_default_settings(NonNull::new(settings.as_mut_ptr()).unwrap());
++        let mut settings = settings.assume_init();
++        // (Pictures are decoded on threads of their own already.)
++        settings.n_threads = 1;
++        settings.max_frame_delay = 1;
++        settings.frame_size_limit = LIMIT;
++        let mut context: Option<Dav1dContext> = None;
++        if dav1d_open(NonNull::new(&mut context), NonNull::new(&mut settings)).0 != 0 {
++            return Err(error("the decoder could not be opened"));
++        }
++        let mut data = Dav1dData::default();
++        let to = dav1d_data_create(NonNull::new(&mut data), coded.len());
++        if to.is_null() {
++            dav1d_close(NonNull::new(&mut context));
++            return Err(error("no memory for the coded data"));
++        }
++        std::ptr::copy_nonoverlapping(coded.as_ptr(), to, coded.len());
++        let mut picture = Dav1dPicture::default();
++        let mut result = Err(error("no picture"));
++        for _ in 0..10_000 {
++            if data.sz > 0 {
++                let Some(sent) = guarded(|| dav1d_send_data(context, NonNull::new(&mut data)).0) else {
++                    return Err(error("the AV1 decoder failed"));
++                };
++                if sent != 0 && sent != EAGAIN {
++                    result = Err(error("the AV1 data could not be decoded"));
++                    break;
++                }
++            }
++            let Some(got) = guarded(|| dav1d_get_picture(context, NonNull::new(&mut picture)).0) else {
++                return Err(error("the AV1 decoder failed"));
++            };
++            match got {
++                0 => {
++                    result = Ok(Picture(picture));
++                    break;
++                },
++                EAGAIN => continue,
++                _ => {
++                    result = Err(error("the AV1 data could not be decoded"));
++                    break;
++                },
++            }
++        }
++        if data.sz > 0 {
++            dav1d_data_unref(NonNull::new(&mut data));
++        }
++        guarded(|| dav1d_close(NonNull::new(&mut context)));
++        result
++    }
++}
++
++/// Kr and Kb of a matrix (H.273's matrix_coefficients); BT.601 when unspecified.
++fn kr_kb(matrix: u32) -> (f32, f32) {
++    match matrix {
++        DAV1D_MC_BT709 => (0.2126, 0.0722),
++        DAV1D_MC_FCC => (0.30, 0.11),
++        DAV1D_MC_SMPTE240 => (0.212, 0.087),
++        DAV1D_MC_BT2020_NCL | DAV1D_MC_BT2020_CL => (0.2627, 0.0593),
++        _ => (0.299, 0.114),
++    }
++}
++
++/// The picture's YUV made RGBA (alpha 255; see `with_alpha`).
++fn to_rgba(picture: &Picture) -> Vec<u8> {
++    let (width, height) = (picture.width(), picture.height());
++    let bits = picture.bits();
++    let max = ((1u32 << bits) - 1) as f32;
++    let scale = (1u32 << (bits - 8)) as f32;
++    let (matrix, full) = picture.colour();
++    let (kr, kb) = kr_kb(matrix);
++    let kg = 1.0 - kr - kb;
++    let layout = picture.0.p.layout;
++    let (shift_x, shift_y) = match layout {
++        DAV1D_PIXEL_LAYOUT_I420 => (1, 1),
++        DAV1D_PIXEL_LAYOUT_I422 => (1, 0),
++        _ => (0, 0),
++    };
++    let grey = layout == DAV1D_PIXEL_LAYOUT_I400;
++    // Luma and chroma to 0..1 and -0.5..0.5.
++    let luma = |v: u32| {
++        if full {
++            v as f32 / max
++        } else {
++            (v as f32 - 16.0 * scale) / (219.0 * scale)
++        }
++    };
++    let chroma = |v: u32| {
++        if full {
++            (v as f32 - 128.0 * scale) / max
++        } else {
++            (v as f32 - 128.0 * scale) / (224.0 * scale)
++        }
++    };
++    let byte = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
++    let mut out = vec![0u8; width * height * 4];
++    for y in 0..height {
++        for x in 0..width {
++            let at = (y * width + x) * 4;
++            let yv = picture.sample(0, x, y);
++            let (r, g, b) = if grey {
++                let l = luma(yv);
++                (l, l, l)
++            } else {
++                let (cx, cy) = (x >> shift_x, y >> shift_y);
++                let (u, v) = (picture.sample(1, cx, cy), picture.sample(2, cx, cy));
++                if matrix == DAV1D_MC_IDENTITY {
++                    // GBR: Y is green, U blue, V red
++                    (luma(v), luma(yv), luma(u))
++                } else {
++                    let (l, cb, cr) = (luma(yv), chroma(u), chroma(v));
++                    let r = l + 2.0 * (1.0 - kr) * cr;
++                    let b = l + 2.0 * (1.0 - kb) * cb;
++                    let g = (l - kr * r - kb * b) / kg;
++                    (r, g, b)
++                }
++            };
++            out[at] = byte(r);
++            out[at + 1] = byte(g);
++            out[at + 2] = byte(b);
++            out[at + 3] = 255;
++        }
++    }
++    out
++}
++
++/// The alpha item's luma as the pixels' alpha.
++fn with_alpha(rgba: &mut [u8], width: usize, height: usize, alpha: &Picture) {
++    if alpha.width() != width || alpha.height() != height {
++        return;
++    }
++    let bits = alpha.bits();
++    let max = ((1u32 << bits) - 1) as f32;
++    let scale = (1u32 << (bits - 8)) as f32;
++    let (_, full) = alpha.colour();
++    for y in 0..height {
++        for x in 0..width {
++            let v = alpha.sample(0, x, y) as f32;
++            let a = if full {
++                v / max
++            } else {
++                (v - 16.0 * scale) / (219.0 * scale)
++            };
++            rgba[(y * width + x) * 4 + 3] = (a * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
++        }
++    }
++}
++
++/// An AVIF picture, decoded whole when made.
++pub(crate) struct AvifDecoder {
++    image: RgbaImage,
++    alpha: bool,
++}
++
++impl AvifDecoder {
++    pub(crate) fn new(buffer: &[u8]) -> ImageResult<Self> {
++        let context = mp4parse::read_avif(&mut Cursor::new(buffer), ParseStrictness::Normal)
++            .map_err(|_| error("not an AVIF file it can read"))?;
++        let coded = context
++            .primary_item_coded_data()
++            .ok_or_else(|| error("no picture in the file"))?;
++        let picture = decode_av1(coded)?;
++        let (width, height) = (picture.width(), picture.height());
++        let mut rgba = to_rgba(&picture);
++        drop(picture);
++        let mut alpha = false;
++        if let Some(coded) = context.alpha_item_coded_data().filter(|coded| !coded.is_empty()) {
++            if let Ok(picture) = decode_av1(coded) {
++                with_alpha(&mut rgba, width, height, &picture);
++                alpha = true;
++            }
++        }
++        let image = RgbaImage::from_raw(width as u32, height as u32, rgba)
++            .ok_or_else(|| error("a picture of no size"))?;
++        // HEIF: rotation (anticlockwise), then mirroring.
++        let mut image = DynamicImage::ImageRgba8(image);
++        image = match context.image_rotation() {
++            Ok(ImageRotation::D90) => image.rotate270(),
++            Ok(ImageRotation::D180) => image.rotate180(),
++            Ok(ImageRotation::D270) => image.rotate90(),
++            _ => image,
++        };
++        if let Ok(mirror) = context.image_mirror_ptr() {
++            // SAFETY: mp4parse's pointer into the context, read while it lives.
++            image = match unsafe { mirror.as_ref() } {
++                Some(ImageMirror::TopBottom) => image.flipv(),
++                Some(ImageMirror::LeftRight) => image.fliph(),
++                None => image,
++            };
++        }
++        Ok(Self {
++            image: image.into_rgba8(),
++            alpha,
++        })
++    }
++}
++
++impl ImageDecoder for AvifDecoder {
++    fn dimensions(&self) -> (u32, u32) {
++        self.image.dimensions()
++    }
++
++    fn color_type(&self) -> ColorType {
++        ColorType::Rgba8
++    }
++
++    fn read_image(self, buf: &mut [u8]) -> ImageResult<()> {
++        let bytes = self.image.as_raw();
++        if buf.len() != bytes.len() {
++            return Err(error("the picture's size changed"));
++        }
++        buf.copy_from_slice(bytes);
++        Ok(())
++    }
++
++    fn read_image_boxed(self: Box<Self>, buf: &mut [u8]) -> ImageResult<()> {
++        (*self).read_image(buf)
++    }
++}
++
++impl AvifDecoder {
++    /// Whether the picture has an alpha item.
++    #[allow(dead_code)]
++    pub(crate) fn has_alpha(&self) -> bool {
++        self.alpha
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/Cargo.toml b/servo-pixels/Cargo.toml
+--- a/servo-pixels/Cargo.toml
++++ b/servo-pixels/Cargo.toml
+@@ -51,9 +51,15 @@
+ path = "benches/unmultiply_inplace.rs"
+ harness = false
+ 
++[dependencies.kweb-bridge]
++path = "../../../crates/kweb-bridge"
++
+ [dependencies.euclid]
+ version = "0.22"
+ 
++[dependencies.png]
++version = "0.18"
++
+ [dependencies.image]
+ version = "0.25"
+ features = [
+@@ -67,6 +73,14 @@
+ ]
+ default-features = false
+ 
++[dependencies.mp4parse]
++version = "0.17"
++
++[dependencies.rav1d]
++version = "1.1"
++features = ["bitdepth_8", "bitdepth_16"]
++default-features = false
++
+ [dependencies.log]
+ version = "0.4.32"
+ 
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/decoding.rs b/servo-pixels/decoding.rs
+--- a/servo-pixels/decoding.rs
++++ b/servo-pixels/decoding.rs
+@@ -2,13 +2,13 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+-use std::io::Cursor;
++use std::io::{BufRead, Cursor, Seek};
+ use std::sync::Arc;
+ use std::time::Duration;
+ use std::{cmp, fmt, vec};
+ 
+ use image::codecs::{bmp, gif, ico, jpeg, png, webp};
+-use image::error::ImageFormatHint;
++use image::error::{ImageFormatHint, LimitError, LimitErrorKind};
+ use image::metadata::LoopCount;
+ use image::{
+     AnimationDecoder, DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageResult, Limits,
+@@ -16,7 +16,7 @@
+ use log::debug;
+ 
+ use crate::{
+-    CorsStatus, ImageFrame, ImageMetadata, PixelFormat, RasterImage, Repeat,
++    CorsStatus, ImageFrame, ImageMetadata, OwnSize, PixelFormat, RasterImage, Repeat,
+     rgba8_premultiply_inplace,
+ };
+ 
+@@ -28,6 +28,8 @@
+     Jpeg(Box<jpeg::JpegDecoder<Cursor<&'a [u8]>>>),
+     Bmp(Box<bmp::BmpDecoder<Cursor<&'a [u8]>>>),
+     Ico(Box<ico::IcoDecoder<Cursor<&'a [u8]>>>),
++    /// (kweb) See `crate::avif`.
++    Avif(Box<crate::avif::AvifDecoder>),
+ }
+ 
+ impl<'a> std::fmt::Debug for GenericImageDecoder<'a> {
+@@ -40,6 +42,7 @@
+             Self::Jpeg(_) => f.debug_tuple("Jpeg").finish(),
+             Self::Bmp(_) => f.debug_tuple("Bmp").finish(),
+             Self::Ico(_) => f.debug_tuple("Ico").finish(),
++            Self::Avif(_) => f.debug_tuple("Avif").finish(),
+         }
+     }
+ }
+@@ -58,6 +61,7 @@
+             GenericImageDecoder::Jpeg(d) => d.dimensions(),
+             GenericImageDecoder::Bmp(d) => d.dimensions(),
+             GenericImageDecoder::Ico(d) => d.dimensions(),
++            GenericImageDecoder::Avif(d) => d.dimensions(),
+         }
+     }
+ 
+@@ -72,6 +76,7 @@
+             GenericImageDecoder::Jpeg(d) => d.color_type(),
+             GenericImageDecoder::Bmp(d) => d.color_type(),
+             GenericImageDecoder::Ico(d) => d.color_type(),
++            GenericImageDecoder::Avif(d) => d.color_type(),
+         }
+     }
+ 
+@@ -89,6 +94,7 @@
+             GenericImageDecoder::Jpeg(d) => d.read_image(buf),
+             GenericImageDecoder::Bmp(d) => d.read_image(buf),
+             GenericImageDecoder::Ico(d) => d.read_image(buf),
++            GenericImageDecoder::Avif(d) => d.read_image(buf),
+         }
+     }
+ 
+@@ -103,6 +109,7 @@
+             GenericImageDecoder::Jpeg(d) => d.read_image_boxed(buf),
+             GenericImageDecoder::Bmp(d) => d.read_image_boxed(buf),
+             GenericImageDecoder::Ico(d) => d.read_image_boxed(buf),
++            GenericImageDecoder::Avif(d) => d.read_image_boxed(buf),
+         }
+     }
+ 
+@@ -117,6 +124,7 @@
+             GenericImageDecoder::Jpeg(d) => d.icc_profile(),
+             GenericImageDecoder::Bmp(d) => d.icc_profile(),
+             GenericImageDecoder::Ico(d) => d.icc_profile(),
++            GenericImageDecoder::Avif(d) => d.icc_profile(),
+         }
+     }
+ 
+@@ -131,6 +139,7 @@
+             GenericImageDecoder::Jpeg(d) => d.exif_metadata(),
+             GenericImageDecoder::Bmp(d) => d.exif_metadata(),
+             GenericImageDecoder::Ico(d) => d.exif_metadata(),
++            GenericImageDecoder::Avif(d) => d.exif_metadata(),
+         }
+     }
+ 
+@@ -145,6 +154,7 @@
+             GenericImageDecoder::Jpeg(d) => d.xmp_metadata(),
+             GenericImageDecoder::Bmp(d) => d.xmp_metadata(),
+             GenericImageDecoder::Ico(d) => d.xmp_metadata(),
++            GenericImageDecoder::Avif(d) => d.xmp_metadata(),
+         }
+     }
+ 
+@@ -159,6 +169,7 @@
+             GenericImageDecoder::Jpeg(d) => d.iptc_metadata(),
+             GenericImageDecoder::Bmp(d) => d.iptc_metadata(),
+             GenericImageDecoder::Ico(d) => d.iptc_metadata(),
++            GenericImageDecoder::Avif(d) => d.iptc_metadata(),
+         }
+     }
+ }
+@@ -184,12 +195,55 @@
+     }
+ }
+ 
++/// (kweb) Whether a picture is no larger than may be. The decoders get the memory for all of it
++/// before they look at its data, and a program that is refused memory ends: a file of some dozen
++/// bytes, which says that it is a million pixels wide and high, ended a page's process, or Kite
++/// when the user copied the picture.
++pub(crate) fn check_size(decoder: &impl ImageDecoder) -> ImageResult<()> {
++    let (width, height) = decoder.dimensions();
++    if crate::compute_rgba8_byte_length_if_within_limit(width as usize, height as usize).is_some() {
++        return Ok(());
++    }
++    Err(ImageError::Limits(LimitError::from_kind(LimitErrorKind::DimensionError)))
++}
++
++/// (kweb) As above. (The frames of a GIF have sizes of their own, which its decoder compares with
++/// the limits, if it is given some.)
++pub(crate) fn gif_decoder<R: BufRead + Seek>(reader: R) -> ImageResult<gif::GifDecoder<R>> {
++    let mut decoder = gif::GifDecoder::new(reader)?;
++    decoder.set_limits(Limits::default())?;
++    Ok(decoder)
++}
++
+ #[derive(Debug)]
+ /// Servo Default Image decoder using image-rs for decoding.
+ pub(crate) struct DefaultImageDecoder<'a> {
+     decoder: GenericImageDecoder<'a>,
+ }
+ 
++/// (kweb) The best picture of an ICO file (the one `IcoDecoder` takes), if it is a PNG. Such a PNG was
++/// refused unless it had an alpha channel; other browsers take any, and many icons are saved
++/// without one, or with a palette.
++fn png_in_ico(ico: &[u8]) -> Option<&[u8]> {
++    let little = |at: usize, bytes: usize| -> Option<usize> {
++        let bytes = ico.get(at..at + bytes)?;
++        Some(bytes.iter().rev().fold(0, |sum, byte| sum << 8 | *byte as usize))
++    };
++    let side = |at: usize| Some(little(at, 1)?.wrapping_sub(1) % 256 + 1);
++    let (mut best, mut best_score) = (None, None);
++    for index in (0..little(4, 2)?).rev() {
++        let entry = 6 + index * 16;
++        let score = (little(entry + 6, 2)?, side(entry)? * side(entry + 1)?);
++        if best_score.is_none_or(|best| score > best) {
++            best_score = Some(score);
++            best = Some((little(entry + 12, 4)?, little(entry + 8, 4)?));
++        }
++    }
++    let (place, length) = best?;
++    let picture = ico.get(place..place.checked_add(length)?)?;
++    picture.starts_with(b"\x89PNG\r\n\x1a\n").then_some(picture)
++}
++
+ /// Main Image decoder trait.
+ pub(crate) trait ServoImageDecoder<'a>: Sized + std::fmt::Debug {
+     /// Create a decoder for a `format` from a `buffer`.
+@@ -208,6 +262,7 @@
+             ImageFormat::Png => {
+                 let limits = Limits::default();
+                 let png_decoder = png::PngDecoder::with_limits(reader, limits)?;
++                check_size(&png_decoder)?;
+                 if png_decoder.is_apng().unwrap_or_default() {
+                     let decoder = png_decoder.apng()?;
+                     GenericImageDecoder::Apng(Box::new(decoder))
+@@ -215,7 +270,7 @@
+                     GenericImageDecoder::Png(Box::new(png_decoder))
+                 }
+             },
+-            ImageFormat::Gif => GenericImageDecoder::Gif(Box::new(gif::GifDecoder::new(reader)?)),
++            ImageFormat::Gif => GenericImageDecoder::Gif(Box::new(gif_decoder(reader)?)),
+             ImageFormat::WebP => {
+                 GenericImageDecoder::Webp(Box::new(webp::WebPDecoder::new(reader)?))
+             },
+@@ -223,13 +278,26 @@
+                 GenericImageDecoder::Jpeg(Box::new(jpeg::JpegDecoder::new(reader)?))
+             },
+             ImageFormat::Bmp => GenericImageDecoder::Bmp(Box::new(bmp::BmpDecoder::new(reader)?)),
+-            ImageFormat::Ico => GenericImageDecoder::Ico(Box::new(ico::IcoDecoder::new(reader)?)),
++            ImageFormat::Ico => match png_in_ico(buffer) {
++                Some(png) => GenericImageDecoder::Png(Box::new(png::PngDecoder::with_limits(
++                    Cursor::new(png),
++                    Limits::default(),
++                )?)),
++                None => GenericImageDecoder::Ico(Box::new(ico::IcoDecoder::new(reader)?)),
++            },
++            ImageFormat::Avif => {
++                GenericImageDecoder::Avif(Box::new(crate::avif::AvifDecoder::new(buffer)?))
++            },
+             _ => {
+                 return Err(ImageError::Unsupported(
+                     ImageFormatHint::Exact(format).into(),
+                 ));
+             },
+         };
++        // (An animated PNG has been looked at, and has no size to tell.)
++        if !matches!(decoder, GenericImageDecoder::Apng(_)) {
++            check_size(&decoder)?;
++        }
+         Ok(DefaultImageDecoder { decoder })
+     }
+ 
+@@ -240,7 +308,8 @@
+             GenericImageDecoder::Png(_) |
+             GenericImageDecoder::Jpeg(_) |
+             GenericImageDecoder::Bmp(_) |
+-            GenericImageDecoder::Ico(_) => false,
++            GenericImageDecoder::Ico(_) |
++            GenericImageDecoder::Avif(_) => false,
+         }
+     }
+ 
+@@ -253,15 +322,101 @@
+     }
+ }
+ 
++/// (kweb) What takes the place of the rows of a damaged picture that could not be read:
++/// white as in Firefox (`true`), or nothing, see-through, as in Chromium.
++static UNREAD_ROWS_WHITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++
++/// (kweb) See [`damaged_png`]. For the embedder, by the browser its user agent names.
++pub fn set_unread_rows_white(white: bool) {
++    UNREAD_ROWS_WHITE.store(white, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// (kweb) A PNG whose data breaks off or is not what it should be, as far as it can be
++/// read: the picture has the size its head gives, the rows that were read, and for the
++/// others what the browser kweb goes by shows there: white in Firefox for a picture
++/// that has no see-through parts, nothing at all in Chromium. Browsers read a picture
++/// as it comes and show what they have of it, and a page finds it loaded, with its
++/// size; Servo's reader took all or nothing, and such a picture was a broken one. A
++/// picture cut short by a lost connection is the common case. The telling one is
++/// Cloudflare's: its "Verify you are human" check sends a PNG whose data lacks the
++/// wrapping every PNG has, draws it and reads the pixels, and a visitor whose browser
++/// calls the picture broken does not pass (the check came back again and again).
++pub(crate) fn damaged_png(cors_status: CorsStatus, buffer: &[u8]) -> Option<RasterImage> {
++    let mut decoder = ::png::Decoder::new(std::io::Cursor::new(buffer));
++    decoder.set_transformations(::png::Transformations::EXPAND | ::png::Transformations::STRIP_16);
++    // The head has to be whole: without a size there is no picture.
++    let mut reader = decoder.read_info().ok()?;
++    let (width, height) = {
++        let info = reader.info();
++        (info.width, info.height)
++    };
++    if width == 0 || height == 0 || width as u64 * height as u64 > 1 << 28 {
++        return None;
++    }
++    // (An interlaced picture's rows come in passes of other sizes: none of it is kept.)
++    let interlaced = reader.info().interlaced;
++    let (color_type, _) = reader.output_color_type();
++    let samples = color_type.samples();
++    let has_alpha = matches!(color_type, ::png::ColorType::GrayscaleAlpha | ::png::ColorType::Rgba);
++    let white = UNREAD_ROWS_WHITE.load(std::sync::atomic::Ordering::Relaxed) && !has_alpha;
++    let unread: [u8; 4] = if white { [255; 4] } else { [0; 4] };
++    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
++    let mut is_opaque = true;
++    while !interlaced && rgba.len() < width as usize * height as usize * 4 {
++        let Ok(Some(row)) = reader.next_row() else {
++            break;
++        };
++        let data = row.data();
++        if data.len() < width as usize * samples {
++            break;
++        }
++        for pixel in data.chunks_exact(samples).take(width as usize) {
++            let (r, g, b, a) = match samples {
++                1 => (pixel[0], pixel[0], pixel[0], 255),
++                2 => (pixel[0], pixel[0], pixel[0], pixel[1]),
++                3 => (pixel[0], pixel[1], pixel[2], 255),
++                _ => (pixel[0], pixel[1], pixel[2], pixel[3]),
++            };
++            // Premultiplied, as every picture is kept.
++            let scale = |channel: u8| ((channel as u32 * a as u32 + 127) / 255) as u8;
++            is_opaque &= a == 255;
++            rgba.extend_from_slice(&[scale(r), scale(g), scale(b), a]);
++        }
++    }
++    is_opaque &= unread[3] == 255 || rgba.len() == width as usize * height as usize * 4;
++    while rgba.len() < width as usize * height as usize * 4 {
++        rgba.extend_from_slice(&unread);
++    }
++    let frame = ImageFrame {
++        delay: None,
++        byte_range: 0..rgba.len(),
++        width,
++        height,
++    };
++    Some(RasterImage {
++        metadata: ImageMetadata { width, height, own_size: OwnSize::Whole },
++        format: PixelFormat::RGBA8,
++        frames: vec![frame],
++        bytes: crate::ImagePixels::new(Arc::new(rgba)),
++        id: None,
++        cors_status,
++        load_time: None,
++        is_opaque,
++        loop_count: None,
++    })
++}
++
+ pub(crate) fn decode_static_image(
+     cors_status: CorsStatus,
+     mut image_decoder: impl ImageDecoder,
++    damaged: Option<&[u8]>,
+ ) -> Option<RasterImage> {
+     let orientation = image_decoder.orientation();
+ 
+     let Ok(mut dynamic_image) = DynamicImage::from_decoder(image_decoder) else {
+         debug!("Image decoding error");
+-        return None;
++        // (kweb) A PNG whose head is sound and whose data is not: see `damaged_png`.
++        return damaged.and_then(|buffer| damaged_png(cors_status, buffer));
+     };
+ 
+     if let Ok(orientation) = orientation {
+@@ -287,10 +442,11 @@
+         metadata: ImageMetadata {
+             width: rgba.width(),
+             height: rgba.height(),
++            own_size: OwnSize::Whole,
+         },
+         format: PixelFormat::RGBA8,
+         frames: vec![frame],
+-        bytes: Arc::new(rgba.into_vec()),
++        bytes: crate::ImagePixels::new(Arc::new(rgba.into_vec())),
+         id: None,
+         cors_status,
+         load_time: None,
+@@ -319,7 +475,11 @@
+         LoopCount::Finite(repeat_time) => Repeat::Finite(repeat_time),
+         LoopCount::Infinite => Repeat::Infinite,
+     };
+-    let frames: Vec<ImageFrame> = animated_image_decoder
++    // (kweb) An animation that comes to more than `stream::KEPT_WHOLE` keeps its first
++    // frame only; the rest of this pass counts the frames and reads their delays, and
++    // the frames are decoded again as the animation plays (`crate::stream`).
++    let mut streamed = false;
++    let mut frames: Vec<ImageFrame> = animated_image_decoder
+         .into_frames()
+         .map_while(|decoded_frame| {
+             let mut animated_frame = match decoded_frame {
+@@ -330,6 +490,22 @@
+                 },
+             };
+ 
++            if !streamed &&
++                !frame_data.is_empty() &&
++                total_number_of_bytes + animated_frame.buffer().len() > crate::stream::KEPT_WHOLE
++            {
++                streamed = true;
++                frame_data.truncate(1);
++            }
++            if streamed {
++                return Some(ImageFrame {
++                    byte_range: 0..0,
++                    delay: Some(Duration::from(animated_frame.delay())),
++                    width: animated_frame.buffer().width(),
++                    height: animated_frame.buffer().height(),
++                });
++            }
++
+             // Store pre-multiplied data as that prevents having to do conversions of the data at later
+             // times. This does cause an issue with some canvas APIs. See:
+             // https://github.com/servo/servo/issues/40257
+@@ -362,6 +538,12 @@
+         return None;
+     }
+ 
++    if streamed {
++        let first = frame_data.swap_remove(0).into_buffer();
++        let (width, height) = (first.width(), first.height());
++        return Some(streamed_image(cors_status, first.into_raw(), (width, height), &mut frames, loop_count));
++    }
++
+     // Coalesce the frame data into one single shared memory region.
+     let mut bytes = Vec::with_capacity(total_number_of_bytes);
+     for frame in frame_data {
+@@ -369,14 +551,94 @@
+     }
+ 
+     Some(RasterImage {
+-        metadata: ImageMetadata { width, height },
++        metadata: ImageMetadata { width, height, own_size: OwnSize::Whole },
+         cors_status,
+         load_time: None,
+         frames,
+         id: None,
+         format: PixelFormat::RGBA8,
+-        bytes: Arc::new(bytes),
++        bytes: crate::ImagePixels::new(Arc::new(bytes)),
+         is_opaque,
+         loop_count: Some(loop_count),
+     })
+ }
++
++/// (kweb) An animated picture that keeps its first frame (premultiplied already) and
++/// decodes the others as it plays (`crate::stream`). Every frame is of the first one's
++/// size and is the one stretch of bytes the picture has; which frame those bytes are
++/// is for whoever plays it. A later frame may be see-through where the first is not, so
++/// the picture is not said to be opaque.
++fn streamed_image(
++    cors_status: CorsStatus,
++    first: Vec<u8>,
++    (width, height): (u32, u32),
++    frames: &mut Vec<ImageFrame>,
++    loop_count: Repeat,
++) -> RasterImage {
++    for frame in frames.iter_mut() {
++        frame.byte_range = 0..first.len();
++        frame.width = width;
++        frame.height = height;
++    }
++    let stream = crate::stream::FrameStream::new(first.len(), frames.len());
++    RasterImage {
++        metadata: ImageMetadata { width, height, own_size: OwnSize::Whole },
++        cors_status,
++        load_time: None,
++        frames: std::mem::take(frames),
++        id: None,
++        format: PixelFormat::RGBA8,
++        bytes: crate::ImagePixels::new_streamed(Arc::new(first), stream),
++        is_opaque: false,
++        loop_count: Some(loop_count),
++    }
++}
++
++/// (kweb) A large animated GIF: its frames counted and their delays read from the
++/// file's blocks (`stream::gif_frames`), the first one decoded and the rest left for
++/// when it plays. Decoding them all only to count them took ten seconds of a decoding
++/// thread for a screen recording, and its first frame showed after that. `None` for a
++/// GIF that is kept whole, which `decode_animated_image` is for.
++pub(crate) fn decode_large_gif(cors_status: CorsStatus, buffer: &[u8]) -> Option<RasterImage> {
++    let ((width, height), delays) = crate::stream::gif_frames(buffer)?;
++    let frame_len = width as usize * height as usize * 4;
++    if delays.len() < 2 || frame_len.checked_mul(delays.len())? <= crate::stream::KEPT_WHOLE {
++        return None;
++    }
++    let decoder = gif_decoder(Cursor::new(buffer)).ok()?;
++    let loop_count = match decoder.loop_count() {
++        LoopCount::Finite(repeat_time) => Repeat::Finite(repeat_time),
++        LoopCount::Infinite => Repeat::Infinite,
++    };
++    let mut first = decoder.into_frames().next()?.ok()?.into_buffer();
++    if (first.width(), first.height()) != (width, height) {
++        return None;
++    }
++    rgba8_premultiply_inplace(&mut first);
++    let mut frames = delays
++        .into_iter()
++        .map(|delay| ImageFrame { byte_range: 0..0, delay: Some(delay), width, height })
++        .collect();
++    Some(streamed_image(cors_status, first.into_raw(), (width, height), &mut frames, loop_count))
++}
++
++/// (kweb) The frames of an animated picture, from a file that is kept: for
++/// `crate::stream`, which decodes them one at a time.
++pub(crate) fn frames_of(encoded: Arc<Vec<u8>>) -> Option<image::Frames<'static>> {
++    struct File(Arc<Vec<u8>>);
++    impl AsRef<[u8]> for File {
++        fn as_ref(&self) -> &[u8] {
++            &self.0
++        }
++    }
++    let format = crate::detect_image_format(&encoded).ok()?;
++    let reader = Cursor::new(File(encoded));
++    match format {
++        ImageFormat::Gif => Some(gif_decoder(reader).ok()?.into_frames()),
++        ImageFormat::WebP => Some(webp::WebPDecoder::new(reader).ok()?.into_frames()),
++        ImageFormat::Png => {
++            Some(png::PngDecoder::with_limits(reader, Limits::default()).ok()?.apng().ok()?.into_frames())
++        },
++        _ => None,
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/discard.rs b/servo-pixels/discard.rs
+--- a/servo-pixels/discard.rs
++++ b/servo-pixels/discard.rs
+@@ -0,0 +1,510 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) Letting go of the decoded pixels of pictures that nothing shows.
++//!
++//! A page's pictures were all kept decoded for as long as the page was open: scrolling
++//! through a page of search results held every one of them (2 MB for a photo of
++//! 800x600), in the image cache and in WebRender, which shares the same pixels. Other
++//! browsers keep the file and decode a picture again when it is shown.
++//!
++//! The image cache registers each large still picture, with the file it was decoded
++//! from, its WebRender key and two hooks: one that takes the picture out of WebRender,
++//! one that decodes it again and puts it back. The painter says which keys each
++//! pipeline's display list draws (with culling, what is on the screen or near it). A
++//! picture no display list draws is idle; while the idle pictures' pixels come to more
++//! than [`IDLE_BUDGET`], the oldest idle ones are let go of and taken out of WebRender.
++//! A picture let go of comes back when a display list draws it again (decoded on the
++//! image cache's threads, so it shows a moment later) or when its pixels are asked for
++//! (decoded at once: a canvas drawing it, say).
++//!
++//! And whatever the budget, a picture that nothing has drawn for [`IDLE_AFTER`] is let go
++//! of: what was scrolled past a while ago on a long page (an endless feed keeps a
++//! budget's worth of it decoded otherwise, for as long as the page is open).
++
++//!
++//! With pages in processes of their own, the pictures are registered where they are
++//! decoded, and the painter's side passes on what is drawn and hidden to the process that
++//! the pipeline is in ([`set_home`]).
++
++use std::collections::{HashMap, HashSet};
++use std::sync::{Arc, LazyLock, Mutex, Weak};
++
++use kweb_bridge::{Order, Role, role};
++use webrender_api::ImageKey;
++
++use crate::{ImagePixels, PixelsInner};
++
++/// How much the decoded pixels of pictures that nothing shows may come to, in all.
++pub const IDLE_BUDGET: usize = 96 * 1024 * 1024;
++
++/// How long a picture that nothing draws keeps its pixels, the budget allowing.
++pub const IDLE_AFTER: std::time::Duration = std::time::Duration::from_secs(45);
++
++/// Pictures smaller than this, decoded, are kept: letting go saves little.
++pub const SMALLEST: usize = 256 * 1024;
++
++pub type Hook = Arc<dyn Fn() + Send + Sync>;
++
++struct Entry {
++    pixels: Weak<PixelsInner>,
++    /// The number of display lists that draw this picture.
++    drawn_by: usize,
++    /// When this picture was last drawn or made (a count), for the oldest to go first.
++    last_drawn: u64,
++    /// Since when nothing draws it ([`IDLE_AFTER`]); `None` while something does.
++    idle_since: Option<std::time::Instant>,
++    /// Whether WebRender has the picture now.
++    in_webrender: bool,
++    /// Takes the picture out of WebRender.
++    take_out: Hook,
++    /// Decodes the picture again and puts it back into WebRender, then calls
++    /// [`put_back`].
++    put_back: Hook,
++}
++
++#[derive(Default)]
++struct Registry {
++    entries: HashMap<ImageKey, Entry>,
++    /// The keys each display list's owner (a pipeline) draws.
++    drawn: HashMap<u64, HashSet<ImageKey>>,
++    clock: u64,
++    /// The owners in a hidden tab, with since when ([`set_hidden`]).
++    hidden: HashMap<u64, std::time::Instant>,
++}
++
++/// How long a tab is hidden before the pictures only it draws are let go of
++/// ([`set_hidden`]).
++pub const HIDDEN_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
++
++static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Default::default);
++
++fn registry() -> std::sync::MutexGuard<'static, Registry> {
++    REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// Registers a picture in WebRender under `key` whose pixels can be let go of.
++pub fn register(key: ImageKey, pixels: &ImagePixels, take_out: Hook, put_back: Hook) {
++    if pixels.len() < SMALLEST || !pixels.inner().can_let_go() {
++        return;
++    }
++    let hooks = {
++        let mut registry = registry();
++        registry.clock += 1;
++        let drawn_by = registry.drawn.values().filter(|keys| keys.contains(&key)).count();
++        let clock = registry.clock;
++        registry.entries.insert(
++            key,
++            Entry {
++                pixels: Arc::downgrade(pixels.inner()),
++                drawn_by,
++                last_drawn: clock,
++                idle_since: (drawn_by == 0).then(std::time::Instant::now),
++                in_webrender: true,
++                take_out,
++                put_back,
++            },
++        );
++        registry.keep_to_budget()
++    };
++    let let_go = !hooks.is_empty();
++    hooks.into_iter().for_each(|hook| hook());
++    if let_go {
++        give_back_soon();
++    }
++    look_at_idle_later();
++}
++
++/// The page process each owner (a pipeline) is in.
++static HOMES: LazyLock<Mutex<HashMap<u64, u64>>> = LazyLock::new(Default::default);
++
++pub fn set_home(owner: u64, process: u64) {
++    HOMES.lock().unwrap_or_else(|e| e.into_inner()).insert(owner, process);
++}
++
++/// The page process is no more. (Nor are its pipelines.)
++pub fn forget_home(process: u64) {
++    HOMES.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, of| *of != process);
++}
++
++fn home(owner: u64) -> Option<u64> {
++    HOMES.lock().unwrap_or_else(|e| e.into_inner()).get(&owner).copied()
++}
++
++static DRAWN: Order<(u64, HashSet<ImageKey>)> =
++    Order::new("pictures drawn", |(owner, keys)| set_drawn(owner, keys));
++static HIDDEN: Order<(Vec<u64>, bool)> =
++    Order::new("pictures hidden", |(owners, hidden)| set_hidden(&owners, hidden));
++
++/// What a page process has of this.
++pub fn known(known: &mut kweb_bridge::Known) {
++    known.orders.push(&DRAWN);
++    known.orders.push(&HIDDEN);
++}
++
++/// The keys that a display list owner (a pipeline) draws now; none when it is gone.
++pub fn set_drawn(owner: u64, keys: HashSet<ImageKey>) {
++    if role() == Role::Kite && let Some(home) = home(owner) {
++        let changed = match registry().drawn.get(&owner) {
++            Some(before) => *before != keys,
++            None => !keys.is_empty(),
++        };
++        if changed {
++            DRAWN.give_to(home, (owner, keys.clone()));
++        }
++    }
++    let mut went_idle = false;
++    let hooks = {
++        let mut registry = registry();
++        let registry = &mut *registry;
++        registry.clock += 1;
++        let clock = registry.clock;
++        let old = if keys.is_empty() {
++            registry.hidden.remove(&owner);
++            registry.drawn.remove(&owner).unwrap_or_default()
++        } else {
++            registry.drawn.insert(owner, keys.clone()).unwrap_or_default()
++        };
++        let mut hooks = Vec::new();
++        for key in old.difference(&keys) {
++            if let Some(entry) = registry.entries.get_mut(key) {
++                entry.drawn_by = entry.drawn_by.saturating_sub(1);
++                entry.last_drawn = clock;
++                if entry.drawn_by == 0 {
++                    entry.idle_since = Some(std::time::Instant::now());
++                    went_idle = true;
++                }
++            }
++        }
++        for key in keys.difference(&old) {
++            if let Some(entry) = registry.entries.get_mut(key) {
++                entry.drawn_by += 1;
++                entry.last_drawn = clock;
++                entry.idle_since = None;
++                if !entry.in_webrender {
++                    // Marked now, so that it is put back once.
++                    entry.in_webrender = true;
++                    hooks.push(entry.put_back.clone());
++                }
++            }
++        }
++        hooks.extend(registry.keep_to_budget());
++        hooks
++    };
++    let let_go = !hooks.is_empty();
++    hooks.into_iter().for_each(|hook| hook());
++    if let_go {
++        give_back_soon();
++    }
++    if went_idle {
++        look_at_idle_later();
++    }
++}
++
++/// Looks, [`IDLE_AFTER`] from now, for pictures that nothing has drawn since
++/// ([`let_go_long_idle`]). One look is under way at a time; it asks for the next one
++/// while idle pictures are left.
++fn look_at_idle_later() {
++    use std::sync::atomic::{AtomicBool, Ordering};
++    static PENDING: AtomicBool = AtomicBool::new(false);
++    if PENDING.swap(true, Ordering::AcqRel) {
++        return;
++    }
++    let _ = std::thread::Builder::new()
++        .name("ImageIdle".into())
++        .spawn(|| {
++            std::thread::sleep(IDLE_AFTER + std::time::Duration::from_secs(1));
++            PENDING.store(false, Ordering::Release);
++            if let_go_long_idle() {
++                look_at_idle_later();
++            }
++        });
++}
++
++/// Lets go of the pictures that nothing has drawn for [`IDLE_AFTER`]. Whether pictures
++/// that are idle for less than that are left.
++fn let_go_long_idle() -> bool {
++    let mut younger_left = false;
++    let hooks = {
++        let mut registry = registry();
++        let now = std::time::Instant::now();
++        let mut hooks = Vec::new();
++        for entry in registry.entries.values_mut() {
++            let Some(since) = entry.idle_since else {
++                continue;
++            };
++            if entry.drawn_by > 0 {
++                continue;
++            }
++            let Some(pixels) = entry.pixels.upgrade() else {
++                continue;
++            };
++            if !pixels.is_present() {
++                continue;
++            }
++            // (Asked for since, by script: as good as drawn then.)
++            let since = pixels.last_asked().map_or(since, |asked| asked.max(since));
++            if now.duration_since(since) < IDLE_AFTER {
++                younger_left = true;
++                continue;
++            }
++            if pixels.let_go() && entry.in_webrender {
++                entry.in_webrender = false;
++                hooks.push(entry.take_out.clone());
++            }
++        }
++        log::debug!("pictures: {} let go of, idle for {}s", hooks.len(), IDLE_AFTER.as_secs());
++        if std::env::var_os("KWEB_PICTURE_LOG").is_some() {
++            eprintln!("kweb: pictures: {} let go of after {} s that nothing drew them", hooks.len(), IDLE_AFTER.as_secs());
++        }
++        hooks
++    };
++    let let_go = !hooks.is_empty();
++    hooks.into_iter().for_each(|hook| hook());
++    if let_go {
++        give_back_soon();
++    }
++    younger_left
++}
++
++/// Gives the freed memory back to the system a moment from now, once WebRender has let
++/// go of the pictures too: glibc keeps freed blocks of the heap it grew (decoded pictures
++/// come from there once a few have been freed), and the memory would stay with Kite.
++fn give_back_soon() {
++    use std::sync::atomic::{AtomicBool, Ordering};
++    static PENDING: AtomicBool = AtomicBool::new(false);
++    if PENDING.swap(true, Ordering::AcqRel) {
++        return;
++    }
++    let _ = std::thread::Builder::new()
++        .name("ImageTrim".into())
++        .spawn(|| {
++            std::thread::sleep(std::time::Duration::from_secs(2));
++            PENDING.store(false, Ordering::Release);
++            // Twice: WebRender lets go of its share of a hidden tab's pictures only later
++            // (with its next transaction), after the first.
++            for wait in [0, 8] {
++                std::thread::sleep(std::time::Duration::from_secs(wait));
++                #[cfg(all(target_os = "linux", target_env = "gnu"))]
++                {
++                    unsafe extern "C" {
++                        fn malloc_trim(pad: usize) -> std::ffi::c_int;
++                    }
++                    #[allow(unsafe_code)]
++                    unsafe {
++                        malloc_trim(0)
++                    };
++                }
++            }
++        });
++}
++
++/// These owners (a tab's pipelines) were hidden or shown. Pictures that only hidden tabs
++/// draw are let go of once those have been hidden for [`HIDDEN_AFTER`], whatever the
++/// budget (the decoded pixels of a tab in the background were kept for as long as it
++/// was open, as Chromium does not); shown again, its pictures are decoded and put back
++/// (they show a moment later).
++pub fn set_hidden(owners: &[u64], hidden: bool) {
++    if role() == Role::Kite {
++        let mut by_home: HashMap<u64, Vec<u64>> = HashMap::new();
++        for owner in owners {
++            if let Some(home) = home(*owner) {
++                by_home.entry(home).or_default().push(*owner);
++            }
++        }
++        for (home, owners) in by_home {
++            HIDDEN.give_to(home, (owners, hidden));
++        }
++    }
++    let mut newly_hidden = false;
++    let hooks = {
++        let mut registry = registry();
++        let registry = &mut *registry;
++        let mut hooks = Vec::new();
++        if hidden {
++            let now = std::time::Instant::now();
++            for owner in owners {
++                if !registry.hidden.contains_key(owner) {
++                    registry.hidden.insert(*owner, now);
++                    newly_hidden = true;
++                }
++            }
++        } else {
++            for owner in owners {
++                registry.hidden.remove(owner);
++            }
++            let keys: HashSet<ImageKey> = owners
++                .iter()
++                .filter_map(|owner| registry.drawn.get(owner))
++                .flatten()
++                .copied()
++                .collect();
++            for key in keys {
++                if let Some(entry) = registry.entries.get_mut(&key) {
++                    if !entry.in_webrender {
++                        entry.in_webrender = true;
++                        hooks.push(entry.put_back.clone());
++                    }
++                }
++            }
++        }
++        log::debug!("pictures: {} owners {}, {} put back", owners.len(), if hidden { "hidden" } else { "shown" }, hooks.len());
++        hooks
++    };
++    hooks.into_iter().for_each(|hook| hook());
++    if newly_hidden {
++        let _ = std::thread::Builder::new()
++            .name("ImageHidden".into())
++            .spawn(|| {
++                std::thread::sleep(HIDDEN_AFTER + std::time::Duration::from_secs(1));
++                let_go_hidden();
++            });
++    }
++}
++
++/// Lets go of the pictures that only tabs hidden for [`HIDDEN_AFTER`] draw.
++fn let_go_hidden() {
++    let hooks = {
++        let mut registry = registry();
++        let registry = &mut *registry;
++        let now = std::time::Instant::now();
++        let long_hidden: HashSet<u64> = registry
++            .hidden
++            .iter()
++            .filter(|(_, since)| now.duration_since(**since) >= HIDDEN_AFTER)
++            .map(|(owner, _)| *owner)
++            .collect();
++        if long_hidden.is_empty() {
++            return;
++        }
++        let drawn_elsewhere: HashSet<ImageKey> = registry
++            .drawn
++            .iter()
++            .filter(|(owner, _)| !long_hidden.contains(owner))
++            .flat_map(|(_, keys)| keys.iter().copied())
++            .collect();
++        let only_hidden: HashSet<ImageKey> = registry
++            .drawn
++            .iter()
++            .filter(|(owner, _)| long_hidden.contains(owner))
++            .flat_map(|(_, keys)| keys.iter().copied())
++            .filter(|key| !drawn_elsewhere.contains(key))
++            .collect();
++        let mut hooks = Vec::new();
++        for key in only_hidden {
++            let Some(entry) = registry.entries.get_mut(&key) else {
++                continue;
++            };
++            if entry.in_webrender && entry.pixels.upgrade().is_some_and(|pixels| pixels.let_go()) {
++                entry.in_webrender = false;
++                hooks.push(entry.take_out.clone());
++            }
++        }
++        log::debug!("pictures: {} let go of, of tabs hidden {}s ({} owners)", hooks.len(), HIDDEN_AFTER.as_secs(), long_hidden.len());
++        hooks
++    };
++    let let_go = !hooks.is_empty();
++    hooks.into_iter().for_each(|hook| hook());
++    if let_go {
++        give_back_soon();
++    }
++}
++
++/// Whether a display list draws the picture now (for [`Hook`]s putting it back).
++pub fn is_drawn(key: ImageKey) -> bool {
++    registry().entries.get(&key).is_some_and(|entry| entry.drawn_by > 0)
++}
++
++/// Whether any display list draws the picture now, registered here or not (a video's
++/// frames, say).
++pub fn drawn_anywhere(key: ImageKey) -> bool {
++    registry().drawn.values().any(|keys| keys.contains(&key))
++}
++
++/// Whether a display list of a tab that is not hidden draws the picture now: whether
++/// the frames of a large animation are worth decoding ([`crate::stream`]).
++pub fn drawn_in_sight(key: ImageKey) -> bool {
++    let registry = registry();
++    registry
++        .drawn
++        .iter()
++        .any(|(owner, keys)| keys.contains(&key) && !registry.hidden.contains_key(owner))
++}
++
++/// A picture that was to be put back but is no longer drawn: WebRender does not have it.
++pub fn not_put_back(key: ImageKey) {
++    if let Some(entry) = registry().entries.get_mut(&key) {
++        entry.in_webrender = false;
++    }
++}
++
++/// The picture is gone from the image cache (and WebRender).
++pub fn unregister(key: ImageKey) {
++    registry().entries.remove(&key);
++}
++
++impl Registry {
++    /// Lets the oldest idle pictures go while their pixels come to more than the budget,
++    /// returning the hooks that take them out of WebRender.
++    fn keep_to_budget(&mut self) -> Vec<Hook> {
++        self.entries
++            .retain(|_, entry| entry.pixels.strong_count() > 0);
++        let mut idle: Vec<(u64, ImageKey, usize)> = self
++            .entries
++            .iter()
++            .filter(|(_, entry)| entry.drawn_by == 0)
++            .filter_map(|(key, entry)| {
++                let pixels = entry.pixels.upgrade()?;
++                pixels.is_present().then(|| (entry.last_drawn, *key, pixels.len()))
++            })
++            .collect();
++        let mut total: usize = idle.iter().map(|(_, _, len)| len).sum();
++        // (`KWEB_PICTURE_LOG=1`: how the registered pictures stand, each time this is
++        // looked at. Numbers only.)
++        static LOG: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KWEB_PICTURE_LOG").is_some());
++        if *LOG {
++            let (mut drawn, mut drawn_bytes, mut gone) = (0, 0, 0);
++            for entry in self.entries.values() {
++                let Some(pixels) = entry.pixels.upgrade() else { continue };
++                if !pixels.is_present() {
++                    gone += 1;
++                } else if entry.drawn_by > 0 {
++                    drawn += 1;
++                    drawn_bytes += pixels.len();
++                }
++            }
++            eprintln!(
++                "kweb: pictures: {} registered; drawn {} ({} MB), idle and decoded {} ({} MB), let go of {}; {} display lists",
++                self.entries.len(),
++                drawn,
++                drawn_bytes >> 20,
++                idle.len(),
++                total >> 20,
++                gone,
++                self.drawn.len()
++            );
++        }
++        if total <= IDLE_BUDGET {
++            return Vec::new();
++        }
++        idle.sort_unstable_by_key(|(last_drawn, _, _)| *last_drawn);
++        let mut hooks = Vec::new();
++        for (_, key, len) in idle {
++            if total <= IDLE_BUDGET {
++                break;
++            }
++            let Some(entry) = self.entries.get_mut(&key) else {
++                continue;
++            };
++            if entry.pixels.upgrade().is_some_and(|pixels| pixels.let_go()) {
++                total -= len;
++                if entry.in_webrender {
++                    entry.in_webrender = false;
++                    hooks.push(entry.take_out.clone());
++                }
++            }
++        }
++        hooks
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/foreign.rs b/servo-pixels/foreign.rs
+--- a/servo-pixels/foreign.rs
++++ b/servo-pixels/foreign.rs
+@@ -0,0 +1,39 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) The HTML of an SVG picture's `<foreignObject>`, laid out and painted by the
++//! embedder.
++//!
++//! Servo draws SVG pictures with resvg, which has no HTML: a `<foreignObject>` came out
++//! empty. Libraries that turn part of a page into a picture (three.js's HTML texture
++//! polyfill, html-to-image, dom-to-image) put the page's markup into one and draw that
++//! picture onto a canvas. The image cache hands each `<foreignObject>`'s content, made an
++//! XHTML document, to the painter set here, which lays it out as a page of its own
++//! (scripts off, nothing loaded but `data:`) and gives back its pixels.
++
++use std::sync::{Arc, RwLock};
++
++/// What the painter gives back: `width` × `height` pixels, RGBA premultiplied by alpha.
++pub struct Painted {
++    pub width: u32,
++    pub height: u32,
++    pub pixels: Vec<u8>,
++}
++
++/// Paints an XHTML document laid out in `width` × `height` CSS pixels, each `scale`
++/// device pixels wide. Called on the image cache's threads; it may block (not for long).
++pub type Painter = Arc<dyn Fn(&str, f32, f32, f32) -> Option<Painted> + Send + Sync>;
++
++static PAINTER: RwLock<Option<Painter>> = RwLock::new(None);
++
++/// Sets the painter (the embedder, once it can paint pages); `None` takes it away.
++pub fn set_painter(painter: Option<Painter>) {
++    *PAINTER.write().unwrap_or_else(|e| e.into_inner()) = painter;
++}
++
++/// The document painted, if there is a painter and it could.
++pub fn paint(xhtml: &str, width: f32, height: f32, scale: f32) -> Option<Painted> {
++    let painter = PAINTER.read().unwrap_or_else(|e| e.into_inner()).clone()?;
++    painter(xhtml, width, height, scale)
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/frames.rs b/servo-pixels/frames.rs
+--- a/servo-pixels/frames.rs
++++ b/servo-pixels/frames.rs
+@@ -0,0 +1,598 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) The frames of a picture file one by one, for WebCodecs' `ImageDecoder`: also of a
++//! file that is still coming, of which only the beginning is there.
++//!
++//! What a file holds is read from its blocks, without decoding any (`look`); a frame is
++//! decoded once all of its data is there, so that the decoders below never see an end that
++//! isn't one.
++
++use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
++use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
++use std::time::Duration;
++
++use image::codecs::{png, webp};
++use image::imageops::{FilterType, resize};
++use image::{AnimationDecoder, DynamicImage, Frames, ImageDecoder, ImageFormat, Limits, RgbaImage};
++
++use crate::decoding::{DefaultImageDecoder, ServoImageDecoder, check_size, damaged_png, gif_decoder};
++use crate::{CorsStatus, rgba8_premultiply_inplace, sensible_delay};
++
++/// The kinds of picture files there are decoders for, by the names Firefox knows.
++pub fn format_of_type(mime: &str) -> Option<ImageFormat> {
++    Some(match mime {
++        "image/png" | "image/apng" => ImageFormat::Png,
++        "image/jpeg" | "image/jpg" | "image/pjpeg" => ImageFormat::Jpeg,
++        "image/gif" => ImageFormat::Gif,
++        "image/webp" => ImageFormat::WebP,
++        "image/avif" => ImageFormat::Avif,
++        "image/bmp" | "image/x-ms-bmp" => ImageFormat::Bmp,
++        "image/x-icon" | "image/vnd.microsoft.icon" | "image/icon" => ImageFormat::Ico,
++        _ => return None,
++    })
++}
++
++/// What a file says that it holds.
++#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
++pub struct Found {
++    pub animated: bool,
++    /// As far as they are known.
++    pub frames: u32,
++    /// Whether there won't be more.
++    pub counted: bool,
++    /// How often it plays again after the first time; None is for ever.
++    pub again: Option<u32>,
++}
++
++/// A decoded frame: blue, green, red and alpha, with which the colours are multiplied (as in
++/// Firefox, and as canvases have them).
++pub struct OneFrame {
++    pub width: u32,
++    pub height: u32,
++    pub bgra: Vec<u8>,
++    pub has_alpha: bool,
++    /// When it shows, from the beginning of the first one.
++    pub at: Duration,
++    /// How long, if it is one of several.
++    pub delay: Option<Duration>,
++}
++
++/// Why there is no such frame.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum NoFrame {
++    /// Its data is not all there yet.
++    NotYet,
++    /// There are not so many.
++    Beyond,
++    Damaged,
++}
++
++/// A look over a file's blocks.
++#[derive(Default)]
++struct Scan {
++    found: Found,
++    /// Whether that much is known.
++    known: bool,
++    /// How many of the frames are there with all of their data.
++    there: u32,
++    size: (u32, u32),
++    /// Where the last whole block ends.
++    end: usize,
++}
++
++/// The largest picture that is decoded, in pixels.
++const MOST: u64 = 1 << 28;
++
++pub struct FrameFile {
++    format: ImageFormat,
++    /// To be made so small, if it is larger and no animation.
++    wanted: Option<(u32, u32)>,
++    file: Growing,
++    /// Whether all of the file is there.
++    ended: bool,
++    scan: Scan,
++    /// The frames that come next, and which and when the first of them is.
++    coming: Option<(Frames<'static>, u32, Duration)>,
++    /// The first frame of an animation that couldn't be decoded: there is none after it.
++    broken: Option<u32>,
++}
++
++impl FrameFile {
++    pub fn new(format: ImageFormat, wanted: Option<(u32, u32)>) -> Self {
++        Self {
++            format,
++            wanted,
++            file: Growing::default(),
++            ended: false,
++            scan: Scan::default(),
++            coming: None,
++            broken: None,
++        }
++    }
++
++    /// Adds what came. Fails if it is no such picture. None is for too little to tell.
++    pub fn add(&mut self, bytes: &[u8], ended: bool) -> Result<Option<Found>, ()> {
++        let mut data = self.file.lock();
++        data.extend_from_slice(bytes);
++        self.ended |= ended;
++        let scan = look(self.format, &data, self.ended).ok_or(())?;
++        let (width, height) = scan.size;
++        if scan.known && u64::from(width) * u64::from(height) > MOST {
++            return Err(());
++        }
++        // (A WebP file that breaks off, as far as it goes: its decoder wants all that the
++        // head speaks of.)
++        if self.ended && self.format == ImageFormat::WebP && scan.found.animated && scan.end >= 12 {
++            data.truncate(scan.end);
++            let size = (scan.end - 8) as u32;
++            data[4..8].copy_from_slice(&size.to_le_bytes());
++        }
++        drop(data);
++        self.scan = scan;
++        match (self.scan.known, self.ended) {
++            (true, _) => Ok(Some(self.scan.found)),
++            (false, false) => Ok(None),
++            (false, true) => Err(()),
++        }
++    }
++
++    /// How large the frames are, if the file has said it.
++    pub fn size(&self) -> (u32, u32) {
++        self.scan.size
++    }
++
++    /// The frame that is the quickest to have.
++    pub fn next(&self) -> u32 {
++        self.coming.as_ref().map_or(0, |(_, next, _)| *next)
++    }
++
++    /// Whether there is such a frame, with all of its data.
++    pub fn has(&self, index: u32) -> Result<(), NoFrame> {
++        let found = self.scan.found;
++        if self.scan.known && found.counted && index >= found.frames {
++            return Err(NoFrame::Beyond);
++        }
++        if index >= self.scan.there && !self.ended {
++            return Err(NoFrame::NotYet);
++        }
++        Ok(())
++    }
++
++    pub fn frame(&mut self, index: u32) -> Result<OneFrame, NoFrame> {
++        self.has(index)?;
++        // (GIF has only animations, if of one frame. Its decoder has no other way.)
++        if self.scan.found.animated || self.format == ImageFormat::Gif {
++            self.moving(index).ok_or(NoFrame::Damaged)
++        } else {
++            self.still().ok_or(NoFrame::Damaged)
++        }
++    }
++
++    fn moving(&mut self, index: u32) -> Option<OneFrame> {
++        if self.broken.is_some_and(|broken| index >= broken) {
++            return None;
++        }
++        // (They build on one another: to go back is to begin again. And after a fault in a
++        // decoder there is nothing to go on with: it is not put back then.)
++        let (mut frames, mut next, mut at) = match self.coming.take() {
++            Some(coming) if coming.1 <= index => coming,
++            _ => (frames_from(self.format, BufReader::new(self.file.clone()))?, 0, Duration::ZERO),
++        };
++        loop {
++            // (After an error the decoders may give the same one for ever.)
++            let Some(Ok(frame)) = frames.next() else {
++                self.broken = Some(next);
++                return None;
++            };
++            let delay = sensible_delay(Duration::from(frame.delay()));
++            let (this, when) = (next, at);
++            (next, at) = (this + 1, when + delay);
++            if this < index {
++                continue;
++            }
++            self.coming = Some((frames, next, at));
++            let mut pixels = frame.into_buffer();
++            rgba8_premultiply_inplace(&mut pixels);
++            return Some(OneFrame {
++                width: pixels.width(),
++                height: pixels.height(),
++                bgra: to_bgra(pixels),
++                has_alpha: true,
++                at: when,
++                delay: self.scan.found.animated.then_some(delay),
++            });
++        }
++    }
++
++    fn still(&self) -> Option<OneFrame> {
++        let data = self.file.lock();
++        let (mut pixels, has_alpha) = still(self.format, &data)?;
++        drop(data);
++        if let Some((width, height)) = self.wanted {
++            if width == 0 || height == 0 {
++                return None;
++            }
++            // (Only ever smaller, as in Firefox.)
++            if width <= pixels.width() && height <= pixels.height() && (width, height) != pixels.dimensions() {
++                pixels = resize(&pixels, width, height, FilterType::Lanczos3);
++                // (The filter overshoots at edges.)
++                for pixel in pixels.chunks_exact_mut(4) {
++                    let alpha = pixel[3];
++                    pixel[..3].iter_mut().for_each(|colour| *colour = (*colour).min(alpha));
++                }
++            }
++        }
++        Some(OneFrame {
++            width: pixels.width(),
++            height: pixels.height(),
++            bgra: to_bgra(pixels),
++            has_alpha,
++            at: Duration::ZERO,
++            delay: None,
++        })
++    }
++}
++
++fn to_bgra(pixels: RgbaImage) -> Vec<u8> {
++    let mut bytes = pixels.into_raw();
++    crate::rgba8_byte_swap_colors_inplace(&mut bytes);
++    bytes
++}
++
++/// A picture that doesn't move, turned as its camera says, its colours multiplied with alpha,
++/// and whether it has any.
++fn still(format: ImageFormat, data: &[u8]) -> Option<(RgbaImage, bool)> {
++    let mut decoder = DefaultImageDecoder::make_decoder(format, data).ok()?.decoder();
++    let orientation = decoder.orientation();
++    if let Ok(mut picture) = DynamicImage::from_decoder(decoder) {
++        if let Ok(orientation) = orientation {
++            picture.apply_orientation(orientation);
++        }
++        let has_alpha = picture.color().has_alpha();
++        let mut pixels = picture.into_rgba8();
++        let opaque = !has_alpha || rgba8_premultiply_inplace(&mut pixels);
++        // (AVIF pictures always come with alpha from their decoder.)
++        return Some((pixels, has_alpha && !(opaque && format == ImageFormat::Avif)));
++    }
++    if format != ImageFormat::Png {
++        return None;
++    }
++    // (As far as it can be read, as it would show in a page.)
++    let picture = damaged_png(CorsStatus::Safe, data)?;
++    let bytes = picture.bytes.get().to_vec();
++    let pixels = RgbaImage::from_raw(picture.metadata.width, picture.metadata.height, bytes)?;
++    Some((pixels, !picture.is_opaque))
++}
++
++fn frames_from(format: ImageFormat, reader: impl BufRead + Seek + 'static) -> Option<Frames<'static>> {
++    Some(match format {
++        ImageFormat::Gif => gif_decoder(reader).ok()?.into_frames(),
++        ImageFormat::WebP => {
++            let decoder = webp::WebPDecoder::new(reader).ok()?;
++            check_size(&decoder).ok()?;
++            decoder.into_frames()
++        },
++        ImageFormat::Png => png::PngDecoder::with_limits(reader, Limits::default()).ok()?.apng().ok()?.into_frames(),
++        _ => return None,
++    })
++}
++
++/// A file to which more is added at its end while it is read.
++#[derive(Clone, Default)]
++struct Growing {
++    data: Arc<Mutex<Vec<u8>>>,
++    at: u64,
++}
++
++impl Growing {
++    fn lock(&self) -> MutexGuard<'_, Vec<u8>> {
++        self.data.lock().unwrap_or_else(PoisonError::into_inner)
++    }
++}
++
++impl Read for Growing {
++    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
++        let count = {
++            let data = self.lock();
++            let mut rest = Cursor::new(&data[..]);
++            rest.set_position(self.at);
++            rest.read(out)?
++        };
++        self.at += count as u64;
++        Ok(count)
++    }
++}
++
++impl Seek for Growing {
++    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
++        self.at = {
++            let data = self.lock();
++            let mut place = Cursor::new(&data[..]);
++            place.set_position(self.at);
++            place.seek(to)?
++        };
++        Ok(self.at)
++    }
++}
++
++/// None is for what is no such file. What is not there yet is not known.
++fn look(format: ImageFormat, data: &[u8], ended: bool) -> Option<Scan> {
++    let mut scan = Scan { found: Found { again: Some(0), ..Default::default() }, ..Default::default() };
++    match format {
++        ImageFormat::Png => look_at_png(data, ended, &mut scan)?,
++        ImageFormat::Gif => look_at_gif(data, ended, &mut scan)?,
++        ImageFormat::WebP => look_at_webp(data, ended, &mut scan)?,
++        _ => {
++            match format {
++                ImageFormat::Jpeg => look_at_jpeg(data, &mut scan)?,
++                ImageFormat::Bmp => {
++                    begins(data, b"BM")?;
++                    if let (Some(size), Some(head)) = (little(data, 2, 4), data.get(14..26)) {
++                        scan.known = true;
++                        // (The head was once smaller, and the sizes in it too.)
++                        scan.size = if head[0] == 12 {
++                            (little(data, 18, 2)?, little(data, 20, 2)?)
++                        } else {
++                            (little(data, 18, 4)?, (little(data, 22, 4)? as i32).unsigned_abs())
++                        };
++                        scan.there = u32::from(size > 26 && data.len() >= size as usize);
++                    }
++                },
++                ImageFormat::Ico => {
++                    begins(data, &[0, 0, 1, 0])?;
++                    if let Some(count) = little(data, 4, 2)
++                        && data.len() >= 6 + count as usize * 16
++                    {
++                        scan.known = count > 0;
++                        let ends = (0..count as usize).map(|index| {
++                            let entry = 6 + index * 16;
++                            let place = little(data, entry + 12, 4).unwrap_or(0) as usize;
++                            place.saturating_add(little(data, entry + 8, 4).unwrap_or(0) as usize)
++                        });
++                        scan.there = u32::from(ends.max().is_some_and(|end| end <= data.len()));
++                    }
++                },
++                // (AVIF, whose boxes only its reader knows.)
++                _ => {
++                    // (Its first box says what it is, and may be long.)
++                    let first = big(data, 0, 4).unwrap_or(16).max(16) as usize;
++                    if (ended || data.len() >= first) && !crate::avif::is_avif(data) {
++                        return None;
++                    }
++                    if ended {
++                        let decoder = DefaultImageDecoder::make_decoder(format, data).ok()?.decoder();
++                        scan.size = decoder.dimensions();
++                        scan.known = true;
++                    }
++                },
++            }
++            if scan.known {
++                (scan.found.frames, scan.found.counted) = (1, true);
++            }
++        },
++    }
++    // (Without a size there is no picture. A frame of which not all is there is tried when
++    // no more comes.)
++    if scan.known && format != ImageFormat::Ico && (scan.size.0 == 0 || scan.size.1 == 0) {
++        return None;
++    }
++    if ended && scan.known {
++        scan.found.counted = true;
++    }
++    Some(scan)
++}
++
++/// Fails if the data begins otherwise.
++fn begins(data: &[u8], with: &[u8]) -> Option<()> {
++    let length = data.len().min(with.len());
++    (data[..length] == with[..length]).then_some(())
++}
++
++fn little(data: &[u8], at: usize, count: usize) -> Option<u32> {
++    let bytes = data.get(at..at.checked_add(count)?)?;
++    Some(bytes.iter().rev().fold(0, |sum, byte| sum << 8 | u32::from(*byte)))
++}
++
++fn big(data: &[u8], at: usize, count: usize) -> Option<u32> {
++    let bytes = data.get(at..at.checked_add(count)?)?;
++    Some(bytes.iter().fold(0, |sum, byte| sum << 8 | u32::from(*byte)))
++}
++
++fn look_at_png(data: &[u8], ended: bool, scan: &mut Scan) -> Option<()> {
++    begins(data, b"\x89PNG\r\n\x1a\n")?;
++    let (mut at, mut animated, mut begun, mut last) = (8, false, 0u32, false);
++    while let Some(length) = big(data, at, 4)
++        && let Some(kind) = data.get(at + 4..at + 8)
++        && !last
++    {
++        let body = at + 8;
++        if at == 8 && kind != b"IHDR" {
++            return None;
++        }
++        if kind == b"IDAT" {
++            scan.known = true;
++        }
++        let end = body.checked_add(length as usize)?.checked_add(4)?;
++        if end > data.len() {
++            break;
++        }
++        match kind {
++            b"IHDR" => {
++                scan.size = (big(data, body, 4)?, big(data, body + 4, 4)?);
++            },
++            // (Before the data, or it doesn't count.)
++            b"acTL" if !scan.known => {
++                let (frames, plays) = (big(data, body, 4)?, big(data, body + 4, 4)?);
++                animated = frames > 0;
++                scan.known = animated;
++                scan.found.animated = frames > 1;
++                scan.found.frames = frames;
++                scan.found.again = plays.checked_sub(1);
++            },
++            b"fcTL" => begun += 1,
++            b"IEND" => last = true,
++            _ => {},
++        }
++        at = end;
++    }
++    if !scan.known {
++        return Some(());
++    }
++    if !animated {
++        scan.found.frames = 1;
++    }
++    scan.found.counted = true;
++    scan.there = match (animated && scan.found.animated, last || ended) {
++        (_, true) => scan.found.frames,
++        (true, false) => begun.saturating_sub(1).min(scan.found.frames),
++        (false, false) => 0,
++    };
++    Some(())
++}
++
++fn look_at_gif(data: &[u8], ended: bool, scan: &mut Scan) -> Option<()> {
++    begins(data, b"GIF8")?;
++    let Some(flags) = data.get(10) else { return Some(()) };
++    scan.size = (little(data, 6, 2)?, little(data, 8, 2)?);
++    let table = |flags: u8| if flags & 0x80 != 0 { 3 * (2usize << (flags & 7)) } else { 0 };
++    // Past blocks, each with its length before it, to the empty one.
++    let past_blocks = |mut at: usize| -> Option<usize> {
++        loop {
++            let length = usize::from(*data.get(at)?);
++            at += 1 + length;
++            if length == 0 {
++                return Some(at);
++            }
++        }
++    };
++    let (mut at, mut begun, mut last, mut repeats) = (13 + table(*flags), 0, false, false);
++    while let Some(block) = data.get(at) {
++        let next = match block {
++            0x2c => {
++                let Some(flags) = data.get(at + 9) else { break };
++                begun += 1;
++                past_blocks(at + 10 + table(*flags) + 1).inspect(|_| scan.there += 1)
++            },
++            0x21 => {
++                let next = past_blocks(at + 2);
++                let name = data.get(at + 3..at + 14);
++                if next.is_some()
++                    && data.get(at + 1) == Some(&0xff)
++                    && (name == Some(b"NETSCAPE2.0") || name == Some(b"ANIMEXTS1.0"))
++                    && data.get(at + 14..at + 16) == Some(&[3, 1])
++                {
++                    repeats = true;
++                    scan.found.again = little(data, at + 16, 2).filter(|times| *times > 0);
++                }
++                next
++            },
++            _ => {
++                last = true;
++                None
++            },
++        };
++        let Some(next) = next else { break };
++        at = next;
++    }
++    let all = last || ended;
++    // (One that has begun counts once no more comes: it is then a damaged one.)
++    scan.found.frames = if all { begun } else { scan.there };
++    scan.found.counted = all;
++    scan.found.animated = begun > 1 || (repeats && !(all && begun == 1));
++    scan.known = if all { begun > 0 } else { begun > 1 || repeats };
++    Some(())
++}
++
++fn look_at_webp(data: &[u8], ended: bool, scan: &mut Scan) -> Option<()> {
++    begins(data, b"RIFF")?;
++    begins(data.get(8..).unwrap_or_default(), b"WEBP")?;
++    let Some(length) = little(data, 4, 4) else { return Some(()) };
++    let whole = length.saturating_add(8) as usize;
++    let (mut at, mut frames, mut still) = (12, 0, false);
++    scan.end = at.min(data.len());
++    while let Some(kind) = data.get(at..at + 4)
++        && let Some(length) = little(data, at + 4, 4)
++        && at < whole
++    {
++        let body = at + 8;
++        match kind {
++            b"VP8X" => {
++                if let Some(flags) = data.get(body) {
++                    scan.found.animated = flags & 2 != 0;
++                }
++                if let (Some(width), Some(height)) = (little(data, body + 4, 3), little(data, body + 7, 3)) {
++                    scan.size = (width + 1, height + 1);
++                }
++            },
++            b"VP8 " => {
++                if let (Some(width), Some(height)) = (little(data, body + 6, 2), little(data, body + 8, 2)) {
++                    (scan.size, still) = ((width & 0x3fff, height & 0x3fff), true);
++                }
++            },
++            b"VP8L" => {
++                if let Some(bits) = little(data, body + 1, 4) {
++                    (scan.size, still) = (((bits & 0x3fff) + 1, (bits >> 14 & 0x3fff) + 1), true);
++                }
++            },
++            b"ANIM" => {
++                if let Some(plays) = little(data, body + 4, 2) {
++                    scan.found.again = plays.checked_sub(1);
++                    scan.known = scan.found.animated;
++                }
++            },
++            _ => {},
++        }
++        // (Always an even count of bytes.)
++        let end = body.checked_add(length as usize)?.checked_add(length as usize & 1)?;
++        if end > data.len() {
++            break;
++        }
++        if kind == b"ANMF" {
++            frames += 1;
++        }
++        at = end;
++        scan.end = end;
++    }
++    let all = ended || data.len() >= whole;
++    if !scan.found.animated {
++        scan.known = still;
++        (scan.found.frames, scan.found.counted) = (1, true);
++    } else {
++        (scan.found.frames, scan.found.counted) = (frames, all);
++    }
++    // (Its decoder wants all of the file before the first frame.)
++    scan.there = if all { scan.found.frames } else { 0 };
++    Some(())
++}
++
++fn look_at_jpeg(data: &[u8], scan: &mut Scan) -> Option<()> {
++    begins(data, &[0xff, 0xd8])?;
++    let mut at = 2;
++    while let Some(byte) = data.get(at) {
++        // (Before a marker there may be any number of these.)
++        if *byte != 0xff {
++            return None;
++        }
++        let Some(marker) = data.get(at + 1) else { break };
++        match marker {
++            0xff => at += 1,
++            0x01 | 0xd0..=0xd8 => at += 2,
++            0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => {
++                if let (Some(height), Some(width)) = (big(data, at + 5, 2), big(data, at + 7, 2)) {
++                    (scan.size, scan.known) = ((width, height), true);
++                }
++                break;
++            },
++            // (Its end, or data, before anything was said about it.)
++            0xd9 | 0xda => return None,
++            _ => {
++                let Some(length) = big(data, at + 2, 2) else { break };
++                at += 2 + length as usize;
++            },
++        }
++    }
++    scan.there = u32::from(scan.known && data.ends_with(&[0xff, 0xd9]));
++    Some(())
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/lib.rs b/servo-pixels/lib.rs
+--- a/servo-pixels/lib.rs
++++ b/servo-pixels/lib.rs
+@@ -2,7 +2,13 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
++mod avif;
+ mod decoding;
++pub mod discard;
++pub mod foreign;
++pub mod frames;
++pub mod placeholder;
++pub mod stream;
+ mod snapshot;
+ 
+ use std::borrow::Cow;
+@@ -21,6 +27,8 @@
+ use servo_base::cross_process_instant::CrossProcessInstant;
+ use servo_base::generic_channel::GenericSharedMemory;
+ pub use snapshot::*;
++
++pub use crate::decoding::set_unread_rows_white;
+ use webrender_api::units::DeviceIntSize;
+ use webrender_api::{
+     ImageDescriptor, ImageDescriptorFlags, ImageFormat as WebRenderImageFormat, ImageKey,
+@@ -341,6 +349,158 @@
+     pub is_opaque: bool,
+ }
+ 
++/// (kweb) The decoded pixels of an image, shared by all clones of its [`RasterImage`].
++/// Given the file they were decoded from ([`ImagePixels::set_encoded`]), they can be let go
++/// of while nothing shows the image ([`discard`]) and are decoded again when asked for:
++/// a page of pictures kept every one decoded, 2 MB for a photo of 800x600, for as long
++/// as the page was open.
++#[derive(Clone)]
++pub struct ImagePixels(Arc<PixelsInner>);
++
++pub(crate) struct PixelsInner {
++    pixels: std::sync::Mutex<Option<Arc<Vec<u8>>>>,
++    encoded: std::sync::Mutex<Option<Arc<Vec<u8>>>>,
++    /// The size of the pixels, decoded.
++    len: usize,
++    /// When the pixels were last asked for: a picture that script draws (onto a canvas,
++    /// say) is in no display list, and is not idle for that ([`discard::IDLE_AFTER`]).
++    asked: std::sync::Mutex<Option<std::time::Instant>>,
++    /// For a large animated picture, of which these pixels are the first frame: where
++    /// the frames after it come from ([`stream`]).
++    stream: Option<Arc<stream::FrameStream>>,
++}
++
++impl ImagePixels {
++    pub fn new(pixels: Arc<Vec<u8>>) -> Self {
++        let len = pixels.len();
++        ImagePixels(Arc::new(PixelsInner {
++            pixels: std::sync::Mutex::new(Some(pixels)),
++            encoded: Default::default(),
++            len,
++            asked: Default::default(),
++            stream: None,
++        }))
++    }
++
++    /// The first frame of a large animated picture, with where its other frames come
++    /// from ([`stream`]).
++    pub fn new_streamed(first_frame: Arc<Vec<u8>>, stream: Arc<stream::FrameStream>) -> Self {
++        let len = first_frame.len();
++        ImagePixels(Arc::new(PixelsInner {
++            pixels: std::sync::Mutex::new(Some(first_frame)),
++            encoded: Default::default(),
++            len,
++            asked: Default::default(),
++            stream: Some(stream),
++        }))
++    }
++
++    /// Where the frames of a large animated picture come from as it plays; `None` for
++    /// a still picture and for an animation that is kept whole.
++    pub fn stream(&self) -> Option<&Arc<stream::FrameStream>> {
++        self.0.stream.as_ref()
++    }
++
++    /// The pixels, decoded again if they had been let go of.
++    pub fn get(&self) -> Arc<Vec<u8>> {
++        self.0.get()
++    }
++
++    pub fn len(&self) -> usize {
++        self.0.len
++    }
++
++    pub fn is_empty(&self) -> bool {
++        self.0.len == 0
++    }
++
++    /// Whether the pixels are decoded now.
++    pub fn is_present(&self) -> bool {
++        self.0.pixels.lock().unwrap_or_else(|e| e.into_inner()).is_some()
++    }
++
++    /// The file the pixels were decoded from, which lets them be let go of.
++    pub fn set_encoded(&self, encoded: Arc<Vec<u8>>) {
++        *self.0.encoded.lock().unwrap_or_else(|e| e.into_inner()) = Some(encoded);
++    }
++
++    /// The file the pixels were decoded from, if it was kept.
++    pub fn encoded(&self) -> Option<Arc<Vec<u8>>> {
++        self.0.encoded.lock().unwrap_or_else(|e| e.into_inner()).clone()
++    }
++
++    pub(crate) fn inner(&self) -> &Arc<PixelsInner> {
++        &self.0
++    }
++}
++
++impl PixelsInner {
++    pub(crate) fn get(&self) -> Arc<Vec<u8>> {
++        *self.asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
++        let mut pixels = self.pixels.lock().unwrap_or_else(|e| e.into_inner());
++        if let Some(pixels) = &*pixels {
++            return pixels.clone();
++        }
++        let encoded = self.encoded.lock().unwrap_or_else(|e| e.into_inner()).clone();
++        let decoded = encoded
++            .and_then(|encoded| load_from_memory(&encoded, CorsStatus::Safe))
++            .map(|image| image.bytes.get())
++            .filter(|decoded| decoded.len() == self.len)
++            .unwrap_or_else(|| {
++                error!("Could not decode an image again");
++                Arc::new(vec![0; self.len])
++            });
++        *pixels = Some(decoded.clone());
++        decoded
++    }
++
++    pub(crate) fn is_present(&self) -> bool {
++        self.pixels.lock().unwrap_or_else(|e| e.into_inner()).is_some()
++    }
++
++    pub(crate) fn last_asked(&self) -> Option<std::time::Instant> {
++        *self.asked.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    /// Lets the pixels go, if they can be decoded again.
++    pub(crate) fn let_go(&self) -> bool {
++        if self.encoded.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
++            return false;
++        }
++        self.pixels.lock().unwrap_or_else(|e| e.into_inner()).take();
++        true
++    }
++
++    pub(crate) fn can_let_go(&self) -> bool {
++        self.encoded.lock().unwrap_or_else(|e| e.into_inner()).is_some()
++    }
++
++    pub(crate) fn len(&self) -> usize {
++        self.len
++    }
++}
++
++impl malloc_size_of::MallocSizeOf for ImagePixels {
++    fn size_of(&self, _ops: &mut malloc_size_of::MallocSizeOfOps) -> usize {
++        let pixels = if self.is_present() { self.0.len } else { 0 };
++        let encoded = self.0.encoded.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |e| e.len());
++        pixels + encoded
++    }
++}
++
++/// The bytes of one frame of an image (see [`ImageFrameView`]).
++pub struct FrameBytes {
++    data: Arc<Vec<u8>>,
++    range: Range<usize>,
++}
++
++impl std::ops::Deref for FrameBytes {
++    type Target = [u8];
++    fn deref(&self) -> &[u8] {
++        &self.data[self.range.clone()]
++    }
++}
++
+ #[derive(Clone, MallocSizeOf)]
+ pub struct RasterImage {
+     pub metadata: ImageMetadata,
+@@ -348,8 +508,8 @@
+     pub id: Option<ImageKey>,
+     pub cors_status: CorsStatus,
+     pub load_time: Option<CrossProcessInstant>,
+-    #[conditional_malloc_size_of]
+-    pub bytes: Arc<Vec<u8>>,
++    /// (kweb) See [`ImagePixels`].
++    pub bytes: ImagePixels,
+     pub frames: Vec<ImageFrame>,
+     /// Whether or not all of the frames of this image are opaque.
+     pub is_opaque: bool,
+@@ -388,12 +548,14 @@
+     }
+ }
+ 
+-/// A non-owning reference to the data of an [ImageFrame]
++/// The data of an [ImageFrame]. (kweb: holding the pixels, which may have been decoded
++/// again for it; see [`ImagePixels`].)
+ pub struct ImageFrameView<'a> {
+     pub delay: Option<Duration>,
+-    pub bytes: &'a [u8],
++    pub bytes: FrameBytes,
+     pub width: u32,
+     pub height: u32,
++    pub _image: std::marker::PhantomData<&'a ()>,
+ }
+ 
+ impl ImageFrameView<'_> {
+@@ -410,9 +572,13 @@
+     fn frame_view<'image>(&'image self, frame: &ImageFrame) -> ImageFrameView<'image> {
+         ImageFrameView {
+             delay: frame.delay,
+-            bytes: self.bytes.get(frame.byte_range.clone()).unwrap(),
++            bytes: FrameBytes {
++                data: self.bytes.get(),
++                range: frame.byte_range.clone(),
++            },
+             width: frame.width,
+             height: frame.height,
++            _image: std::marker::PhantomData,
+         }
+     }
+ 
+@@ -443,7 +609,7 @@
+             size.cast(),
+             format,
+             alpha_mode,
+-            self.bytes.clone(),
++            self.bytes.get(),
+             self.frames[0].byte_range.clone(),
+         )
+     }
+@@ -468,16 +634,19 @@
+         let (format, data, should_animate) = match self.format {
+             PixelFormat::BGRA8 => (
+                 WebRenderImageFormat::BGRA8,
+-                GenericSharedMemory::from_arc_vec(self.bytes.clone()),
++                GenericSharedMemory::from_arc_vec(self.bytes.get()),
+                 self.should_animate(),
+             ),
+             PixelFormat::RGBA8 => (
+                 WebRenderImageFormat::RGBA8,
+-                GenericSharedMemory::from_arc_vec(self.bytes.clone()),
+-                self.should_animate(),
++                GenericSharedMemory::from_arc_vec(self.bytes.get()),
++                // (kweb) Of a picture whose frames are decoded as it plays there is
++                // nothing for the painter to keep: each frame is sent to it.
++                self.should_animate() && self.bytes.stream().is_none(),
+             ),
+             PixelFormat::RGB8 => {
+-                let frame_bytes = &self.bytes[frame.byte_range.clone()];
++                let all_bytes = self.bytes.get();
++                let frame_bytes = &all_bytes[frame.byte_range.clone()];
+                 let mut bytes = Vec::with_capacity(frame_bytes.len() / 3 * 4);
+                 for rgb in frame_bytes.chunks(3) {
+                     bytes.extend_from_slice(&[rgb[2], rgb[1], rgb[0], 0xff]);
+@@ -547,7 +716,7 @@
+             format: self.format,
+             id: self.id,
+             cors_status: self.cors_status,
+-            bytes: Arc::new(GenericSharedMemory::from_arc_vec(self.bytes.clone())),
++            bytes: Arc::new(GenericSharedMemory::from_arc_vec(self.bytes.get())),
+             frames: self.frames.clone(),
+             is_opaque: self.is_opaque,
+         })
+@@ -568,6 +737,27 @@
+ pub struct ImageMetadata {
+     pub width: u32,
+     pub height: u32,
++    /// (kweb) Whether that is the picture's own size.
++    #[serde(default)]
++    pub own_size: OwnSize,
++}
++
++/// (kweb) What of an [`ImageMetadata`]'s size is the picture's own. All of it, but for some SVG
++/// documents.
++#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, MallocSizeOf, PartialEq, Serialize)]
++pub enum OwnSize {
++    #[default]
++    Whole,
++    /// The picture has a shape and no size: an SVG document with a `viewBox` and neither a
++    /// width nor a height (as the files of icon sets are). `width` and `height` then say its
++    /// shape, in the units of its `viewBox`, and are no number of pixels: such a picture is as
++    /// large as what shows it makes it (the box it is the background of, the width there is
++    /// for an `<img>`), and was taken for one of 448 by 512 pixels where its `viewBox` said
++    /// `0 0 448 512`.
++    ShapeOnly,
++    /// An SVG document without a `viewBox` that doesn't say both its width and its height: it
++    /// has the one it says, if any, and no shape. The other is that of 300 by 150.
++    Sides { width: bool, height: bool },
+ }
+ 
+ // FIXME: Images must not be copied every frame. Instead we should atomically
+@@ -590,10 +780,21 @@
+                 return None;
+             };
+ 
++            // (kweb)
++            if format == ImageFormat::Gif &&
++                let Some(image) = decoding::decode_large_gif(cors_status, buffer)
++            {
++                return Some(image);
++            }
++
+             if image_decoder.is_animated() {
+                 decoding::decode_animated_image(cors_status, image_decoder.animated_decoder())
+             } else {
+-                decoding::decode_static_image(cors_status, image_decoder.decoder())
++                decoding::decode_static_image(
++                    cors_status,
++                    image_decoder.decoder(),
++                    (format == ImageFormat::Png).then_some(buffer),
++                )
+             }
+         },
+     }
+@@ -613,6 +814,9 @@
+         Ok(ImageFormat::Bmp)
+     } else if is_ico(buffer) {
+         Ok(ImageFormat::Ico)
++    } else if avif::is_avif(buffer) {
++        // (kweb) See `avif`.
++        Ok(ImageFormat::Avif)
+     } else {
+         Err("Image Format Not Supported")
+     }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/placeholder.rs b/servo-pixels/placeholder.rs
+--- a/servo-pixels/placeholder.rs
++++ b/servo-pixels/placeholder.rs
+@@ -0,0 +1,436 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) Canvas elements that show what an `OffscreenCanvas` draws.
++//!
++//! `canvas.transferControlToOffscreen()` makes the element a placeholder: from then on it
++//! shows the frames of the offscreen canvas, which most pages hand to a worker. The two
++//! know each other by a number only ([`PlaceholderId`]), which goes with the offscreen
++//! canvas wherever it is handed to; what belongs to the number is kept here.
++//!
++//! The offscreen canvas commits a frame at each rendering step of its own event loop,
++//! from the thread that draws (the canvas thread, the WebGL thread, or a script thread).
++//! The frame goes to the renderer straight from there, so it is on the screen also while
++//! the page's own script is busy. The element is told only of what it has to act on: a
++//! frame of another size, or every frame while something captures them. It never sees a
++//! frame half drawn: reading it (`drawImage`, `toDataURL`) reads the last one committed.
++//!
++//! With pages in processes of their own, all of this is in Kite's process, where the canvas
++//! and WebGL threads are; a page process only has the elements' side that is told
++//! ([`Element::tell`]), and asks for the rest.
++
++use std::collections::HashMap;
++use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
++
++use euclid::default::Size2D;
++use kweb_bridge::{Bytes, Order, Question, Role, caller, is_callers, role, theirs};
++use malloc_size_of_derive::MallocSizeOf;
++use serde::{Deserialize, Serialize};
++use servo_base::Epoch;
++use servo_base::generic_channel::GenericSharedMemory;
++use webrender_api::units::DeviceIntSize;
++use webrender_api::{ExternalImageData, ImageDescriptor, ImageDescriptorFlags, ImageFormat, ImageKey};
++
++use crate::{SharedSnapshot, Snapshot, SnapshotAlphaMode, SnapshotPixelFormat};
++
++/// What a placeholder and its offscreen canvas know each other by. (The second number is for
++/// nobody else to guess it: an offscreen canvas can be sent to a page in another process, so
++/// whose it is says nothing of who may draw.)
++#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize)]
++pub struct PlaceholderId(u64, u64);
++
++/// What the renderer is given of a frame.
++pub enum Shown {
++    /// Nothing new, and there will be nothing: what draws the frames is gone, and nobody is to
++    /// wait for one.
++    NoMore,
++    Raw(GenericSharedMemory),
++    External(ExternalImageData),
++}
++
++/// Reads the pixels of a frame that is a surface of the graphics card.
++pub type Read = Arc<dyn Fn() -> Option<Snapshot> + Send + Sync>;
++
++#[derive(Clone)]
++enum Picture {
++    /// Nothing is drawn: a canvas without an area, or a bitmap context given `null`.
++    Nothing,
++    Pixels(SharedSnapshot),
++    Surface(Read),
++}
++
++/// A frame as the offscreen canvas committed it.
++#[derive(Clone)]
++pub struct Frame {
++    /// The offscreen canvas's size when it was committed, which becomes the element's.
++    size: Size2D<u32>,
++    origin_clean: bool,
++    picture: Picture,
++}
++
++impl Frame {
++    pub fn size(&self) -> Size2D<u32> {
++        self.size
++    }
++
++    pub fn origin_is_clean(&self) -> bool {
++        self.origin_clean
++    }
++
++    /// Its pixels, `None` where the canvas has no area. May wait for the thread that drew
++    /// the frame, so not to be called from there.
++    pub fn read(&self) -> Option<Snapshot> {
++        let pixels = match &self.picture {
++            Picture::Nothing => None,
++            Picture::Pixels(snapshot) => Some(snapshot.to_owned()),
++            Picture::Surface(read) => read(),
++        };
++        pixels.or_else(|| (!self.size.is_empty()).then(|| Snapshot::cleared(self.size)))
++    }
++}
++
++/// The element's side.
++pub struct Element {
++    pub image_key: ImageKey,
++    pub size: Size2D<u32>,
++    /// Gives the renderer a picture for the element's image key; with an epoch, the one the
++    /// page's own frame waits for.
++    pub show: Box<dyn Fn(ImageKey, ImageDescriptor, Shown, Option<Epoch>) + Send>,
++    /// Tells the element that there is a frame it has to look at.
++    pub tell: Box<dyn Fn(PlaceholderId) + Send>,
++}
++
++struct Entry {
++    element: Element,
++    frame: Option<Frame>,
++    /// Whether the element wants to hear of every frame.
++    watched: bool,
++}
++
++static ENTRIES: LazyLock<Mutex<HashMap<PlaceholderId, Entry>>> = LazyLock::new(Default::default);
++
++fn entries() -> MutexGuard<'static, HashMap<PlaceholderId, Entry>> {
++    ENTRIES.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// How Kite's process gives the renderer a picture for the key of an element elsewhere.
++type Show = Box<dyn Fn(ImageKey, ImageDescriptor, Shown, Option<Epoch>) + Send + Sync>;
++static RENDERER: OnceLock<Show> = OnceLock::new();
++
++pub fn set_renderer(show: Show) {
++    let _ = RENDERER.set(show);
++    kweb_bridge::on_gone(|gone| {
++        let lost: Vec<_> = entries()
++            .extract_if(|id, _| kweb_bridge::process_of(id.0) == gone)
++            .collect();
++        drop(lost);
++    });
++}
++
++/// Pixels on their way between processes.
++#[derive(Deserialize, Serialize)]
++struct Carried {
++    size: Size2D<u32>,
++    format: SnapshotPixelFormat,
++    alpha_mode: SnapshotAlphaMode,
++    data: Bytes,
++}
++
++impl Carried {
++    fn of(snapshot: &Snapshot) -> Self {
++        Carried {
++            size: snapshot.size(),
++            format: snapshot.format(),
++            alpha_mode: snapshot.alpha_mode(),
++            data: Bytes(snapshot.as_raw_bytes().to_vec()),
++        }
++    }
++
++    fn snapshot(self) -> Option<Snapshot> {
++        let whole = self.size.cast::<usize>();
++        let length = whole.width.checked_mul(whole.height)?.checked_mul(4)?;
++        (self.data.0.len() == length)
++            .then(|| Snapshot::from_vec(self.size, self.format, self.alpha_mode, self.data.0))
++    }
++}
++
++/// (Questions, so that what the page does next by other channels finds it done.)
++static REGISTER: Question<(PlaceholderId, ImageKey, Size2D<u32>), ()> =
++    Question::with("placeholder canvas", |(id, image_key, size)| {
++        let element = Element {
++            image_key,
++            size,
++            show: Box::new(|key, descriptor, shown, epoch| {
++                if let Some(show) = RENDERER.get() {
++                    show(key, descriptor, shown, epoch);
++                }
++            }),
++            tell: Box::new(|id| TOLD.give_to_owner_of(id.0, id)),
++        };
++        entries().insert(id, Entry { element, frame: None, watched: false });
++    })
++        .only(|(id, key, _)| {
++            is_callers(id.0) &&
++                caller().is_none_or(|(process, _)| {
++                    theirs::has_thing(process, theirs::Thing::Image, theirs::packed(key.0.0, key.1))
++                })
++        });
++static UNREGISTER: Question<PlaceholderId, ()> =
++    Question::with("placeholder canvas gone", unregister)
++        .only(|id| is_callers(id.0));
++static WATCH: Question<(PlaceholderId, bool), ()> =
++    Question::with("watch placeholder canvas", |(id, watched)| watch(id, watched))
++        .only(|(id, _)| is_callers(id.0));
++/// The size of the last frame, whether script may read it, and whether anything is drawn.
++static FRAME: Question<PlaceholderId, Option<(Size2D<u32>, bool, bool)>> =
++    Question::with("placeholder canvas's frame", |id| {
++        let frame = frame(id)?;
++        let drawn = !matches!(frame.picture, Picture::Nothing);
++        Some((frame.size, frame.origin_clean, drawn))
++    });
++/// The pixels of the last frame, at the size that the page was told of.
++static READ: Question<(PlaceholderId, Size2D<u32>), Option<Carried>> =
++    Question::with_slow("read placeholder canvas", |(id, size)| {
++        // (A size a page can have been told: not one that takes all memory.)
++        (size.width.max(size.height) <= 65535 && size.area() <= 1 << 28).then_some(())?;
++        read_last(id, size).as_ref().map(Carried::of)
++    });
++static COMMIT: Question<(PlaceholderId, Size2D<u32>, bool, Option<Carried>), ()> =
++    Question::with("offscreen canvas's frame", |(id, size, origin_clean, pixels)| {
++        commit(id, size, origin_clean, pixels.and_then(Carried::snapshot))
++    });
++static TOLD: Order<PlaceholderId> = Order::new("placeholder canvas told", |id| {
++    if let Some(entry) = entries().get(&id) {
++        (entry.element.tell)(id);
++    }
++});
++
++/// What a page process has of this.
++pub fn known(known: &mut kweb_bridge::Known) {
++    known.orders.push(&TOLD);
++    known.heard.extend([
++        &REGISTER as &dyn kweb_bridge::AnyHeard,
++        &UNREGISTER,
++        &WATCH,
++        &FRAME,
++        &READ,
++        &COMMIT,
++    ]);
++}
++
++/// A picture of one transparent dot, for a canvas that nothing was drawn to.
++pub fn nothing() -> (ImageDescriptor, GenericSharedMemory) {
++    dot(false)
++}
++
++/// One dot, transparent or (`opaque`) black.
++fn dot(opaque: bool) -> (ImageDescriptor, GenericSharedMemory) {
++    (
++        descriptor(Size2D::new(1, 1), ImageFormat::RGBA8, opaque),
++        GenericSharedMemory::from_bytes(&[0, 0, 0, if opaque { 255 } else { 0 }]),
++    )
++}
++
++fn descriptor(size: Size2D<u32>, format: ImageFormat, opaque: bool) -> ImageDescriptor {
++    let mut flags = ImageDescriptorFlags::empty();
++    flags.set(ImageDescriptorFlags::IS_OPAQUE, opaque);
++    ImageDescriptor {
++        size: DeviceIntSize::new(size.width as i32, size.height as i32),
++        stride: None,
++        format,
++        offset: 0,
++        flags,
++    }
++}
++
++/// An element became a placeholder. The renderer has a picture for its key already.
++pub fn register(element: Element) -> PlaceholderId {
++    let id = PlaceholderId(kweb_bridge::next_id(), kweb_bridge::secret_number());
++    let (image_key, size) = (element.image_key, element.size);
++    entries().insert(id, Entry { element, frame: None, watched: false });
++    if role() == Role::Page {
++        REGISTER.ask((id, image_key, size));
++    }
++    id
++}
++
++/// The element is gone: nothing gives the renderer a picture for its key after this.
++pub fn unregister(id: PlaceholderId) {
++    let entry = entries().remove(&id);
++    // (Not under the lock: a frame may hold a channel's last sender.)
++    drop(entry);
++    if role() == Role::Page {
++        UNREGISTER.ask(id);
++    }
++}
++
++pub fn is_there(id: PlaceholderId) -> bool {
++    entries().contains_key(&id)
++}
++
++/// The last frame committed.
++pub fn frame(id: PlaceholderId) -> Option<Frame> {
++    if role() == Role::Page {
++        let (size, origin_clean, drawn) = FRAME.ask(id).flatten()?;
++        let picture = if drawn {
++            Picture::Surface(Arc::new(move || {
++                READ.ask((id, size)).flatten().and_then(Carried::snapshot)
++            }))
++        } else {
++            Picture::Nothing
++        };
++        return Some(Frame { size, origin_clean, picture });
++    }
++    let mut frame = entries().get(&id)?.frame.clone()?;
++    if let Picture::Surface(_) = frame.picture {
++        let size = frame.size;
++        frame.picture = Picture::Surface(Arc::new(move || read_last(id, size)));
++    }
++    Some(frame)
++}
++
++/// The pixels of the last frame, at this size.
++///
++/// Between asking for the frame and reading it, its context can end, with the worker that drew
++/// it: the WebGL thread puts the pixels in the surface's place then, and has no surface to read
++/// from when it comes to the reading. The frame can also be followed by one of another size, by
++/// a worker that sizes its canvas at every frame; the page has asked for its size already. (The
++/// page saw an empty canvas, once.)
++fn read_last(id: PlaceholderId, size: Size2D<u32>) -> Option<Snapshot> {
++    let mut before: Option<Read> = None;
++    loop {
++        let frame = entries().get(&id)?.frame.clone()?;
++        let snapshot = match frame.picture {
++            Picture::Nothing => return None,
++            Picture::Pixels(snapshot) => snapshot.to_owned(),
++            // (The same one as before: there is no other to be had.)
++            Picture::Surface(read) if before.as_ref().is_some_and(|before| Arc::ptr_eq(before, &read)) => return None,
++            Picture::Surface(read) => match read() {
++                Some(snapshot) => snapshot,
++                None => {
++                    before = Some(read);
++                    continue;
++                },
++            },
++        };
++        return Some(fitted(snapshot, size));
++    }
++}
++
++/// A picture of this size, with what there is of another one from the corner on.
++fn fitted(snapshot: Snapshot, size: Size2D<u32>) -> Snapshot {
++    let has = snapshot.size();
++    if has == size {
++        return snapshot;
++    }
++    let mut pixels = vec![0; size.area() as usize * 4];
++    let across = has.width.min(size.width) as usize * 4;
++    let rows = snapshot.as_raw_bytes().chunks_exact((has.width as usize * 4).max(1));
++    for (to, from) in pixels.chunks_exact_mut((size.width as usize * 4).max(1)).zip(rows) {
++        to[..across].copy_from_slice(&from[..across]);
++    }
++    let alpha_mode = match snapshot.alpha_mode() {
++        SnapshotAlphaMode::Opaque => SnapshotAlphaMode::Transparent { premultiplied: true },
++        alpha_mode => alpha_mode,
++    };
++    Snapshot::from_vec(size, snapshot.format(), alpha_mode, pixels)
++}
++
++/// Whether the element is to hear of every frame.
++pub fn watch(id: PlaceholderId, watched: bool) {
++    if role() == Role::Page {
++        WATCH.ask((id, watched));
++        return;
++    }
++    if let Some(entry) = entries().get_mut(&id) {
++        entry.watched = watched;
++    }
++}
++
++/// A frame of pixels, premultiplied in what the renderer gets of it. `None`: nothing is drawn.
++pub fn commit(id: PlaceholderId, size: Size2D<u32>, origin_clean: bool, pixels: Option<Snapshot>) {
++    let pixels = pixels.filter(|pixels| !pixels.size().is_empty() && !size.is_empty());
++    if role() == Role::Page {
++        COMMIT.ask((id, size, origin_clean, pixels.as_ref().map(Carried::of)));
++        return;
++    }
++    let Some(mut pixels) = pixels else {
++        return commit_nothing(id, size, origin_clean, false, None);
++    };
++    let opaque = !matches!(pixels.alpha_mode(), SnapshotAlphaMode::Transparent { .. });
++    if !opaque {
++        let format = pixels.format();
++        pixels.transform(SnapshotAlphaMode::Transparent { premultiplied: true }, format);
++    }
++    let format = match pixels.format() {
++        SnapshotPixelFormat::RGBA => ImageFormat::RGBA8,
++        SnapshotPixelFormat::BGRA => ImageFormat::BGRA8,
++    };
++    let descriptor = descriptor(pixels.size(), format, opaque);
++    // (The pixels are shared from here on, with the renderer too: no copy is made.)
++    let pixels = pixels.into_shared();
++    let whole = pixels.shared_memory();
++    let data = if whole.len() == pixels.data().len() {
++        whole
++    } else {
++        GenericSharedMemory::from_bytes(pixels.data())
++    };
++    commit_frame(id, Frame { size, origin_clean, picture: Picture::Pixels(pixels) }, descriptor, Shown::Raw(data), None);
++}
++
++/// Whatever drew for the page process on the graphics card (WebGPU) is gone. The renderer waits
++/// for none of its canvases any more. (The others of its canvases it waits for again with
++/// their next frame.)
++pub fn no_more_frames(process: u64) {
++    let entries = entries();
++    for (_, entry) in entries.iter().filter(|(id, _)| kweb_bridge::process_of(id.0) == process) {
++        let (descriptor, _) = nothing();
++        (entry.element.show)(entry.element.image_key, descriptor, Shown::NoMore, None);
++    }
++}
++
++/// A frame with nothing in it, which shows as black if it is of a canvas that has no
++/// transparency.
++pub fn commit_nothing(
++    id: PlaceholderId,
++    size: Size2D<u32>,
++    origin_clean: bool,
++    opaque: bool,
++    epoch: Option<Epoch>,
++) {
++    let (descriptor, data) = dot(opaque);
++    commit_frame(id, Frame { size, origin_clean, picture: Picture::Nothing }, descriptor, Shown::Raw(data), epoch);
++}
++
++/// A frame that is a surface of the graphics card, or in memory of another process (WebGPU),
++/// which `read` reads.
++pub fn commit_surface(
++    id: PlaceholderId,
++    size: Size2D<u32>,
++    origin_clean: bool,
++    descriptor: ImageDescriptor,
++    image: ExternalImageData,
++    read: Read,
++    epoch: Option<Epoch>,
++) {
++    let picture = if size.is_empty() { Picture::Nothing } else { Picture::Surface(read) };
++    commit_frame(id, Frame { size, origin_clean, picture }, descriptor, Shown::External(image), epoch);
++}
++
++fn commit_frame(id: PlaceholderId, frame: Frame, descriptor: ImageDescriptor, shown: Shown, epoch: Option<Epoch>) {
++    let mut entries = entries();
++    let Some(entry) = entries.get_mut(&id) else {
++        return;
++    };
++    // (Under the lock, so that the key is still the element's: it lets go of it only after
++    // it has unregistered.)
++    (entry.element.show)(entry.element.image_key, descriptor, shown, epoch);
++    let resized = std::mem::replace(&mut entry.element.size, frame.size) != frame.size;
++    let last = entry.frame.replace(frame);
++    if resized || entry.watched {
++        (entry.element.tell)(id);
++    }
++    std::mem::drop(entries);
++    drop(last);
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/snapshot.rs b/servo-pixels/snapshot.rs
+--- a/servo-pixels/snapshot.rs
++++ b/servo-pixels/snapshot.rs
+@@ -456,6 +456,20 @@
+         }
+     }
+ 
++    /// (kweb) How many bytes it holds that nobody else does.
++    pub fn own_bytes(&self) -> usize {
++        if Arc::strong_count(&self.data) == 1 { self.data.len() } else { 0 }
++    }
++
++    /// (kweb) Whether it has as many bytes as its size says: not known of one from a page
++    /// process.
++    pub fn is_whole(&self) -> bool {
++        let pixels = (self.size.width as usize).checked_mul(self.size.height as usize);
++        let bytes = self.byte_range.end.checked_sub(self.byte_range.start);
++        self.byte_range.end <= self.data.len() &&
++            pixels.and_then(|pixels| pixels.checked_mul(4)) == bytes
++    }
++
+     /// Returns snapshot with provided size that is black transparent alpha
+     pub fn cleared(size: Size2D<u32>) -> Self {
+         let length_in_bytes = size.area() as usize * 4;
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/stream.rs b/servo-pixels/stream.rs
+--- a/servo-pixels/stream.rs
++++ b/servo-pixels/stream.rs
+@@ -0,0 +1,412 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) Large animated pictures, decoded a frame at a time as they play.
++//!
++//! An animated picture was decoded whole when it arrived, every frame, and kept so for
++//! as long as its page was open: 4 bytes a pixel a frame. A GIF of 9 MB with 357 frames
++//! of 720x450 came to 463 MB, a screen recording of ten seconds at 1080p to 4.8 GB, and
++//! a page with a few of them (a subreddit about a desktop, say) to 14 GB.
++//!
++//! An animation whose frames come to more than [`KEPT_WHOLE`] keeps its first frame and
++//! its file instead (other browsers do the same; the size is Firefox's
++//! `image.animated.decode-on-demand.threshold-kb`). While it is drawn, a thread of its
++//! own decodes the frames in turn, [`AHEAD`] of the one shown, and whoever plays it asks
++//! for [`FrameStream::frame`] at each tick. A GIF's frames build on one another, so there
++//! is no going to a frame without the ones before it: when decoding does not keep up,
++//! the animation plays behind its clock, every frame late, and skips none. Nobody asking
++//! for [`IDLE`] ends the thread and lets go of the frames it had ready.
++//!
++//! The frames decoded as the animation plays are kept (unless [`set_keep_frames`] is off),
++//! within a budget for all pictures together ([`budget`]): once a loop has been decoded,
++//! the thread ends and the animation plays from memory, with no decoding at all. Decoding
++//! frame by frame cost a core's tenth for a GIF of 800x600 (QtWebEngine half of that), and
++//! pages with many GIFs (forums, image boards) are what would slow a computer down. A
++//! picture larger than a third of the budget is only ever streamed (the screen recordings
++//! of gigabytes); when the budget is spent, the frames of pictures not shown for
++//! [`UNSHOWN`] are let go for the new one, else the new one streams.
++
++use std::collections::VecDeque;
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
++use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
++use std::time::{Duration, Instant};
++
++use crate::rgba8_premultiply_inplace;
++
++/// An animation whose frames, decoded, come to no more than this is kept whole.
++pub const KEPT_WHOLE: usize = 20 * 1024 * 1024;
++
++/// How many frames past the one shown are decoded in advance.
++const AHEAD: usize = 3;
++
++/// How long the frames decoded in advance are kept while nobody asks for one.
++const IDLE: Duration = Duration::from_secs(3);
++
++/// Whether frames are kept once decoded (Kite's "tabs.keepAnimationFrames").
++static KEEP: AtomicBool = AtomicBool::new(true);
++
++/// What the frames kept come to, all pictures together.
++static USED: AtomicUsize = AtomicUsize::new(0);
++
++/// The pictures that keep frames, for letting go of those not shown.
++static KEEPERS: Mutex<Vec<Weak<FrameStream>>> = Mutex::new(Vec::new());
++
++/// How long a picture that keeps frames has not been shown before they may go for another.
++const UNSHOWN: Duration = Duration::from_secs(30);
++
++/// Keep the frames of animated pictures once decoded (on), or decode them anew at each loop
++/// (off: what is kept goes at once).
++pub fn set_keep_frames(keep: bool) {
++    KEEP.store(keep, Ordering::Relaxed);
++    if !keep {
++        let keepers: Vec<Arc<FrameStream>> = KEEPERS.lock().unwrap_or_else(|e| e.into_inner()).drain(..).filter_map(|w| w.upgrade()).collect();
++        for stream in keepers {
++            stream.let_go();
++        }
++    }
++}
++
++/// What the frames kept may come to: an eighth of the memory, a gigabyte at most.
++pub fn budget() -> usize {
++    static BUDGET: OnceLock<usize> = OnceLock::new();
++    *BUDGET.get_or_init(|| {
++        let total = std::fs::read_to_string("/proc/meminfo")
++            .ok()
++            .and_then(|info| {
++                let line = info.lines().find(|l| l.starts_with("MemTotal:"))?;
++                line.split_whitespace().nth(1)?.parse::<usize>().ok()
++            })
++            .map_or(4 << 30, |kb| kb * 1024);
++        (total / 8).min(1 << 30)
++    })
++}
++
++/// What the frames kept come to now, all pictures together.
++pub fn kept_total() -> usize {
++    USED.load(Ordering::Relaxed)
++}
++
++/// A picture's frames kept, by their place in the file.
++#[derive(Default)]
++struct Kept {
++    frames: Vec<Option<Arc<Vec<u8>>>>,
++    filled: usize,
++    /// What was taken of the budget for them (all frames'), 0 when none is kept.
++    reserved: usize,
++}
++
++impl Kept {
++    fn whole(&self) -> bool {
++        self.reserved > 0 && self.filled == self.frames.len()
++    }
++}
++
++pub struct FrameStream {
++    /// The file. Without one (a picture decoded for something that shows its first
++    /// frame only) there are no further frames.
++    encoded: Mutex<Option<Arc<Vec<u8>>>>,
++    /// The size of a frame, decoded; all are of the first one's size.
++    frame_len: usize,
++    /// The number of frames in the file.
++    count: usize,
++    state: Mutex<State>,
++    wake: Condvar,
++    kept: Mutex<Kept>,
++}
++
++impl Drop for FrameStream {
++    fn drop(&mut self) {
++        let reserved = std::mem::take(&mut self.kept.get_mut().unwrap_or_else(|e| e.into_inner()).reserved);
++        USED.fetch_sub(reserved, Ordering::Relaxed);
++    }
++}
++
++struct State {
++    /// The frames decoded and not shown yet, in turn. A frame's number counts on over
++    /// the loops of the animation: frame `number % count` of the file.
++    ready: VecDeque<(u64, Arc<Vec<u8>>)>,
++    /// The number of the frame handed out last.
++    shown: u64,
++    asked: Instant,
++    /// Whether the decoding thread is there.
++    running: bool,
++}
++
++impl FrameStream {
++    pub(crate) fn new(frame_len: usize, count: usize) -> Arc<Self> {
++        Arc::new(FrameStream {
++            encoded: Default::default(),
++            frame_len,
++            count,
++            state: Mutex::new(State {
++                ready: VecDeque::new(),
++                shown: 0,
++                asked: Instant::now(),
++                running: false,
++            }),
++            wake: Condvar::new(),
++            kept: Default::default(),
++        })
++    }
++
++    /// Takes the budget for keeping all frames, if it can be had (letting go of the frames of
++    /// pictures not shown for a while if need be). Whether the frames are to be kept.
++    fn reserve(self: &Arc<Self>) -> bool {
++        let total = self.frame_len.saturating_mul(self.count);
++        if self.kept.lock().unwrap_or_else(|e| e.into_inner()).reserved > 0 {
++            return true;
++        }
++        if !KEEP.load(Ordering::Relaxed) || total == 0 || total > budget() / 3 {
++            return false;
++        }
++        let take = || USED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| (used + total <= budget()).then_some(used + total)).is_ok();
++        if !take() {
++            self.let_go_of_unshown();
++            if !take() {
++                return false;
++            }
++        }
++        {
++            let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
++            kept.frames = vec![None; self.count];
++            kept.filled = 0;
++            kept.reserved = total;
++        }
++        let mut keepers = KEEPERS.lock().unwrap_or_else(|e| e.into_inner());
++        keepers.retain(|w| w.strong_count() > 0);
++        keepers.push(Arc::downgrade(self));
++        true
++    }
++
++    /// Lets go of the frames kept by pictures (not this one) that were not shown for a while.
++    fn let_go_of_unshown(self: &Arc<Self>) {
++        let keepers: Vec<Arc<FrameStream>> = KEEPERS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(|w| w.upgrade()).collect();
++        for stream in keepers {
++            if Arc::ptr_eq(&stream, self) {
++                continue;
++            }
++            let unshown = stream.state.lock().unwrap_or_else(|e| e.into_inner()).asked.elapsed() > UNSHOWN;
++            if unshown {
++                stream.let_go();
++            }
++        }
++    }
++
++    /// Lets go of the frames kept, and of the budget for them.
++    fn let_go(&self) {
++        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
++        let reserved = std::mem::take(&mut kept.reserved);
++        kept.frames = Vec::new();
++        kept.filled = 0;
++        drop(kept);
++        USED.fetch_sub(reserved, Ordering::Relaxed);
++    }
++
++    /// Keeps frame `at` of the file, if frames are kept.
++    fn keep(&self, at: usize, pixels: &Arc<Vec<u8>>) -> bool {
++        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
++        if kept.reserved == 0 || at >= kept.frames.len() {
++            return false;
++        }
++        if kept.frames[at].is_none() {
++            kept.frames[at] = Some(pixels.clone());
++            kept.filled += 1;
++        }
++        kept.whole()
++    }
++
++    /// The file the frames are decoded from.
++    pub fn set_encoded(&self, encoded: Arc<Vec<u8>>) {
++        *self.encoded.lock().unwrap_or_else(|e| e.into_inner()) = Some(encoded);
++    }
++
++    pub fn has_encoded(&self) -> bool {
++        self.encoded.lock().unwrap_or_else(|e| e.into_inner()).is_some()
++    }
++
++    /// How much the frames decoded in advance, and those kept, come to now.
++    pub fn held(&self) -> usize {
++        let ready = self.state.lock().unwrap_or_else(|e| e.into_inner()).ready.len();
++        let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner()).filled;
++        (ready + kept) * self.frame_len
++    }
++
++    /// The frame to show when the animation's clock is at frame `index`: the latest one
++    /// decoded that is not past it. `None` when that is the frame handed out before
++    /// (nothing newer is decoded yet, or the clock has not moved on).
++    pub fn frame(self: &Arc<Self>, index: usize) -> Option<Arc<Vec<u8>>> {
++        if self.count < 2 || !self.has_encoded() {
++            return None;
++        }
++        let count = self.count as u64;
++        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
++        state.asked = Instant::now();
++        // The clock's frame, at or after the one shown: the animation only goes on.
++        let wanted = state.shown + (index as u64 % count + count - state.shown % count) % count;
++        // A whole loop kept: the clock's frame, from memory.
++        {
++            let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
++            if kept.whole() {
++                if wanted == state.shown {
++                    return None;
++                }
++                state.shown = wanted;
++                state.ready.clear();
++                return kept.frames[(wanted % count) as usize].clone();
++            }
++        }
++        let mut found = None;
++        while state.ready.front().is_some_and(|(number, _)| *number <= wanted) {
++            found = state.ready.pop_front();
++        }
++        if let Some((number, _)) = &found {
++            state.shown = *number;
++        }
++        if !state.running {
++            state.running = true;
++            let stream = self.clone();
++            let from = state.shown + 1;
++            let started = std::thread::Builder::new()
++                .name("ImageFrames".into())
++                .spawn(move || stream.decode_from(from));
++            if started.is_err() {
++                state.running = false;
++            }
++        }
++        drop(state);
++        self.wake.notify_all();
++        found.map(|(_, pixels)| pixels)
++    }
++
++    /// The decoding thread: frame `from` and the ones after it, while they are asked for.
++    fn decode_from(self: Arc<Self>, from: u64) {
++        let Some(encoded) = self.encoded.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
++            self.state.lock().unwrap_or_else(|e| e.into_inner()).running = false;
++            return;
++        };
++        let count = self.count as u64;
++        let keeping = self.reserve();
++        let mut frames = None;
++        // The number of the frame the decoder gives next.
++        let mut number = from - from % count;
++        loop {
++            {
++                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
++                loop {
++                    if state.asked.elapsed() > IDLE {
++                        state.ready.clear();
++                        state.running = false;
++                        return;
++                    }
++                    if state.ready.len() < AHEAD {
++                        break;
++                    }
++                    state = self
++                        .wake
++                        .wait_timeout(state, Duration::from_millis(500))
++                        .unwrap_or_else(|e| e.into_inner())
++                        .0;
++                }
++            }
++            if frames.is_none() {
++                frames = crate::decoding::frames_of(encoded.clone());
++            }
++            let Some(decoder) = frames.as_mut() else {
++                self.state.lock().unwrap_or_else(|e| e.into_inner()).running = false;
++                return;
++            };
++            let at_start = number % count == 0;
++            let frame = match decoder.next() {
++                Some(Ok(frame)) => frame,
++                // The end of the file, or of what can be read of it: from the start
++                // again, as the next loop (a file with nothing to read ends this).
++                _ => {
++                    if at_start {
++                        self.state.lock().unwrap_or_else(|e| e.into_inner()).running = false;
++                        return;
++                    }
++                    number += count - number % count;
++                    frames = None;
++                    continue;
++                },
++            };
++            let mut pixels = frame.into_buffer().into_raw();
++            let this = number;
++            number += 1;
++            if number % count == 0 {
++                frames = None;
++            }
++            if pixels.len() != self.frame_len || (this < from && !keeping) {
++                continue;
++            }
++            // Premultiplied, as the frames of an animation kept whole are.
++            rgba8_premultiply_inplace(&mut pixels);
++            let pixels = Arc::new(pixels);
++            // (A whole loop kept: the animation plays from memory, this thread is done.)
++            if keeping && self.keep((this % count) as usize, &pixels) {
++                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
++                state.ready.clear();
++                state.running = false;
++                return;
++            }
++            if this < from {
++                continue;
++            }
++            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
++            if this > state.shown {
++                state.ready.push_back((this, pixels));
++            }
++        }
++    }
++}
++
++/// The delays of the frames of a GIF, read from its blocks without decoding a pixel,
++/// with the size of its canvas: how many frames there are and how much they come to,
++/// known before any is decoded. `None` for what is no GIF or has no frame.
++pub(crate) fn gif_frames(file: &[u8]) -> Option<((u32, u32), Vec<Duration>)> {
++    if file.len() < 13 || !(file.starts_with(b"GIF87a") || file.starts_with(b"GIF89a")) {
++        return None;
++    }
++    let size = (
++        u16::from_le_bytes([file[6], file[7]]) as u32,
++        u16::from_le_bytes([file[8], file[9]]) as u32,
++    );
++    let table = |flags: u8| if flags & 0x80 != 0 { 3 * (2usize << (flags & 7)) } else { 0 };
++    // Past a run of sub-blocks, each with its length before it, to the empty one.
++    let past_blocks = |mut at: usize| -> Option<usize> {
++        loop {
++            let len = *file.get(at)? as usize;
++            at += 1 + len;
++            if len == 0 {
++                return Some(at);
++            }
++        }
++    };
++    let mut at = 13 + table(file[10]);
++    let mut delays = Vec::new();
++    let mut delay = Duration::ZERO;
++    while let Some(&block) = file.get(at) {
++        match block {
++            // An image: its place and size, a colour table perhaps, the code size, data.
++            0x2C => {
++                let Some(&flags) = file.get(at + 9) else { break };
++                let Some(next) = past_blocks(at + 10 + table(flags) + 1) else { break };
++                delays.push(delay);
++                delay = Duration::ZERO;
++                at = next;
++            },
++            // An extension; the graphic control one has the delay of the image after it.
++            0x21 => {
++                if file.get(at + 1) == Some(&0xF9) && file.get(at + 2) == Some(&4) {
++                    let (Some(&low), Some(&high)) = (file.get(at + 4), file.get(at + 5)) else { break };
++                    delay = Duration::from_millis(u16::from_le_bytes([low, high]) as u64 * 10);
++                }
++                let Some(next) = past_blocks(at + 2) else { break };
++                at = next;
++            },
++            _ => break,
++        }
++    }
++    (!delays.is_empty()).then_some((size, delays))
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pixels/tests/pixels.rs b/servo-pixels/tests/pixels.rs
+--- a/servo-pixels/tests/pixels.rs
++++ b/servo-pixels/tests/pixels.rs
+@@ -77,7 +77,7 @@
+     let rgb = encode_png(&[10, 20, 30, 40, 50, 60], 2, ExtendedColorType::Rgb8);
+     let rgb = load_from_memory(&rgb, CorsStatus::Safe).expect("encoded PNG decodes");
+     assert!(rgb.is_opaque, "an image without alpha is opaque");
+-    assert_eq!(*rgb.bytes, [10, 20, 30, 255, 40, 50, 60, 255]);
++    assert_eq!(*rgb.bytes.get(), [10, 20, 30, 255, 40, 50, 60, 255]);
+ 
+     let [r, g, b, a] = [200, 100, 50, 128];
+     let rgba = encode_png(&[r, g, b, a, 1, 2, 3, 255], 2, ExtendedColorType::Rgba8);
+@@ -87,7 +87,7 @@
+         "an image with a translucent pixel is not opaque"
+     );
+     assert_eq!(
+-        *rgba.bytes,
++        *rgba.bytes.get(),
+         [
+             multiply_u8_color(r, a),
+             multiply_u8_color(g, a),

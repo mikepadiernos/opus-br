@@ -1,0 +1,1814 @@
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/Cargo.toml b/servo-paint/Cargo.toml
+--- a/servo-paint/Cargo.toml
++++ b/servo-paint/Cargo.toml
+@@ -188,3 +188,7 @@
+     "cfg(llvm_pgo)",
+     "cfg(ohos_mock)",
+ ]
++
++[dependencies.pixels]
++version = "=0.9.0"
++package = "servo-pixels"
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/glide.rs b/servo-paint/glide.rs
+--- a/servo-paint/glide.rs
++++ b/servo-paint/glide.rs
+@@ -0,0 +1,166 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) Scrolls the renderer makes by itself: see `paint_api::ScrollGlide`. Script says
++//! how far a box is to go, or how fast while a key is held; the renderer moves it a part
++//! of the way with every frame and tells script where it is, as it does for the wheel.
++//! Servo's keys jumped, and a scroll that glided was stepped by the script thread.
++
++use std::time::Instant;
++
++use paint_api::ScrollGlide;
++use servo_base::id::{PipelineId, WebViewId};
++use webrender_api::ExternalScrollId;
++use webrender_api::units::LayoutVector2D;
++
++
++/// How fast what is left of a glide goes: after this many seconds 1/e of it is left.
++/// (A fifth of the rest with every frame at sixty a second, as the Vim keys' own
++/// scrolling had it.)
++const EASE_SECONDS: f32 = 0.067;
++
++struct Glide {
++    webview_id: WebViewId,
++    pipeline_id: PipelineId,
++    external_scroll_id: ExternalScrollId,
++    /// Where it is to come to rest, if it is on its way somewhere: a place, not what is
++    /// left to go, so that it ends there to the pixel whatever the steps came to.
++    to: Option<LayoutVector2D>,
++    /// Pixels a second, for as long as a key is held.
++    velocity: LayoutVector2D,
++    /// Where the box was when the hold began.
++    held_from: LayoutVector2D,
++    last_frame: Instant,
++}
++
++/// What a glide moves its box by in one frame.
++pub(crate) struct GlideStep {
++    pub webview_id: WebViewId,
++    pub pipeline_id: PipelineId,
++    pub external_scroll_id: ExternalScrollId,
++    pub delta: LayoutVector2D,
++}
++
++#[derive(Default)]
++pub(crate) struct ScrollGlides {
++    glides: Vec<Glide>,
++}
++
++impl ScrollGlides {
++    /// Script asks for a glide of this box, or changes or stops the one it has. `now`:
++    /// where the box is.
++    pub(crate) fn ask(
++        &mut self,
++        webview_id: WebViewId,
++        pipeline_id: PipelineId,
++        external_scroll_id: ExternalScrollId,
++        glide: ScrollGlide,
++        now: LayoutVector2D,
++    ) {
++        if let ScrollGlide::Stop = glide {
++            self.stop(webview_id, external_scroll_id);
++            return;
++        }
++        let index = self
++            .glides
++            .iter()
++            .position(|g| g.webview_id == webview_id && g.external_scroll_id == external_scroll_id)
++            .unwrap_or_else(|| {
++                self.glides.push(Glide {
++                    webview_id,
++                    pipeline_id,
++                    external_scroll_id,
++                    to: None,
++                    velocity: LayoutVector2D::zero(),
++                    held_from: now,
++                    last_frame: Instant::now(),
++                });
++                self.glides.len() - 1
++            });
++        let entry = &mut self.glides[index];
++        match glide {
++            // (On from where it is heading: taps in quick succession each count.)
++            ScrollGlide::By(delta) => entry.to = Some(entry.to.unwrap_or(now) + delta),
++            ScrollGlide::To(place) => entry.to = Some(place),
++            ScrollGlide::Hold(velocity) => {
++                if entry.velocity == LayoutVector2D::zero() {
++                    entry.held_from = entry.to.unwrap_or(now);
++                }
++                entry.velocity = velocity;
++            },
++            ScrollGlide::Release(at_least) => {
++                // Where the hold did not get as far as `at_least` from where it began,
++                // the box goes on to there.
++                let heading = entry.to.unwrap_or(now);
++                let end = |at_least: f32, from: f32, heading: f32| {
++                    if at_least.abs() > (heading - from).abs() { from + at_least } else { heading }
++                };
++                let to = LayoutVector2D::new(
++                    end(at_least.x, entry.held_from.x, heading.x),
++                    end(at_least.y, entry.held_from.y, heading.y),
++                );
++                entry.velocity = LayoutVector2D::zero();
++                entry.to = (to != now).then_some(to);
++            },
++            ScrollGlide::Stop => {},
++        }
++    }
++
++    pub(crate) fn stop(&mut self, webview_id: WebViewId, external_scroll_id: ExternalScrollId) {
++        self.glides
++            .retain(|g| !(g.webview_id == webview_id && g.external_scroll_id == external_scroll_id));
++    }
++
++    pub(crate) fn stop_in(&mut self, webview_id: WebViewId) {
++        self.glides.retain(|g| g.webview_id != webview_id);
++    }
++
++    /// A frame begins: what each glide moves its box by, given where the box is now.
++    /// Those that have arrived are dropped (after their last step), and those whose box
++    /// is gone.
++    pub(crate) fn steps(
++        &mut self,
++        offset_of: impl Fn(WebViewId, PipelineId, ExternalScrollId) -> Option<LayoutVector2D>,
++    ) -> Vec<GlideStep> {
++        let now = Instant::now();
++        let mut steps = Vec::with_capacity(self.glides.len());
++        self.glides.retain_mut(|glide| {
++            let Some(offset) = offset_of(glide.webview_id, glide.pipeline_id, glide.external_scroll_id)
++            else {
++                return false;
++            };
++            let seconds = (now - glide.last_frame).as_secs_f32().min(0.1);
++            glide.last_frame = now;
++            let held = glide.velocity * seconds;
++            let mut delta = held;
++            if let Some(to) = glide.to {
++                let left = to - offset;
++                let mut eased = left * (1. - (-seconds / EASE_SECONDS).exp());
++                if (left - eased).square_length() < 0.25 {
++                    // There: exactly, and (unless a key is held) it is over.
++                    eased = left;
++                    glide.to = None;
++                } else {
++                    glide.to = Some(to + held);
++                }
++                delta += eased;
++            }
++            if delta != LayoutVector2D::zero() {
++                steps.push(GlideStep {
++                    webview_id: glide.webview_id,
++                    pipeline_id: glide.pipeline_id,
++                    external_scroll_id: glide.external_scroll_id,
++                    delta,
++                });
++            }
++            glide.to.is_some() || glide.velocity != LayoutVector2D::zero()
++        });
++        steps
++    }
++
++    /// Whether any glide is under way.
++    pub(crate) fn any(&self) -> bool {
++        !self.glides.is_empty()
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/lib.rs b/servo-paint/lib.rs
+--- a/servo-paint/lib.rs
++++ b/servo-paint/lib.rs
+@@ -21,6 +21,8 @@
+ #[macro_use]
+ mod tracing;
+ 
++mod glide;
++mod old_page;
+ mod paint;
+ mod painter;
+ mod pinch_zoom;
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/old_page.rs b/servo-paint/old_page.rs
+--- a/servo-paint/old_page.rs
++++ b/servo-paint/old_page.rs
+@@ -0,0 +1,127 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! (kweb) The page before stays on the screen until the page that follows it has something to
++//! show.
++//!
++//! A new page is put in the place of the old one as soon as its document is made, and paints
++//! nothing until its style sheets are there. Servo showed an empty white page meanwhile, at
++//! every change of page. Here the view keeps the picture it has: the painter asks for no
++//! painting until there is a frame with the first painting of the new page in it. Input goes to
++//! the new page all the while, as before. As in Chromium the old page stays no longer than four
++//! seconds (the address is the new page's already); a page that has a display list and nothing
++//! in it is given half a second to fill itself.
++
++use std::cell::Cell;
++use std::rc::Rc;
++use std::time::{Duration, Instant};
++
++use embedder_traits::EventLoopWaker;
++
++use crate::refresh_driver::TimerRefreshDriver;
++
++/// While the new page has sent no display list.
++pub(crate) const WITHOUT_A_LIST: Duration = Duration::from_secs(4);
++/// Once it has sent one with nothing in it.
++pub(crate) const WITH_AN_EMPTY_LIST: Duration = Duration::from_millis(500);
++
++#[derive(Clone, Copy, PartialEq)]
++enum State {
++    /// What is shown is the page that is there.
++    Gone,
++    /// The new page has painted nothing yet.
++    Stays,
++    /// The first painting of the new page has come: it is in the next frame that is made.
++    GoesWithNextFrame,
++    /// It is in the last of this many frames that are being made.
++    GoesAfter(usize),
++}
++
++pub(crate) struct OldPage {
++    state: Cell<State>,
++    until: Cell<Option<Instant>>,
++    event_loop_waker: Box<dyn EventLoopWaker>,
++    timer: Rc<TimerRefreshDriver>,
++}
++
++impl OldPage {
++    pub(crate) fn new(
++        event_loop_waker: Box<dyn EventLoopWaker>,
++        timer: Rc<TimerRefreshDriver>,
++    ) -> Self {
++        Self {
++            state: Cell::new(State::Gone),
++            until: Cell::new(None),
++            event_loop_waker,
++            timer,
++        }
++    }
++
++    pub(crate) fn is_shown(&self) -> bool {
++        self.state.get() != State::Gone
++    }
++
++    /// The old page stays, for `most` at the longest.
++    pub(crate) fn stay(&self, most: Duration) {
++        self.state.set(State::Stays);
++        self.until.set(Some(Instant::now() + most));
++        self.wake_after(most);
++    }
++
++    /// The new page has a display list with nothing in it.
++    pub(crate) fn new_page_is_empty(&self) {
++        if self.state.get() != State::Stays {
++            return;
++        }
++        let until = Instant::now() + WITH_AN_EMPTY_LIST;
++        if self.until.get().is_none_or(|before| before > until) {
++            self.until.set(Some(until));
++            self.wake_after(WITH_AN_EMPTY_LIST);
++        }
++    }
++
++    pub(crate) fn new_page_has_painted(&self) {
++        if self.state.get() == State::Stays {
++            self.state.set(State::GoesWithNextFrame);
++        }
++    }
++
++    /// A frame is asked for, the last of `pending` that are being made.
++    pub(crate) fn frame_asked_for(&self, pending: usize) {
++        if self.state.get() == State::GoesWithNextFrame {
++            self.state.set(State::GoesAfter(pending));
++        }
++    }
++
++    /// A frame has been made. Returns whether the old page goes with it.
++    pub(crate) fn frame_made(&self) -> bool {
++        match self.state.get() {
++            State::GoesAfter(frames) if frames <= 1 => self.go(),
++            State::GoesAfter(frames) => {
++                self.state.set(State::GoesAfter(frames - 1));
++                false
++            },
++            _ => false,
++        }
++    }
++
++    /// Returns whether the old page was shown until now.
++    pub(crate) fn go(&self) -> bool {
++        self.until.set(None);
++        self.state.replace(State::Gone) != State::Gone
++    }
++
++    pub(crate) fn has_stayed_too_long(&self) -> bool {
++        self.is_shown() && self.until.get().is_none_or(|until| Instant::now() >= until)
++    }
++
++    fn wake_after(&self, duration: Duration) {
++        let waker = self.event_loop_waker.clone_box();
++        // (A little later, so that the time is over when the event loop looks.)
++        self.timer.queue_timer(
++            duration + Duration::from_millis(5),
++            Box::new(move || waker.wake()),
++        );
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/painter.rs b/servo-paint/painter.rs
+--- a/servo-paint/painter.rs
++++ b/servo-paint/painter.rs
+@@ -3,6 +3,8 @@
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+ use std::cell::{Cell, LazyCell};
++#[cfg(feature = "webgpu")]
++use std::cell::RefCell;
+ use std::collections::hash_map::Entry;
+ use std::rc::Rc;
+ use std::sync::Arc;
+@@ -58,6 +60,7 @@
+ use wr_malloc_size_of::MallocSizeOfOps;
+ 
+ use crate::Paint;
++use crate::old_page::{self, OldPage};
+ use crate::paint::{RepaintReason, WebRenderDebugOption};
+ use crate::refresh_driver::{AnimationRefreshDriverObserver, BaseRefreshDriver};
+ use crate::render_notifier::RenderNotifier;
+@@ -98,6 +101,9 @@
+     /// A [`RefreshDriverObserver`] for WebView content animations.
+     animation_refresh_driver_observer: Rc<AnimationRefreshDriverObserver>,
+ 
++    /// (kweb) The scrolls the renderer is making by itself (`glide.rs`).
++    pub(crate) scroll_glides: crate::glide::ScrollGlides,
++
+     /// The WebRender [`RenderApi`] interface used to communicate with WebRender.
+     pub(crate) webrender_api: RenderApi,
+ 
+@@ -122,6 +128,10 @@
+     /// `ScriptThread` display list construction.
+     pub(crate) frame_delayer: FrameDelayer,
+ 
++    /// (kweb) What is made of the pictures of WebGPU's canvases.
++    #[cfg(feature = "webgpu")]
++    drawn_of_webgpu: Rc<RefCell<webgpu::kite::Drawn>>,
++
+     /// The channel on which messages can be sent to the constellation.
+     embedder_to_constellation_sender: Sender<EmbedderToConstellationMessage>,
+ 
+@@ -135,6 +145,17 @@
+ 
+     /// A counter used to generate new property binding keys for [`WebView`]s.
+     property_binding_key_counter: Cell<u64>,
++
++    /// (kweb) See [`CursorRefresh`].
++    cursor_refresh: CursorRefresh,
++
++    /// (kweb) Whether the root display list that the renderer has gives it the
++    /// transforms of the views as values that may change (while a view is zoomed by
++    /// pinching), not as fixed ones: see [`Self::any_pinch_zoom`].
++    root_transforms_may_change: Cell<bool>,
++
++    /// (kweb) The page before stays on the screen until the new one has something to show.
++    old_page: OldPage,
+ }
+ 
+ impl Drop for Painter {
+@@ -149,6 +170,9 @@
+         if let Some(renderer) = self.webrender_renderer.take() {
+             renderer.deinit();
+         }
++        // (kweb)
++        #[cfg(feature = "webgpu")]
++        self.drawn_of_webgpu.borrow_mut().end(&*self.webrender_gl);
+     }
+ }
+ 
+@@ -178,10 +202,13 @@
+         }
+ 
+         #[cfg(feature = "webgpu")]
+-        external_image_handlers.set_handler(
+-            Box::new(webgpu::WebGpuExternalImages::new(paint.webgpu_image_map())),
+-            WebRenderImageHandlerType::WebGpu,
+-        );
++        let drawn_of_webgpu = {
++            let images = webgpu::WebGpuExternalImages::new(webrender_gl.clone());
++            let drawn = images.drawn();
++            external_image_handlers
++                .set_handler(Box::new(images), WebRenderImageHandlerType::WebGpu);
++            drawn
++        };
+ 
+         WindowGLContext::initialize_image_handler(&mut external_image_handlers);
+ 
+@@ -261,6 +288,13 @@
+                 render_backend_hooks: Some(Box::new(BoostWebRenderThread)),
+                 scene_builder_hooks: Some(Box::new(BoostWebRenderThread)),
+                 shared_font_namespace: Some(painter_id.into()),
++                // (kweb) Its threads are named after it: which painter one of them was, when
++                // it has panicked.
++                renderer_id: painter_id
++                    .to_string()
++                    .rsplit(' ')
++                    .next()
++                    .and_then(|number| number.parse().ok()),
+                 ..Default::default()
+             },
+             None,
+@@ -286,18 +320,33 @@
+             screenshot_taker: Default::default(),
+             refresh_driver,
+             animation_refresh_driver_observer,
++            scroll_glides: Default::default(),
+             webrender_renderer: Some(webrender_renderer),
+             webrender_api,
+             webrender_document,
+             webrender_gl,
+             last_mouse_move_position: None,
+             frame_delayer: Default::default(),
++            #[cfg(feature = "webgpu")]
++            drawn_of_webgpu,
+             animation_image_cache: FxHashMap::default(),
+             web_content_animator: WebContentAnimator::new(
+                 paint.event_loop_waker.clone_box(),
+                 (*timer_refresh_driver).clone(),
+             ),
+             property_binding_key_counter: Default::default(),
++            root_transforms_may_change: Cell::new(false),
++            old_page: OldPage::new(
++                paint.event_loop_waker.clone_box(),
++                (*timer_refresh_driver).clone(),
++            ),
++            cursor_refresh: CursorRefresh {
++                event_loop_waker: paint.event_loop_waker.clone_box(),
++                timer_refresh_driver: (*timer_refresh_driver).clone(),
++                last: Cell::new(None),
++                scheduled: Cell::new(false),
++                due: Default::default(),
++            },
+         };
+         painter.assert_gl_framebuffer_complete();
+         painter.clear_background();
+@@ -311,8 +360,47 @@
+         PropertyBindingKey::<T>::new(value)
+     }
+ 
++    /// (kweb) Whether a view that is shown is zoomed by pinching.
++    ///
++    /// The transform of a view, from the page's pixels to the screen's, is the
++    /// screen's scale and the page zoom, and the pinch zoom on top. Servo gave it to
++    /// the renderer always as a value that may change, so that pinching need not send
++    /// the display list again. The renderer takes such a transform for none when it
++    /// puts things on whole pixels: with a screen scaled by one and a quarter, every
++    /// box was put on whole pixels of the page and then moved to the next pixel of
++    /// the screen, a clip with round corners was not moved, and a round picture lost
++    /// a sliver to a straight edge at its side (Reddit's avatars at their left and
++    /// top). Unless a view is being pinched the transform is given as the fixed
++    /// thing it is, and the renderer puts everything on the screen's pixels in one
++    /// step.
++    fn any_pinch_zoom(&self) -> bool {
++        self.webview_renderers.values().any(|webview_renderer| {
++            !webview_renderer.hidden() &&
++                webview_renderer.pinch_zoom().transform() != euclid::Transform2D::identity()
++        })
++    }
++
++    /// (kweb) The view shows what there is of the page that is there now.
++    fn let_old_page_go(&self) {
++        if self.old_page.go() {
++            self.set_needs_repaint(RepaintReason::NewWebRenderFrame);
++        }
++    }
++
+     pub(crate) fn perform_updates(&mut self) {
++        // (kweb) While the page before is on the screen nothing is painted, and it is painting
++        // that has the new page's animation callbacks run (it may well build itself in one).
++        if self.old_page.has_stayed_too_long() {
++            self.let_old_page_go();
++        } else if self.old_page.is_shown() && self.needs_repaint() {
++            let refresh_driver = self.refresh_driver.clone();
++            if refresh_driver.notify_will_paint(self) {
++                self.needs_repaint.set(RepaintReason::empty());
++            }
++        }
++
+         let mut need_zoom = false;
++        let scroll_glides = &mut self.scroll_glides;
+         let scroll_offset_updates: Vec<_> = self
+             .webview_renderers
+             .values_mut()
+@@ -320,10 +408,21 @@
+                 let (zoom, scroll_result) = webview_renderer
+                     .process_pending_scroll_and_pinch_zoom_events(&self.webrender_api);
+                 need_zoom = need_zoom || (zoom == PinchZoomResult::DidPinchZoom);
++                // (kweb) The wheel or a finger moved something: that wins over a scroll
++                // of the renderer's own in that webview.
++                if scroll_result.is_some() {
++                    scroll_glides.stop_in(webview_renderer.id);
++                }
+                 scroll_result
+             })
+             .collect();
++        let mut scroll_offset_updates = scroll_offset_updates;
++        scroll_offset_updates.extend(self.advance_scroll_glides());
+ 
++        // (kweb) A cursor refresh held back to its time (`CursorRefresh`).
++        if self.cursor_refresh.take_due() {
++            self.refresh_cursor();
++        }
+         let dynamic_properties_updated =
+             self.web_content_animator.update(&self.webview_renderers) || need_zoom;
+         self.maybe_send_scroll_and_dynamic_property_updates_transaction(
+@@ -436,6 +535,8 @@
+                     let size = self.rendering_context.size2d().to_i32();
+                     renderer.render(size, 0 /* buffer_age */).ok();
+                 }
++                #[cfg(feature = "webgpu")]
++                self.drawn_of_webgpu.borrow_mut().tidy(&*self.webrender_gl);
+             }
+         );
+ 
+@@ -610,6 +711,7 @@
+     pub(crate) fn generate_frame(&self, transaction: &mut Transaction, reason: RenderReasons) {
+         transaction.generate_frame(0, true /* present */, false /* tracked */, reason);
+         self.pending_frames.set(self.pending_frames.get() + 1);
++        self.old_page.frame_asked_for(self.pending_frames.get());
+     }
+ 
+     pub(crate) fn hit_test_at_point_with_api_and_document(
+@@ -631,6 +733,7 @@
+                     pipeline_id,
+                     point_in_viewport: Point2D::from_untyped(item.point_in_viewport.to_untyped()),
+                     external_scroll_id,
++                    may_cancel_wheel: item.tag.1 != 0,
+                 }
+             })
+             .collect()
+@@ -648,7 +751,9 @@
+     fn add_dynamic_properties_to_transaction(&self, transaction: &mut Transaction) {
+         transaction.reset_dynamic_properties();
+         let colors = self.web_content_animator.values(&self.webview_renderers);
+-        let transforms: Vec<_> = self
++        // (kweb) Boxes animated by their transform or opacity alone.
++        let (bound_transforms, floats) = self.web_content_animator.bound_values(&self.webview_renderers);
++        let mut transforms: Vec<_> = self
+             .webview_renderers
+             .values()
+             .filter_map(|webview_renderer| {
+@@ -661,9 +766,10 @@
+                 })
+             })
+             .collect();
++        transforms.extend(bound_transforms);
+         transaction.append_dynamic_properties(DynamicProperties {
+             transforms,
+-            floats: Vec::new(),
++            floats,
+             colors,
+         });
+     }
+@@ -691,6 +797,8 @@
+ 
+         let root_clip_id = builder.define_clip_rect(root_reference_frame, viewport_rect);
+         let clip_chain_id = builder.define_clip_chain(None, [root_clip_id]);
++        let may_change = self.any_pinch_zoom();
++        self.root_transforms_may_change.set(may_change);
+         for webview_renderer in self.webview_renderers.values() {
+             if webview_renderer.hidden() {
+                 continue;
+@@ -700,10 +808,15 @@
+             };
+ 
+             let transform = webview_renderer.root_transform();
+-            let property_binding = PropertyBinding::Binding(
+-                webview_renderer.pinch_zoom_property_binding_key(),
+-                transform,
+-            );
++            // (kweb: see `any_pinch_zoom`.)
++            let property_binding = if may_change {
++                PropertyBinding::Binding(
++                    webview_renderer.pinch_zoom_property_binding_key(),
++                    transform,
++                )
++            } else {
++                PropertyBinding::Value(transform)
++            };
+ 
+             let webview_reference_frame = builder.push_reference_frame(
+                 LayoutPoint::zero(),
+@@ -794,7 +907,13 @@
+ 
+         let mut transaction = Transaction::new();
+         if dynamic_properties_updated {
+-            self.add_dynamic_properties_to_transaction(&mut transaction);
++            // (kweb) A pinch that begins or has come back to no zoom at all: the root
++            // display list is sent with the other kind of transform.
++            if self.any_pinch_zoom() != self.root_transforms_may_change.get() {
++                self.send_root_pipeline_display_list_in_transaction(&mut transaction);
++            } else {
++                self.add_dynamic_properties_to_transaction(&mut transaction);
++            }
+         }
+ 
+         for update in scroll_offset_updates {
+@@ -838,6 +957,9 @@
+ 
+     pub(crate) fn decrement_pending_frames(&self) {
+         self.pending_frames.set(self.pending_frames.get() - 1);
++        if self.old_page.frame_made() {
++            self.set_needs_repaint(RepaintReason::NewWebRenderFrame);
++        }
+     }
+ 
+     pub(crate) fn report_memory(&self) -> MemoryReport {
+@@ -880,10 +1002,41 @@
+             return;
+         };
+ 
++        let before = webview_renderer.root_pipeline_id;
+         webview_renderer.set_frame_tree(frame_tree);
++
++        // (kweb) Another page, and one that has shown nothing yet: see `old_page.rs`. (Of
++        // several views in one window each would need its own picture.)
++        let page = frame_tree.pipeline.id;
++        if before.is_some_and(|before| before != page) {
++            let details = webview_renderer.pipelines.get(&page);
++            let has_list = details.is_some_and(|details| details.viewport_scale.is_some());
++            let has_painted = details
++                .is_some_and(|details| details.first_paint_metric != PaintMetricState::Waiting);
++            if has_painted || webview_renderer.hidden() || self.webview_renderers.len() != 1 {
++                self.let_old_page_go();
++            } else {
++                self.old_page.stay(if has_list {
++                    old_page::WITH_AN_EMPTY_LIST
++                } else {
++                    old_page::WITHOUT_A_LIST
++                });
++            }
++        }
+         self.send_root_pipeline_display_list();
+     }
+ 
++    /// (kweb) See `PaintMessage::WheelListenerMayCancel`.
++    pub(crate) fn wheel_listener_may_cancel(
++        &mut self,
++        webview_id: WebViewId,
++        pipeline_id: PipelineId,
++    ) {
++        if let Some(webview_renderer) = self.webview_renderers.get_mut(&webview_id) {
++            webview_renderer.wheel_listener_may_cancel(pipeline_id);
++        }
++    }
++
+     pub(crate) fn set_throttled(
+         &mut self,
+         webview_id: WebViewId,
+@@ -928,6 +1081,8 @@
+             let mut transaction = Transaction::new();
+             transaction.remove_pipeline(pipeline_id.into());
+             self.send_transaction(transaction);
++            // (kweb) It draws no pictures any more.
++            pixels::discard::set_drawn(discard_owner(pipeline_id.into()), Default::default());
+         }
+     }
+ 
+@@ -967,6 +1122,10 @@
+             return;
+         };
+ 
++        // (kweb) The page puts the box somewhere: a scroll of the renderer's own of that
++        // box is over.
++        self.scroll_glides.stop(webview_id, external_scroll_id);
++
+         let Some(offset) = pipeline_details
+             .scroll_tree
+             .set_scroll_offset_for_node_with_external_scroll_id(
+@@ -994,6 +1153,86 @@
+         self.send_transaction(transaction);
+     }
+ 
++    /// (kweb) A scroll the renderer makes by itself is asked for, changed or stopped:
++    /// see `glide.rs`.
++    pub(crate) fn glide_scroll(
++        &mut self,
++        webview_id: WebViewId,
++        pipeline_id: PipelineId,
++        external_scroll_id: webrender_api::ExternalScrollId,
++        glide: paint_api::ScrollGlide,
++    ) {
++        let now = self
++            .webview_renderers
++            .get(&webview_id)
++            .and_then(|renderer| renderer.pipelines.get(&pipeline_id))
++            .and_then(|pipeline| pipeline.scroll_tree.scroll_offset(external_scroll_id));
++        let Some(now) = now else {
++            return;
++        };
++        self.scroll_glides.ask(webview_id, pipeline_id, external_scroll_id, glide, now);
++        if self.scroll_glides.any() {
++            self.refresh_driver.wake_at_next_frame();
++        }
++    }
++
++    /// (kweb) The event loop turns: if a frame has begun since the last step, every
++    /// scroll of the renderer's own goes its part, and the next frame's start wakes the
++    /// loop again for as long as one is under way. (Not from a frame observer: those
++    /// are only told when the embedder paints, and a step too small to show brought no
++    /// painting, and so no further step.) What was scrolled.
++    fn advance_scroll_glides(&mut self) -> Vec<ScrollResult> {
++        if !self.scroll_glides.any() || self.refresh_driver.waiting_to_wake() {
++            return Vec::new();
++        }
++        let renderers = &self.webview_renderers;
++        let steps = self.scroll_glides.steps(|webview_id, pipeline_id, external_scroll_id| {
++            renderers
++                .get(&webview_id)?
++                .pipelines
++                .get(&pipeline_id)?
++                .scroll_tree
++                .scroll_offset(external_scroll_id)
++        });
++        let mut results = Vec::new();
++        for step in steps {
++            let scrolled = self
++                .webview_renderers
++                .get_mut(&step.webview_id)
++                .and_then(|renderer| {
++                    let pipeline = renderer.pipelines.get_mut(&step.pipeline_id)?;
++                    let (external_scroll_id, offset) = pipeline.scroll_tree.scroll_node_or_ancestor(
++                        step.external_scroll_id,
++                        webrender_api::ScrollLocation::Delta(step.delta),
++                        ScrollType::InputEvents,
++                    )?;
++                    renderer.send_scroll_positions_to_layout_for_pipeline(
++                        step.pipeline_id,
++                        external_scroll_id,
++                    );
++                    Some(ScrollResult {
++                        hit_test_result: PaintHitTestResult {
++                            pipeline_id: step.pipeline_id,
++                            point_in_viewport: Default::default(),
++                            external_scroll_id,
++                            may_cancel_wheel: false,
++                        },
++                        external_scroll_id,
++                        offset,
++                    })
++                });
++            match scrolled {
++                Some(result) => results.push(result),
++                // (At its end, or gone: nothing more to do for this one.)
++                None => self.scroll_glides.stop(step.webview_id, step.external_scroll_id),
++            }
++        }
++        if self.scroll_glides.any() {
++            self.refresh_driver.wake_at_next_frame();
++        }
++        results
++    }
++
+     pub(crate) fn scroll_viewport_by_delta(
+         &mut self,
+         webview_id: WebViewId,
+@@ -1054,6 +1293,27 @@
+             return warn!("Could not find WebView for incoming display list");
+         };
+ 
++        // (kweb) A list has the frames it says it has, and no others: those it says have been
++        // looked at (`servo-constellation/gate.rs`).
++        let (image_keys, frames) = drawn_in(&built_display_list);
++        if let Some(frame) = frames
++            .iter()
++            .find(|frame| !display_list_info.iframes.contains_key(*frame))
++        {
++            return log::error!("A display list shows {frame:?} and does not say so");
++        }
++
++        // (kweb) The pictures this pipeline draws now: the decoded pixels of those that
++        // nothing draws may be let go of (`pixels::discard`).
++        pixels::discard::set_drawn(
++            discard_owner(display_list_info.pipeline_id.into()),
++            image_keys,
++        );
++        // (A page that came into a tab already hidden: hidden from now.)
++        if webview_renderer.hidden() {
++            pixels::discard::set_hidden(&[discard_owner(display_list_info.pipeline_id.into())], true);
++        }
++
+         let old_scale = webview_renderer.device_pixels_per_page_pixel();
+         let pipeline_id = display_list_info.pipeline_id;
+         let details = webview_renderer.ensure_pipeline_details(pipeline_id.into());
+@@ -1061,7 +1321,12 @@
+         details.install_new_scroll_tree_and_iframes(
+             display_list_info.scroll_tree,
+             display_list_info.iframes,
++            &display_list_info.scrolled_by_script,
+         );
++        // (As in `scroll_node_by_delta`.)
++        for id in &display_list_info.scrolled_by_script {
++            self.scroll_glides.stop(webview_id, *id);
++        }
+         details.viewport_scale = Some(display_list_info.viewport_details.hidpi_scale_factor);
+ 
+         let epoch = display_list_info.epoch.into();
+@@ -1075,6 +1340,8 @@
+                 PaintMetricState::Seen(epoch, first_reflow, display_list_info.paint_timing_info);
+         }
+ 
++        let has_painted = details.first_paint_metric != PaintMetricState::Waiting;
++
+         if details.first_contentful_paint_metric == PaintMetricState::Waiting &&
+             display_list_info
+                 .paint_timing_report
+@@ -1101,11 +1368,20 @@
+ 
+         details.animations.handle_new_display_list(
+             display_list_info.caret_property_binding,
++            display_list_info.caret_rect,
+             &self.web_content_animator,
+         );
+ 
+         let mut transaction = Transaction::new();
+         let is_root_pipeline = Some(pipeline_id.into()) == webview_renderer.root_pipeline_id;
++        // (kweb) See `old_page.rs`.
++        if is_root_pipeline {
++            if has_painted {
++                self.old_page.new_page_has_painted();
++            } else {
++                self.old_page.new_page_is_empty();
++            }
++        }
+         if is_root_pipeline && old_scale != webview_renderer.device_pixels_per_page_pixel() {
+             self.send_root_pipeline_display_list_in_transaction(&mut transaction);
+         }
+@@ -1113,6 +1389,47 @@
+         transaction.set_display_list(epoch, (pipeline_id, built_display_list));
+ 
+         self.update_transaction_with_all_scroll_offsets(&mut transaction);
++        // (kweb) WebRender keeps the values last sent for property bindings over those a
++        // display list has: those of this pipeline were let go of above.
++        self.add_dynamic_properties_to_transaction(&mut transaction);
++        self.send_transaction(transaction);
++    }
++
++    /// (kweb) New values for the property bindings of a pipeline's display list: given to
++    /// WebRender with the other dynamic properties; script's frame request draws them.
++    pub(crate) fn update_animated_values(
++        &mut self,
++        webview_id: WebViewId,
++        pipeline_id: PipelineId,
++        transforms: Vec<(u64, webrender_api::units::LayoutTransform)>,
++        opacities: Vec<(u64, f32)>,
++    ) {
++        let Some(webview_renderer) = self.webview_renderers.get_mut(&webview_id) else {
++            return;
++        };
++        let details = webview_renderer.ensure_pipeline_details(pipeline_id);
++        // (The copy of the scroll tree here, for hit tests and scrolling, has them too.)
++        for (key, transform) in &transforms {
++            let frames: Vec<_> = details
++                .scroll_tree
++                .nodes
++                .iter()
++                .enumerate()
++                .filter(|(_, node)| {
++                    matches!(&node.info, paint_api::display_list::SpatialTreeNodeInfo::ReferenceFrame(info)
++                        if info.binding == Some(*key))
++                })
++                .map(|(index, _)| index)
++                .collect();
++            for index in frames {
++                details
++                    .scroll_tree
++                    .set_reference_frame_transform(servo_base::id::ScrollTreeNodeId { index }, (*transform).into());
++            }
++        }
++        details.animations.set_bound_values(transforms, opacities);
++        let mut transaction = Transaction::new();
++        self.add_dynamic_properties_to_transaction(&mut transaction);
+         self.send_transaction(transaction);
+     }
+ 
+@@ -1160,8 +1477,40 @@
+ 
+     pub(crate) fn update_images(&mut self, updates: SmallVec<[ImageUpdate; 1]>) {
+         let mut txn = Transaction::new();
++        let mut put_back = false;
++        let mut canvas_frame = false;
+         for update in updates {
+             match update {
++                // (kweb)
++                ImageUpdate::PutBackImage(key, description, data) => {
++                    txn.add_image(
++                        key,
++                        description,
++                        self.serializable_image_data_to_image_data_maybe_caching(key, data, false),
++                        None,
++                    );
++                    put_back = true;
++                },
++                // (kweb)
++                ImageUpdate::UpdateVideoFrame(key, description, data) => {
++                    txn.update_image(key, description, data.into(), &DirtyRect::All);
++                    // (kweb) A new picture of the page only for a video that is drawn:
++                    // one off the page, or never put in it (thelibre.news's issue has a
++                    // 1080p loop that plays out of sight), had the whole page painted
++                    // anew for each of its frames, and everything else waited.
++                    if pixels::discard::drawn_anywhere(key) {
++                        put_back = true;
++                    }
++                },
++                // (kweb)
++                ImageUpdate::UpdateCanvasFrame(key, description, data) => {
++                    txn.update_image(key, description, data.into(), &DirtyRect::All);
++                    canvas_frame |= pixels::discard::drawn_anywhere(key);
++                },
++                // (kweb)
++                ImageUpdate::NoMoreFrames(key) => {
++                    self.frame_delayer.update_image(key, Epoch(u32::MAX));
++                },
+                 ImageUpdate::AddImage(key, description, data, is_animated_image) => {
+                     txn.add_image(
+                         key,
+@@ -1179,9 +1528,18 @@
+                     self.frame_delayer.delete_image(key);
+                     self.animation_image_cache.remove(&key);
+                 },
++                // (kweb)
++                ImageUpdate::AddSnapshotImage(key) => {
++                    txn.add_snapshot_image(webrender_api::SnapshotImageKey(key));
++                },
++                ImageUpdate::DeleteSnapshotImage(key) => {
++                    txn.delete_snapshot_image(webrender_api::SnapshotImageKey(key));
++                },
+                 ImageUpdate::UpdateImage(key, desc, data, epoch) => {
+-                    if let Some(epoch) = epoch {
+-                        self.frame_delayer.update_image(key, epoch);
++                    if let Some(epoch) = epoch &&
++                        self.frame_delayer.update_image(key, epoch)
++                    {
++                        canvas_frame |= pixels::discard::drawn_anywhere(key);
+                     }
+                     txn.update_image(key, desc, data.into(), &DirtyRect::All)
+                 },
+@@ -1190,6 +1548,10 @@
+                         error!("Could not find image key in image cache.");
+                         continue;
+                     };
++                    if !paint_api::is_within(&desc, image.len()) {
++                        error!("A picture of an animation that is not there: {desc:?}");
++                        continue;
++                    }
+                     txn.update_image(
+                         image_key,
+                         desc,
+@@ -1213,9 +1575,17 @@
+ 
+             self.screenshot_taker
+                 .prepare_screenshot_requests_for_render(&*self);
++        } else if put_back || canvas_frame {
++            self.generate_frame(&mut txn, RenderReasons::RESOURCE_UPDATE);
+         }
+ 
+         self.send_transaction(txn);
++        // (kweb) A frame drawn while a picture was let go of left it out of the scene
++        // altogether (a hidden tab's, shown again before its pictures were decoded): a new
++        // frame alone doesn't bring it back, a new scene does.
++        if put_back {
++            self.send_root_pipeline_display_list();
++        }
+     }
+ 
+     pub(crate) fn delay_new_frames_for_canvas(
+@@ -1262,8 +1632,17 @@
+ 
+         let mut transaction = Transaction::new();
+ 
++        // (kweb) A made-up oblique face comes as a bit among the flags.
++        let synthetic_italics = if flags.contains(paint_api::SYNTHETIC_OBLIQUE) {
++            webrender_api::SyntheticItalics::enabled()
++        } else {
++            webrender_api::SyntheticItalics::disabled()
++        };
++        let mut flags = flags;
++        flags.remove(paint_api::SYNTHETIC_OBLIQUE);
+         let font_instance_options = FontInstanceOptions {
+             flags,
++            synthetic_italics,
+             ..Default::default()
+         };
+         transaction.add_font_instance(
+@@ -1359,6 +1738,14 @@
+         if !webview_renderer.set_hidden(hidden) {
+             return Ok(());
+         }
++        // (kweb) A tab in the background lets go of its pictures after a while.
++        let owners: Vec<u64> = webview_renderer
++            .pipelines
++            .keys()
++            .map(|pipeline_id| discard_owner((*pipeline_id).into()))
++            .collect();
++        pixels::discard::set_hidden(&owners, hidden);
++        self.let_old_page_go();
+         self.send_root_pipeline_display_list();
+         Ok(())
+     }
+@@ -1400,6 +1787,8 @@
+             error!("Failed to make the rendering context current: {error:?}");
+         }
+         self.rendering_context.resize(new_size);
++        // (kweb) The picture of the page before has the old size.
++        self.let_old_page_go();
+ 
+         let new_size = Size2D::new(new_size.width as f32, new_size.height as f32);
+         let new_viewport_rect = Rect::from(new_size).to_box2d();
+@@ -1508,6 +1897,8 @@
+             return;
+         };
+ 
++        // (kweb) It is of the page that is there now, and is taken as that is painted.
++        self.let_old_page_go();
+         let rect = rect.map(|rect| rect.as_device_rect(webview.device_pixels_per_page_pixel()));
+         self.screenshot_taker
+             .request_screenshot(webview_id, rect, callback);
+@@ -1552,7 +1943,7 @@
+     }
+ 
+     pub(crate) fn handle_new_webrender_frame_ready(&self, repaint_needed: bool) {
+-        if repaint_needed {
++        if repaint_needed && self.cursor_refresh.now_or_later() {
+             self.refresh_cursor()
+         }
+ 
+@@ -1570,7 +1961,7 @@
+     }
+ 
+     pub(crate) fn webviews_needing_repaint(&self) -> Vec<WebViewId> {
+-        if self.needs_repaint() {
++        if self.needs_repaint() && !self.old_page.is_shown() {
+             self.webview_renderers
+                 .values()
+                 .map(|webview_renderer| webview_renderer.id)
+@@ -1613,22 +2004,29 @@
+     /// A list of pipelines that should be notified when we are no longer waiting for
+     /// canvas images.
+     waiting_pipelines: FxHashSet<PipelineId>,
++    /// (kweb) Canvases whose graphics process had ended (their last epoch is the highest there
++    /// is), and that draw again: nothing waited for the frame that is still to come.
++    late: FxHashSet<ImageKey>,
+ }
+ 
+ impl FrameDelayer {
+     pub(crate) fn delete_image(&mut self, image_key: ImageKey) {
++        self.late.remove(&image_key);
+         self.image_epochs.remove(&image_key);
+         self.pending_canvas_images.remove(&image_key);
+     }
+ 
+-    pub(crate) fn update_image(&mut self, image_key: ImageKey, epoch: Epoch) {
++    /// (kweb) Whether it needs a frame of its own.
++    pub(crate) fn update_image(&mut self, image_key: ImageKey, epoch: Epoch) -> bool {
+         self.image_epochs.insert(image_key, epoch);
++        let late = self.late.remove(&image_key);
+         let Entry::Occupied(entry) = self.pending_canvas_images.entry(image_key) else {
+-            return;
++            return late;
+         };
+         if *entry.get() <= epoch {
+             entry.remove();
+         }
++        false
+     }
+ 
+     pub(crate) fn add_delay(
+@@ -1638,6 +2036,10 @@
+         image_keys: Vec<ImageKey>,
+     ) {
+         for image_key in image_keys.into_iter() {
++            if self.image_epochs.get(&image_key) == Some(&Epoch(u32::MAX)) {
++                self.late.insert(image_key);
++                continue;
++            }
+             // If we've already seen the necessary epoch for this image, do not
+             // start waiting for it.
+             if self
+@@ -1719,3 +2121,111 @@
+ 
+     fn deregister(&self) {}
+ }
++
++/// (kweb) The owner of a pipeline's display list for `pixels::discard`.
++fn discard_owner(pipeline_id: WebRenderPipelineId) -> u64 {
++    ((pipeline_id.0 as u64) << 32) | pipeline_id.1 as u64
++}
++
++/// (kweb) The image keys that a display list draws: pictures, repeated ones, borders made
++/// of one and image masks.
++fn drawn_in(
++    display_list: &BuiltDisplayList,
++) -> (std::collections::HashSet<ImageKey>, Vec<WebRenderPipelineId>) {
++    use webrender_api::{BorderDetails, DisplayItem, NinePatchBorderSource};
++    let mut keys = std::collections::HashSet::new();
++    let mut frames = Vec::new();
++    let mut iter = display_list.iter();
++    while let Some(item) = iter.next() {
++        match item.item() {
++            DisplayItem::Image(image) => {
++                keys.insert(image.image_key);
++            },
++            DisplayItem::RepeatingImage(image) => {
++                keys.insert(image.image_key);
++            },
++            // (kweb) A video's frame in YUV: its planes.
++            DisplayItem::YuvImage(image) => match image.yuv_data {
++                webrender_api::YuvData::PlanarYCbCr(y, u, v) => keys.extend([y, u, v]),
++                webrender_api::YuvData::NV12(y, uv) |
++                webrender_api::YuvData::P010(y, uv) |
++                webrender_api::YuvData::NV16(y, uv) => keys.extend([y, uv]),
++                webrender_api::YuvData::InterleavedYCbCr(key) => {
++                    keys.insert(key);
++                },
++            },
++            DisplayItem::Border(border) => {
++                if let BorderDetails::NinePatch(nine_patch) = &border.details &&
++                    let NinePatchBorderSource::Image(key, _) = nine_patch.source
++                {
++                    keys.insert(key);
++                }
++            },
++            DisplayItem::ImageMaskClip(clip) => {
++                keys.insert(clip.image_mask.image);
++            },
++            DisplayItem::Iframe(frame) => frames.push(frame.pipeline_id),
++            _ => {},
++        }
++    }
++    (keys, frames)
++}
++
++/// (kweb) The cursor under a pointer that has not moved is asked of the page again
++/// when what is shown changes (a page that moves under the pointer changes the
++/// cursor). Servo asked at every new frame: the page's thread then ran a hit test,
++/// building the stacking context tree for it when the frame had made it stale, at
++/// every frame of anything that moves (a spinner, a video's controls), 144 times a
++/// second on a 144 Hz screen; on YouTube's start page about a sixth of that
++/// thread's time (2026-12-13). As Chromium (its fake mouse move after a layout): at
++/// most every 100 ms, and once more after the last change.
++struct CursorRefresh {
++    event_loop_waker: Box<dyn embedder_traits::EventLoopWaker>,
++    timer_refresh_driver: Rc<crate::refresh_driver::TimerRefreshDriver>,
++    /// When the cursor was last asked for.
++    last: Cell<Option<std::time::Instant>>,
++    /// A refresh held back is waiting for its timer.
++    scheduled: Cell<bool>,
++    /// The timer has gone off: the refresh is to be done at the event loop's next turn.
++    due: Arc<std::sync::atomic::AtomicBool>,
++}
++
++impl CursorRefresh {
++    const INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
++
++    /// Whether to refresh now; if not, a refresh is held back for when the interval is
++    /// over.
++    fn now_or_later(&self) -> bool {
++        let now = std::time::Instant::now();
++        match self.last.get() {
++            Some(last) if now.duration_since(last) < Self::INTERVAL => {
++                if !self.scheduled.replace(true) {
++                    let due = self.due.clone();
++                    let waker = self.event_loop_waker.clone_box();
++                    self.timer_refresh_driver.queue_timer(
++                        Self::INTERVAL - now.duration_since(last),
++                        Box::new(move || {
++                            due.store(true, std::sync::atomic::Ordering::Relaxed);
++                            waker.wake();
++                        }),
++                    );
++                }
++                false
++            },
++            _ => {
++                self.last.set(Some(now));
++                true
++            },
++        }
++    }
++
++    /// Whether a refresh held back is due now.
++    fn take_due(&self) -> bool {
++        if !self.due.swap(false, std::sync::atomic::Ordering::Relaxed) {
++            return false;
++        }
++        self.scheduled.set(false);
++        self.last.set(Some(std::time::Instant::now()));
++        true
++    }
++}
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/paint.rs b/servo-paint/paint.rs
+--- a/servo-paint/paint.rs
++++ b/servo-paint/paint.rs
+@@ -3,7 +3,7 @@
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+ use std::cell::{Cell, Ref, RefCell, RefMut};
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ use std::env;
+ use std::fs::create_dir_all;
+ use std::rc::Rc;
+@@ -23,7 +23,7 @@
+ use log::{debug, warn};
+ use paint_api::rendering_context::RenderingContext;
+ use paint_api::{
+-    PaintMessage, PaintProxy, PainterSurfmanDetails, PainterSurfmanDetailsMap,
++    ImageUpdate, PaintMessage, PaintProxy, PainterSurfmanDetails, PainterSurfmanDetailsMap,
+     WebRenderExternalImageIdManager, WebViewTrait,
+ };
+ use profile_traits::mem::{
+@@ -47,8 +47,6 @@
+ use webgl::WebGLComm;
+ #[cfg(feature = "webgl")]
+ use webgl::webgl_thread::WebGLContextBusyMap;
+-#[cfg(feature = "webgpu")]
+-use webgpu::canvas_context::WebGpuExternalImageMap;
+ use webrender::{CaptureBits, MemoryReport};
+ use webrender_api::units::{DevicePixel, DevicePoint, DeviceRect};
+ use webrender_api::{FontInstanceKey, FontKey, ImageKey};
+@@ -163,9 +161,6 @@
+     #[cfg(feature = "webxr")]
+     webxr_main_thread: RefCell<webxr::MainThreadRegistry>,
+ 
+-    /// An map of external images shared between all `WebGpuExternalImages`.
+-    #[cfg(feature = "webgpu")]
+-    webgpu_image_map: std::cell::OnceCell<WebGpuExternalImageMap>,
+ }
+ 
+ /// Why we need to be repainted. This is used for debugging.
+@@ -191,6 +186,39 @@
+     }
+ }
+ 
++/// (kweb) Takes the frames of videos out of `messages` that another frame of the same video
++/// follows. (Not over anything else that is said of that image.)
++fn keep_the_last_video_frames(messages: &mut [PaintMessage]) {
++    let mut followed = HashSet::new();
++    for message in messages.iter_mut().rev() {
++        let PaintMessage::UpdateImages(_, updates) = message else {
++            continue;
++        };
++        let mut index = updates.len();
++        while index > 0 {
++            index -= 1;
++            match &updates[index] {
++                ImageUpdate::UpdateVideoFrame(key, ..) => {
++                    if !followed.insert(*key) {
++                        updates.remove(index);
++                    }
++                },
++                ImageUpdate::AddImage(key, ..) |
++                ImageUpdate::DeleteImage(key) |
++                ImageUpdate::AddSnapshotImage(key) |
++                ImageUpdate::DeleteSnapshotImage(key) |
++                ImageUpdate::UpdateImage(key, ..) |
++                ImageUpdate::UpdateImageForAnimation(key, ..) |
++                ImageUpdate::PutBackImage(key, ..) |
++                ImageUpdate::UpdateCanvasFrame(key, ..) |
++                ImageUpdate::NoMoreFrames(key) => {
++                    followed.remove(key);
++                },
++            }
++        }
++    }
++}
++
+ impl Paint {
+     pub fn new(state: InitialPaintState) -> Rc<RefCell<Self>> {
+         let registration = state.mem_profiler_chan.prepare_memory_reporting(
+@@ -247,8 +275,6 @@
+             painter_surfman_details_map,
+             #[cfg(feature = "webxr")]
+             webxr_main_thread: RefCell::new(webxr_main_thread),
+-            #[cfg(feature = "webgpu")]
+-            webgpu_image_map: Default::default(),
+         }))
+     }
+ 
+@@ -378,11 +404,6 @@
+         self.webxr_main_thread.borrow().registry()
+     }
+ 
+-    #[cfg(feature = "webgpu")]
+-    pub fn webgpu_image_map(&self) -> WebGpuExternalImageMap {
+-        self.webgpu_image_map.get_or_init(Default::default).clone()
+-    }
+-
+     pub fn webviews_needing_repaint(&self) -> Vec<WebViewId> {
+         self.painters
+             .iter()
+@@ -448,6 +469,11 @@
+                     painter.set_throttled(webview_id, pipeline_id, throttled);
+                 }
+             },
++            PaintMessage::WheelListenerMayCancel(webview_id, pipeline_id) => {
++                if let Some(mut painter) = self.maybe_painter_mut(webview_id.into()) {
++                    painter.wheel_listener_may_cancel(webview_id, pipeline_id);
++                }
++            },
+             PaintMessage::PipelineExited(webview_id, pipeline_id, pipeline_exit_source) => {
+                 if let Some(mut painter) = self.maybe_painter_mut(webview_id.into()) {
+                     painter.notify_pipeline_exited(webview_id, pipeline_id, pipeline_exit_source);
+@@ -481,6 +507,11 @@
+                     painter.scroll_viewport_by_delta(webview_id, delta);
+                 }
+             },
++            PaintMessage::GlideScroll(webview_id, pipeline_id, external_scroll_id, glide) => {
++                if let Some(mut painter) = self.maybe_painter_mut(webview_id.into()) {
++                    painter.glide_scroll(webview_id, pipeline_id.into(), external_scroll_id, glide);
++                }
++            },
+             PaintMessage::UpdateEpoch {
+                 webview_id,
+                 pipeline_id,
+@@ -490,6 +521,16 @@
+                     painter.update_epoch(webview_id, pipeline_id, epoch);
+                 }
+             },
++            PaintMessage::UpdateAnimatedValues {
++                webview_id,
++                pipeline_id,
++                transforms,
++                opacities,
++            } => {
++                if let Some(mut painter) = self.maybe_painter_mut(webview_id.into()) {
++                    painter.update_animated_values(webview_id, pipeline_id, transforms, opacities);
++                }
++            },
+             PaintMessage::SendDisplayList {
+                 webview_id,
+                 display_list_descriptor,
+@@ -783,6 +824,11 @@
+             _ => true,
+         });
+ 
++        // (kweb) Of a video's frames only the last is taken: where painting takes longer than a
++        // frame lasts (a heavy page, a slow machine) they piled up in here, each with its
++        // picture, and openai.com came to twelve gigabytes.
++        keep_the_last_video_frames(&mut messages);
++
+         for message in messages {
+             self.handle_browser_message(message);
+             if self.shutdown_state() == ShutdownState::FinishedShuttingDown {
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/pipeline_details.rs b/servo-paint/pipeline_details.rs
+--- a/servo-paint/pipeline_details.rs
++++ b/servo-paint/pipeline_details.rs
+@@ -12,7 +12,7 @@
+ use servo_base::id::{ContainerTimingID, LCPCandidateID, PipelineId, ScrollTreeNodeId};
+ use style_traits::CSSPixel;
+ use webrender_api::units::{DevicePixel, LayoutRect};
+-use webrender_api::{Epoch as WebRenderEpoch, PipelineId as WebRenderPipelineId};
++use webrender_api::{Epoch as WebRenderEpoch, ExternalScrollId, PipelineId as WebRenderPipelineId};
+ 
+ use crate::painter::PaintMetricState;
+ use crate::web_content_animation::PipelineAnimations;
+@@ -41,6 +41,10 @@
+     /// Whether to use less resources by stopping animations.
+     pub throttled: bool,
+ 
++    /// (kweb) A page of this pipeline has a wheel listener that may cancel the scroll,
++    /// see `PaintMessage::WheelListenerMayCancel`.
++    pub wheel_listener_may_cancel: bool,
++
+     /// The `Paint`-side [ScrollTree]. This is used to allow finding and scrolling
+     /// nodes in `Paint` before forwarding new offsets to WebRender.
+     pub scroll_tree: ScrollTree,
+@@ -99,6 +103,7 @@
+             animations_running: false,
+             animation_callbacks_running: false,
+             throttled: false,
++            wheel_listener_may_cancel: false,
+             scroll_tree: ScrollTree::default(),
+             first_paint_metric: PaintMetricState::Waiting,
+             first_contentful_paint_metric: PaintMetricState::Waiting,
+@@ -114,8 +119,13 @@
+         &mut self,
+         new_scroll_tree: ScrollTree,
+         iframes: FxHashMap<WebRenderPipelineId, (ScrollTreeNodeId, LayoutRect)>,
++        scrolled_by_script: &[ExternalScrollId],
+     ) {
+-        let old_scroll_offsets = self.scroll_tree.scroll_offsets();
++        let mut old_scroll_offsets = self.scroll_tree.scroll_offsets();
++        // (kweb) What script scrolled is where the new tree has it.
++        for id in scrolled_by_script {
++            old_scroll_offsets.remove(id);
++        }
+         self.scroll_tree = new_scroll_tree;
+         self.scroll_tree.set_all_scroll_offsets(&old_scroll_offsets);
+         self.iframes = iframes;
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/refresh_driver.rs b/servo-paint/refresh_driver.rs
+--- a/servo-paint/refresh_driver.rs
++++ b/servo-paint/refresh_driver.rs
+@@ -27,6 +27,8 @@
+     /// Whether or not the [`BaseRefreshDriver`] is waiting for a frame. Once the [`RefreshDriver`]
+     /// informs the base that a frame start happened, this becomes false.
+     waiting_for_frame: Arc<AtomicBool>,
++    /// (kweb) See [`Self::wake_at_next_frame`].
++    waiting_to_wake: Arc<AtomicBool>,
+     /// An [`EventLooperWaker`] which alerts the main UI event loop when a frame start occurs.
+     event_loop_waker: Box<dyn EventLoopWaker>,
+     /// A list of internal observers that watch for frame starts.
+@@ -45,6 +47,7 @@
+         let refresh_driver = refresh_driver.unwrap_or_else(|| (**timer_refresh_driver).clone());
+         Self {
+             waiting_for_frame: Arc::new(AtomicBool::new(false)),
++            waiting_to_wake: Arc::new(AtomicBool::new(false)),
+             event_loop_waker,
+             observers: Default::default(),
+             refresh_driver,
+@@ -97,6 +100,27 @@
+         }));
+     }
+ 
++    /// (kweb) Has the next frame's start wake the event loop, for what is not an observer
++    /// (observers are only told when the embedder paints): the renderer's own scrolls
++    /// (`glide.rs`), which are stepped as the event loop turns. With a mark of its own
++    /// ([`Self::waiting_to_wake`]), not the observers': that one holds painting back
++    /// until the frame starts, and set again at every step it held it back for good.
++    pub(crate) fn wake_at_next_frame(&self) {
++        if self.waiting_to_wake.swap(true, Ordering::Relaxed) {
++            return;
++        }
++        let waiting_to_wake = self.waiting_to_wake.clone();
++        let event_loop_waker = self.event_loop_waker.clone_box();
++        self.refresh_driver.observe_next_frame(Box::new(move || {
++            waiting_to_wake.store(false, Ordering::Relaxed);
++            event_loop_waker.wake();
++        }));
++    }
++
++    pub(crate) fn waiting_to_wake(&self) -> bool {
++        self.waiting_to_wake.load(Ordering::Relaxed)
++    }
++
+     /// Whether or not the renderer should trigger a message to the embedder to request a
+     /// repaint. This might be true if we are animating and we are still waiting for a new
+     /// frame from the `RefreshDriver`.
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/touch.rs b/servo-paint/touch.rs
+--- a/servo-paint/touch.rs
++++ b/servo-paint/touch.rs
+@@ -61,8 +61,16 @@
+     pub(crate) pending_touch_input_events: RefCell<FxHashMap<InputEventId, PendingTouchInputEvent>>,
+     /// Whether or not the [`FlingRefreshDriverObserver`] is currently observing frames for fling.
+     observing_frames_for_fling: Cell<bool>,
++    /// (kweb) When the finger last moved. The speed of a pan is kept from move to move,
++    /// with no time in it: a finger that came to rest before it was lifted would still
++    /// throw the page.
++    last_touch_move: Option<std::time::Instant>,
+ }
+ 
++/// (kweb) A finger that has not moved for this long before it is lifted has come to
++/// rest, and nothing is flung.
++const FLING_REST: std::time::Duration = std::time::Duration::from_millis(120);
++
+ /// Whether the default move action is allowed or not.
+ #[derive(Debug, Eq, PartialEq)]
+ pub enum TouchMoveAllowed {
+@@ -136,9 +144,28 @@
+ impl PanPolicyInput {
+     /// Decide the [`PanPolicy`] for a gesture with the given dominant axis.
+     /// See the policy table documented on [`PanPolicy`].
+-    fn to_pan_policy(self, dominant: PanAxis) -> PanPolicy {
++    fn to_pan_policy(self, dominant: PanAxis, delta: Vector2D<f32, DevicePixel>) -> PanPolicy {
+         match self.touch_action {
+             TouchAction::None => PanPolicy::NoScroll,
++            // (kweb) <https://w3c.github.io/pointerevents/#the-touch-action-css-property>:
++            // with `pan-left` and its like a touch pans only if it begins that way.
++            // What is shown goes with the finger: a scroll to the left (to what is
++            // left of what is shown) is a finger going to the right, and one up a
++            // finger going down.
++            TouchAction::Ways(ways) => {
++                use paint_api::display_list::{PAN_DOWN, PAN_LEFT, PAN_RIGHT, PAN_UP};
++                let way = match dominant {
++                    PanAxis::Horizontal if delta.x > 0.0 => PAN_LEFT,
++                    PanAxis::Horizontal => PAN_RIGHT,
++                    PanAxis::Vertical if delta.y > 0.0 => PAN_UP,
++                    PanAxis::Vertical => PAN_DOWN,
++                };
++                if ways & way != 0 {
++                    PanPolicy::Lock(dominant)
++                } else {
++                    PanPolicy::NoScroll
++                }
++            },
+             TouchAction::PanX | TouchAction::PanY => PanPolicy::Lock(dominant),
+             TouchAction::Auto => {
+                 if self.scrollable_x && self.scrollable_y {
+@@ -312,6 +339,7 @@
+             touch_sequence_map,
+             pending_touch_input_events: Default::default(),
+             observing_frames_for_fling: Default::default(),
++            last_touch_move: None,
+         }
+     }
+ 
+@@ -526,6 +554,7 @@
+         point: Point2D<f32, DevicePixel>,
+         scale: f32,
+     ) -> Option<ScrollZoomEvent> {
++        self.last_touch_move = Some(std::time::Instant::now());
+         // As `TouchHandler` is per `WebViewRenderer` which is per `WebView` we might get a Touch Sequence Move that
+         // started with a down on a different webview. As the touch_sequence id is only changed on touch_down this
+         // move event gets a touch id which is already cleaned up.
+@@ -587,7 +616,7 @@
+                     };
+                     let policy = touch_sequence
+                         .pan_policy_input
+-                        .map(|input| input.to_pan_policy(dominant))
++                        .map(|input| input.to_pan_policy(dominant, delta))
+                         .unwrap_or(PanPolicy::Undetermined);
+                     // `NoScroll` is suppressed below.
+                     let pan_delta = policy.pan_delta(delta);
+@@ -656,6 +685,9 @@
+         touch_id: TouchId,
+         point: Point2D<f32, DevicePixel>,
+     ) -> bool {
++        let rested = self
++            .last_touch_move
++            .is_none_or(|moved| moved.elapsed() >= FLING_REST);
+         let Some(touch_sequence) = self.try_get_current_touch_sequence_mut() else {
+             warn!("Current touch sequence not found");
+             return false;
+@@ -681,7 +713,7 @@
+             },
+             Panning { policy, velocity } => {
+                 // `touch-action: none` suppresses both scrolling and fling.
+-                if policy == PanPolicy::NoScroll {
++                if policy == PanPolicy::NoScroll || rested {
+                     touch_sequence.state = Finished;
+                 } else if velocity.length().abs() >= FLING_MIN_SCREEN_PX {
+                     let _span = profile_traits::info_span!(
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/tracing.rs b/servo-paint/tracing.rs
+--- a/servo-paint/tracing.rs
++++ b/servo-paint/tracing.rs
+@@ -33,13 +33,16 @@
+                 Self::ChangeRunningAnimationsState(..) => target!("ChangeRunningAnimationsState"),
+                 Self::SetFrameTreeForWebView(..) => target!("SetFrameTreeForWebView"),
+                 Self::SetThrottled(..) => target!("SetThrottled"),
++                Self::WheelListenerMayCancel(..) => target!("WheelListenerMayCancel"),
+                 Self::NewWebRenderFrameReady(..) => target!("NewWebRenderFrameReady"),
+                 Self::PipelineExited(..) => target!("PipelineExited"),
+                 Self::SendInitialTransaction(..) => target!("SendInitialTransaction"),
+                 Self::ScrollNodeByDelta(..) => target!("ScrollNodeByDelta"),
+                 Self::ScrollViewportByDelta(..) => target!("ScrollViewportByDelta"),
++                Self::GlideScroll(..) => target!("GlideScroll"),
+                 Self::UpdateEpoch { .. } => target!("UpdateEpoch"),
+                 Self::SendDisplayList { .. } => target!("SendDisplayList"),
++                Self::UpdateAnimatedValues { .. } => target!("UpdateAnimatedValues"),
+                 Self::GenerateFrame { .. } => target!("GenerateFrame"),
+                 Self::GenerateImageKey(..) => target!("GenerateImageKey"),
+                 Self::UpdateImages(..) => target!("UpdateImages"),
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/web_content_animation.rs b/servo-paint/web_content_animation.rs
+--- a/servo-paint/web_content_animation.rs
++++ b/servo-paint/web_content_animation.rs
+@@ -6,12 +6,13 @@
+ use std::rc::Rc;
+ use std::sync::Arc;
+ use std::sync::atomic::{AtomicBool, Ordering};
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+ 
+ use embedder_traits::EventLoopWaker;
+ use rustc_hash::FxHashMap;
+ use servo_base::id::WebViewId;
+ use servo_config::prefs;
++use webrender_api::units::{LayoutRect, LayoutTransform};
+ use webrender_api::{ColorF, PropertyBindingKey, PropertyValue};
+ 
+ use crate::refresh_driver::TimerRefreshDriver;
+@@ -35,6 +36,8 @@
+     caret_visible: Cell<bool>,
+     timer_scheduled: Cell<bool>,
+     need_update: Arc<AtomicBool>,
++    /// (kweb) When the caret was last put somewhere else (`caret_moved`).
++    caret_moved_at: Cell<Option<Instant>>,
+ }
+ 
+ impl WebContentAnimator {
+@@ -48,9 +51,17 @@
+             caret_visible: Cell::new(true),
+             timer_scheduled: Default::default(),
+             need_update: Default::default(),
++            caret_moved_at: Default::default(),
+         }
+     }
+ 
++    /// (kweb) The caret is seen where it is now, and its blinking begins anew, as in other
++    /// browsers. It blinked on through typing: a letter in its dark half came without a caret.
++    fn caret_moved(&self) {
++        self.caret_visible.set(true);
++        self.caret_moved_at.set(Some(Instant::now()));
++    }
++
+     pub(crate) fn schedule_timer_if_necessary(&self) {
+         if self.timer_scheduled.get() {
+             return;
+@@ -59,11 +70,14 @@
+         let Some(caret_blink_time) = prefs::get().editing_caret_blink_time() else {
+             return;
+         };
++        self.schedule_timer(caret_blink_time);
++    }
+ 
++    fn schedule_timer(&self, after: Duration) {
+         let event_loop_waker = self.event_loop_waker.clone();
+         let need_update = self.need_update.clone();
+         self.timer_refresh_driver.queue_timer(
+-            caret_blink_time,
++            after,
+             Box::new(move || {
+                 need_update.store(true, Ordering::Relaxed);
+                 event_loop_waker.wake();
+@@ -79,6 +93,17 @@
+             return false;
+         }
+ 
++        // (kweb) The caret has moved since this was arranged: its time is counted from then.
++        if let Some(moved_at) = self.caret_moved_at.take() &&
++            let Some(left) = prefs::get()
++                .editing_caret_blink_time()
++                .and_then(|time| time.checked_sub(moved_at.elapsed()))
++        {
++            self.need_update.store(false, Ordering::Relaxed);
++            self.schedule_timer(left);
++            return false;
++        }
++
+         let mut anything_updated = false;
+         for renderer in webview_renderers.values() {
+             renderer.for_each_connected_pipeline(&mut |pipeline_details| {
+@@ -101,6 +126,29 @@
+         true
+     }
+ 
++    /// (kweb) The values of the boxes animated by their transform or opacity alone, of
++    /// every pipeline.
++    pub(crate) fn bound_values(
++        &self,
++        webview_renderers: &FxHashMap<WebViewId, WebViewRenderer>,
++    ) -> (Vec<PropertyValue<LayoutTransform>>, Vec<PropertyValue<f32>>) {
++        let (mut transforms, mut floats) = (Vec::new(), Vec::new());
++        for renderer in webview_renderers.values() {
++            renderer.for_each_connected_pipeline(&mut |pipeline_details| {
++                let animations = &pipeline_details.animations;
++                transforms.extend(animations.bound_transforms.borrow().iter().map(|(key, value)| PropertyValue {
++                    key: PropertyBindingKey::new(*key),
++                    value: *value,
++                }));
++                floats.extend(animations.bound_opacities.borrow().iter().map(|(key, value)| PropertyValue {
++                    key: PropertyBindingKey::new(*key),
++                    value: *value,
++                }));
++            });
++        }
++        (transforms, floats)
++    }
++
+     pub(crate) fn values(
+         &self,
+         webview_renderers: &FxHashMap<WebViewId, WebViewRenderer>,
+@@ -124,6 +172,12 @@
+ #[derive(Default)]
+ pub(crate) struct PipelineAnimations {
+     caret: RefCell<Option<CaretAnimation>>,
++    /// (kweb) Where it is.
++    caret_rect: Cell<Option<LayoutRect>>,
++    /// (kweb) The values layout sent for its property bindings since its last display list
++    /// (which has the values of when it was built).
++    bound_transforms: RefCell<FxHashMap<u64, LayoutTransform>>,
++    bound_opacities: RefCell<FxHashMap<u64, f32>>,
+ }
+ 
+ impl PipelineAnimations {
+@@ -146,17 +200,30 @@
+         Some(maybe_caret.as_ref()?.value(caret_visible))
+     }
+ 
++    /// (kweb) New values for the pipeline's property bindings.
++    pub(crate) fn set_bound_values(&self, transforms: Vec<(u64, LayoutTransform)>, opacities: Vec<(u64, f32)>) {
++        self.bound_transforms.borrow_mut().extend(transforms);
++        self.bound_opacities.borrow_mut().extend(opacities);
++    }
++
+     pub(crate) fn handle_new_display_list(
+         &self,
+         caret_property_binding: Option<(PropertyBindingKey<ColorF>, ColorF)>,
++        caret_rect: Option<LayoutRect>,
+         web_content_animator: &WebContentAnimator,
+     ) {
++        // (kweb) The display list has the values of now.
++        self.bound_transforms.borrow_mut().clear();
++        self.bound_opacities.borrow_mut().clear();
+         let Some(caret_blink_time) = prefs::get().editing_caret_blink_time() else {
+             return;
+         };
+ 
+         *self.caret.borrow_mut() = match caret_property_binding {
+             Some((caret_property_key, original_caret_color)) => {
++                if self.caret_rect.replace(caret_rect) != caret_rect {
++                    web_content_animator.caret_moved();
++                }
+                 web_content_animator.schedule_timer_if_necessary();
+                 Some(CaretAnimation {
+                     caret_property_key,
+@@ -166,7 +233,10 @@
+                         as usize,
+                 })
+             },
+-            None => None,
++            None => {
++                self.caret_rect.set(None);
++                None
++            },
+         }
+     }
+ }
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-paint/webview_renderer.rs b/servo-paint/webview_renderer.rs
+--- a/servo-paint/webview_renderer.rs
++++ b/servo-paint/webview_renderer.rs
+@@ -182,6 +182,23 @@
+         )
+     }
+ 
++    /// (kweb) Whether a listener of the page may cancel a turn of the wheel at `point`: the
++    /// document there has one for all of it (`PipelineDetails::wheel_listener_may_cancel`),
++    /// or one of the boxes there is of a node that comes to one
++    /// (`servo-script/dom/window/wheel_listeners.rs`).
++    fn wheel_may_be_cancelled(&self, webrender_api: &RenderApi, point: WebViewPoint) -> bool {
++        let point = point.as_device_point(self.device_pixels_per_page_pixel());
++        let hits = self.hit_test(webrender_api, point);
++        let Some(first) = hits.first() else {
++            return false;
++        };
++        self.pipelines
++            .get(&first.pipeline_id)
++            .is_some_and(|pipeline| pipeline.wheel_listener_may_cancel) ||
++            hits.iter()
++                .any(|hit| hit.pipeline_id == first.pipeline_id && hit.may_cancel_wheel)
++    }
++
+     pub(crate) fn animation_callbacks_running(&self) -> bool {
+         self.pipelines
+             .values()
+@@ -352,6 +369,12 @@
+ 
+     /// Sets or unsets the throttled flag for the given pipeline. Returns
+     /// true if the pipeline has started animating.
++    /// (kweb) See `PaintMessage::WheelListenerMayCancel`.
++    pub(crate) fn wheel_listener_may_cancel(&mut self, pipeline_id: PipelineId) {
++        self.ensure_pipeline_details(pipeline_id)
++            .wheel_listener_may_cancel = true;
++    }
++
+     pub(crate) fn set_throttled(&mut self, pipeline_id: PipelineId, throttled: bool) -> bool {
+         let pipeline_details = self.ensure_pipeline_details(pipeline_id);
+         let was_animating = pipeline_details.animating();
+@@ -488,8 +511,22 @@
+         }
+ 
+         if let InputEvent::Wheel(wheel_event) = event_and_id.event {
+-            self.pending_wheel_events
+-                .insert(event_and_id.id, wheel_event);
++            // (kweb) Servo held every turn of the wheel until the page's script had
++            // seen the event, in case it cancels the scroll; a page whose script is at
++            // work scrolled late and in jerks. Only a listener that is not passive can
++            // cancel, few pages have one, and many of those have it in one place (a
++            // terminal, a map): anywhere else the scroll is made at once, and the page is
++            // told of the event as before.
++            if self.wheel_may_be_cancelled(render_api, wheel_event.point)
++            {
++                self.pending_wheel_events
++                    .insert(event_and_id.id, wheel_event);
++            } else {
++                // A scroll delta for a wheel event is the inverse of the wheel delta.
++                let scroll_delta =
++                    DeviceVector2D::new(-wheel_event.delta.x as f32, -wheel_event.delta.y as f32);
++                self.notify_scroll_event(Scroll::Delta(scroll_delta.into()), wheel_event.point);
++            }
+         }
+ 
+         self.dispatch_input_event_with_hit_testing(render_api, event_and_id)
+@@ -1009,6 +1046,7 @@
+             // all the way through script and back here.
+             point_in_viewport: Default::default(),
+             external_scroll_id,
++            may_cancel_wheel: false,
+         };
+ 
+         self.send_scroll_positions_to_layout_for_pipeline(root_pipeline_id, external_scroll_id);
