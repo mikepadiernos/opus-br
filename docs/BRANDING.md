@@ -1,8 +1,8 @@
 # Plasma Opus Web Browser branding
 
 Plasma Opus Web Browser is the web browser of the Plasma Opus suite. It has its
-own name and application icon, drawn as the icons of `opus-fm` and `opus-mc`
-are. Page, tab, and action icons come from the desktop's icon theme.
+own name and application icon, from the icon set of the shared design system.
+Page, tab, and action icons come from the desktop's icon theme.
 
 > [!NOTE]
 >
@@ -24,14 +24,19 @@ form in words.
 
 ## Mark
 
-The mark is a browser window: a toolbar with an address field, and below it a
-page with the Plasma Opus ring and its centre cut out. `opus-fm` cuts the same
-ring into a folder and `opus-mc` into an envelope.
+The mark is a browser window: a toolbar with two buttons, and below it a page
+with the Plasma Opus ring, which the suite's icons share.
 
-It is drawn in Breeze blue (`#3daee9`) with no colour-scheme class, so it looks
-the same in Plasma, other desktops, software centres, and on the web. The ring
-and the address field are transparent, so the background shows through. The
-shapes sit on a 16 px grid, so one scalable file stays sharp at every size.
+It is a solid light blue window (`#4dc9ff`) with an ink outline, buttons, and
+ring (`#15141a`). The colours are fixed, so it looks the same in Plasma, other
+desktops, software centres, and on the web. The outline disappears on a black
+background, where the blue shape still reads as a window.
+
+The drawing comes from the design system's impressionist brutalism proposal, in
+`design/proposals/impressionist-brutalism/icons` of `project-rules`. The
+proposal is still under review; `opus-wb` uses its icon ahead of that. The icon
+is drawn on a 48-unit canvas, three units for each pixel at 16 px, so it is
+sharpest at multiples of 16 px.
 
 ## Assets
 
@@ -51,8 +56,8 @@ Still Kite's, and tracked in
 
 ## Usage
 
-Do not recolour, stretch, or add variants of the icon. Keep the address field
-and the ring transparent.
+Do not recolour, stretch, or add variants of the icon. Change the drawing in
+`project-rules` first, then copy it here.
 
 ## Rights
 

@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 16 16">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 48 48">
   <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-  <!-- A browser window: a toolbar with an address field over a page with the
-       Plasma Opus ring cut out of it, as opus-fm's folder and opus-mc's
-       envelope have it. The fixed brand blue has no colour-scheme class, so
-       icon loaders do not recolour it. The shapes sit on the 16 px grid, so one
-       file stays sharp at every size. -->
-  <path d="M1 2h14v3H1zM5 3h9v1H5z" fill-rule="evenodd" fill="#3daee9"/>
-  <path d="M1 6h14v8H1zM8 7a3 3 0 1 0 0 6a3 3 0 1 0 0-6zm0 1.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3z" fill-rule="evenodd" fill="#3daee9"/>
+  <!-- A browser window with two toolbar buttons and the Plasma Opus ring in
+       its page. Drawn in the shared design system's icon proposal
+       (project-rules, design/proposals/impressionist-brutalism); change it
+       there first. Three units are one pixel at 16 px. -->
+  <path d="M4.5 4.5h39v39h-39z" fill="#4DC9FF" fill-rule="evenodd" stroke="#15141A" stroke-width="3"/>
+  <path d="M4.5 13.5H43.5" fill="none" stroke="#15141A" stroke-width="3"/>
+  <path d="M9 7.5h3v3h-3zM15 7.5h3v3h-3z" fill="#15141A" fill-rule="evenodd"/>
+  <path d="M15.0 28.5a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0zM19.5 28.5a4.5 4.5 0 1 0 9.0 0a4.5 4.5 0 1 0 -9.0 0z" fill="#15141A" fill-rule="evenodd"/>
 </svg>
