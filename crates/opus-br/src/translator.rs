@@ -1,6 +1,6 @@
 //! `Translator` — offline translation for the Translate plugin, and all it can do is
 //! translate (opus_br_core::translate). Narrowed on purpose, like `YtDownloader`: plugins
-//! are fully trusted (docs/plugins.md), so this offers no way to fetch an address or
+//! are fully trusted (docs/development/plugins.md), so this offers no way to fetch an address or
 //! write a file of a plugin's choosing. It downloads only the models Mozilla's list
 //! names for a pair of languages, from where the list says, checked against its hashes,
 //! into Opus BR's own folder for them.

@@ -1,6 +1,6 @@
 # Opus BR's tests, on every push to develop, review and main and every pull request: the Rust tests of the
 # whole workspace (kweb and its patched Servo crates included) and the JavaScript tests,
-# the README's test command. And `cargo audit`: Cargo.lock against RustSec's advisories,
+# the development guide's test command. And `cargo audit`: Cargo.lock against RustSec's advisories,
 # also once a week, as advisories come out without a push.
 #
 # And the layout of Opus BR's own Rust code: rustfmt's, by rustfmt.toml (the user's choice,

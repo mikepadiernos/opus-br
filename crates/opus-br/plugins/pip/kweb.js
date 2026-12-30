@@ -1,5 +1,5 @@
 // Picture-in-picture in the pages kweb shows: there the engine gives the video alone to
-// Opus BR's small window (docs/kweb.md), and this only knows the document's videos. It runs in
+// Opus BR's small window (docs/kweb-engine/kweb.md), and this only knows the document's videos. It runs in
 // every frame, so that a player embedded from another site is offered too: each document
 // tells of the video it would show, and the browser picks one (KwebPage.showVideoApart) and
 // calls __opusBrPip.toggle() there.

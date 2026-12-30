@@ -31,7 +31,7 @@ them where nothing else can.
 **The rule for where code goes:** if it can be decided without a window on screen, it goes in
 `opus-br-core`. That part knows nothing about Qt, so it can be tested by itself, quickly.
 
-Full version: [architecture.md](architecture.md), "The layers" and "Repository layout".
+Full version: [architecture.md](../development/architecture.md), "The layers" and "Repository layout".
 
 ## Enough Rust and QML to read along
 
@@ -98,8 +98,8 @@ the caller is the extension it says it is and has the permission. Rust then answ
 things to do: reply to the extension, have the interface open a tab, tell the toolbar something
 changed. As that part only makes lists, it's tested without a browser running.
 
-Full version: [architecture.md](architecture.md), "Start-up", "How the layers talk" and "How things
-flow". Which file defines which window or menu: [ui.md](ui.md).
+Full version: [architecture.md](../development/architecture.md), "Start-up", "How the layers talk" and "How things
+flow". Which file defines which window or menu: [ui.md](../development/ui.md).
 
 ## Extensions and plugins
 
@@ -119,7 +119,7 @@ and nothing else.
 A plugin is a folder: a `plugin.json` that describes it, and next to it whichever of these it needs:
 QML for what it shows in a window, QML for its page in Settings, JavaScript to run in web pages.
 
-Full version, with a complete example plugin: [plugins.md](plugins.md).
+Full version, with a complete example plugin: [plugins.md](../development/plugins.md).
 
 ## Parental controls
 
@@ -136,7 +136,7 @@ What it's good for: it works inside Opus BR. It doesn't stop another browser on 
 someone who knows how its files are made gets around it. Simple tampering (editing or deleting the
 file) is noticed and put back. A system account of the child's own is what holds beyond that.
 
-Full version: [parental-controls.md](parental-controls.md).
+Full version: [parental-controls.md](../development/parental-controls.md).
 
 ## How fast it is
 
@@ -155,7 +155,7 @@ script that watches every change a page makes, looks free with one tab and costs
 speed with thirty. So pieces of the interface are made when first needed, and page scripts wait for
 something to do.
 
-Full version, with the method and its limits: [performance.md](performance.md).
+Full version, with the method and its limits: [performance.md](../development/performance.md).
 
 ## Where things are kept
 
@@ -195,12 +195,12 @@ node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.tes
 | A plugin breaks it | `opus-br --no-plugins`: none runs this time, nothing stored changes |
 | A setting breaks it | `opus-br --factory`: saves the settings to a file, then starts with the defaults. Bookmarks, logins, extensions and sessions stay |
 
-What's needed to build, and packaging: the [main README](../README.md).
+What's needed to build, and packaging: the [development guide](../development/README.md).
 
 ## Before you change something
 
 The few rules that save the most trouble. The rest, with the reasons, is the table "Things that will
-bite you" in [architecture.md](architecture.md).
+bite you" in [architecture.md](../development/architecture.md).
 
 - **Logic goes in `opus-br-core`, with a test.** The interface asks, the core decides.
 - **Keep the request checkpoint fast.** It runs for every request, on the thread that draws.
@@ -213,7 +213,7 @@ bite you" in [architecture.md](architecture.md).
   written separately. Shortcuts and the command palette share one list.
 - **A new checkbox in Settings also goes into the command palette's list.** A test fails until it
   does. The steps for a new setting, action, `opus:` page, extension API or toolbar button are
-  under "Common changes" in [architecture.md](architecture.md).
+  under "Common changes" in [architecture.md](../development/architecture.md).
 
 ## Words you'll meet
 
