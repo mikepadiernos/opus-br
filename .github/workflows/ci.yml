@@ -117,3 +117,15 @@ jobs:
         run: shellcheck install.sh scripts/install-test.sh
       - name: Test the installer
         run: scripts/install-test.sh
+
+  kweb-upstream:
+    name: kweb upstream report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # The report of what Kite has done to kweb (kweb-upstream.yml), on a made-up Kite: no
+      # network.
+      - name: Test the report
+        run: python3 -m unittest discover -s kweb-upstream
