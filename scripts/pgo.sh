@@ -1,5 +1,5 @@
 #!/bin/bash
-# A release build of Kite that knows what its engine does most ("profile-guided optimization"):
+# A release build of Opus BR that knows what its engine does most ("profile-guided optimization"):
 # scripts/pgo.sh
 #
 # kweb is built once with counters in it, draws the training pages (scripts/pgo/pages, and Speedometer
@@ -9,11 +9,11 @@
 # See scripts/pgo/README.md.
 #
 # The profile is for the compiler, the crates and the features it was made with, so it is made anew for each
-# build and not kept in the repository. In target/pgo: gen/ (the counting build), kite.profdata, and the
-# result, use/release/kite.
+# build and not kept in the repository. In target/pgo: gen/ (the counting build), opus-br.profdata, and the
+# result, use/release/opus-br.
 #   SPEEDOMETER=<dir>  a copy of https://github.com/WebKit/Speedometer to train with ("none": without it)
 #   PGO_STEP=gen|train|use  only this step
-#   PGO_PACKAGE=1      for a package (the Flatpak, the AppImage): only Kite is built with the profile, not `shot`,
+#   PGO_PACKAGE=1      for a package: only Opus BR is built with the profile, not `shot`,
 #                      and the counting build, some gigabytes, is deleted once the profile is made
 #   LLVM_PROFDATA=<program>  LLVM's llvm-profdata, where it is not found by itself
 #   CARGO=<program>    another cargo
@@ -25,11 +25,11 @@ speedometer=${SPEEDOMETER:-$out/speedometer}
 read -r speedometer_url commit < <(grep -v '^#' scripts/pgo/speedometer.txt)
 
 # Both packages are named in every one of these commands, whatever is built of them: cargo then builds the engine's
-# crates with the features of both. With `shot` built of kweb alone and Kite of kite they were not the same crates,
-# every function had another name than in the profile, and Kite was built as if there were none (15.6 in Speedometer
+# crates with the features of both. With `shot` built of kweb alone and Opus BR of opus-br they were not the same crates,
+# every function had another name than in the profile, and Opus BR was built as if there were none (15.6 in Speedometer
 # for 15.2).
-packages=(-p kite -p kweb)
-counted=("${packages[@]}" --example shot) result=("${packages[@]}" --bin kite)
+packages=(-p opus-br -p kweb)
+counted=("${packages[@]}" --example shot) result=("${packages[@]}" --bin opus-br)
 [ -n "$package" ] || result+=(--example shot)
 
 # (The one that comes with rustc first, as it is of the same LLVM.)
@@ -78,8 +78,8 @@ if [ "$step" = all ] || [ "$step" = train ]; then
   for job in "${jobs[@]}"; do wait "$job"; done
   [ "$speedometer" = none ] || draw speedometer "speedometer/?startAutomatically=true&iterationCount=2" \
     'document.getElementById("result-number")?.textContent > 0' '"a score of " + document.getElementById("result-number").textContent + " with counters"' 900000
-  "$profdata" merge -sparse -o "$out/kite.profdata" "$out/raw"
-  ls -la "$out/kite.profdata"
+  "$profdata" merge -sparse -o "$out/opus-br.profdata" "$out/raw"
+  ls -la "$out/opus-br.profdata"
   [ -z "$package" ] || rm -rf "${out:?}/gen" "${out:?}/raw"
 fi
 
@@ -88,12 +88,12 @@ if [ "$step" = all ] || [ "$step" = use ]; then
   # (What the training never ran has no counts, and that is no fault worth a line each. And it is not to be
   # made small for that: with a profile as large as this LLVM optimizes for size whatever is not known to be
   # hot, and AES and WebP, which no training page used then, took twice as long.)
-  RUSTFLAGS="$flags -Cprofile-use=$out/kite.profdata -Cllvm-args=-pgo-warn-missing-function=false -Cllvm-args=-pgso-cold-code-only=true" \
+  RUSTFLAGS="$flags -Cprofile-use=$out/opus-br.profdata -Cllvm-args=-pgo-warn-missing-function=false -Cllvm-args=-pgso-cold-code-only=true" \
     "$cargo" build --release --locked "${result[@]}" --target-dir "$out/use"
-  # The engine's crate as the profile and as Kite's symbols name it.
-  crate=$("$profdata" show --all-functions "$out/kite.profdata" | grep -aoE 'Cs[A-Za-z0-9]+_6script3dom4node4node' | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')
-  if [ -z "$crate" ] || ! grep -aqF "$crate" "$out/use/release/kite"; then
-    echo "pgo.sh: Kite's crates are not those of the profile: it was not used" >&2; exit 1
+  # The engine's crate as the profile and as Opus BR's symbols name it.
+  crate=$("$profdata" show --all-functions "$out/opus-br.profdata" | grep -aoE 'Cs[A-Za-z0-9]+_6script3dom4node4node' | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')
+  if [ -z "$crate" ] || ! grep -aqF "$crate" "$out/use/release/opus-br"; then
+    echo "pgo.sh: Opus BR's crates are not those of the profile: it was not used" >&2; exit 1
   fi
-  ls -la "$out/use/release/kite"
+  ls -la "$out/use/release/opus-br"
 fi

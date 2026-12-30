@@ -19,7 +19,7 @@ serde_json.workspace = true
 url.workspace = true
 uuid = { version = "1", features = ["v4"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-kite-bus = { path = "../kite-bus" }
+opus-br-bus = { path = "../opus-br-bus" }
 zbus.workspace = true
 
 [dev-dependencies]

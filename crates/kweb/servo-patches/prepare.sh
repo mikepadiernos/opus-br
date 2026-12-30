@@ -10,8 +10,8 @@
 #   crates/kweb/servo-patches/prepare.sh --pristine <dir>
 #                                                    only unpack the published crates into <dir>
 #
-# A crate is taken from the folder KITE_SOURCES names if it is there (an offline build's:
-# the Flatpak's, flatpak/kweb-sources.json), else from Cargo's download cache, else from
+# A crate is taken from the folder OPUS_BR_SOURCES names if it is there (an offline build's,
+# as the packages in packaging/ do), else from Cargo's download cache, else from
 # crates.io, and checked against the checksum in crates.txt each way.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,8 +29,8 @@ trap 'rm -rf "$tmp"' EXIT
 grep -v '^#' "$here/crates.txt" | while read -r name version sum; do
     [ -n "$name" ] || continue
     file=
-    if [ -n "${KITE_SOURCES:-}" ] && [ -f "$KITE_SOURCES/$name-$version.crate" ]; then
-        file="$KITE_SOURCES/$name-$version.crate"
+    if [ -n "${OPUS_BR_SOURCES:-}" ] && [ -f "$OPUS_BR_SOURCES/$name-$version.crate" ]; then
+        file="$OPUS_BR_SOURCES/$name-$version.crate"
     fi
     [ -n "$file" ] || for cached in "${CARGO_HOME:-$HOME/.cargo}"/registry/cache/*/"$name-$version.crate"; do
         [ -f "$cached" ] && file=$cached

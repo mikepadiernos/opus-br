@@ -75,7 +75,7 @@ pub struct Done(Where);
 #[derive(Clone)]
 enum Where {
     Here(Sender<Written>),
-    /// To Kite, from the page's process.
+    /// To Opus BR, from the page's process.
     There(std::sync::Arc<Away>),
 }
 
@@ -323,7 +323,7 @@ pub enum LinkTo {
 /// How long the frames of other sites are waited for.
 const WAIT_FOR_FRAMES: Duration = Duration::from_secs(5);
 
-/// Writes the document for a job. (It takes a while.) Always in Kite's process, where the
+/// Writes the document for a job. (It takes a while.) Always in Opus BR's process, where the
 /// frames of other sites are too: none of the pages' processes sees what is in them.
 pub fn write_for(job: Job, mut document: Document) {
     match &job.done.0 {

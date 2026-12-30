@@ -1,4 +1,4 @@
-//! A set of strings that only grows, which Kite writes and every page process can look
+//! A set of strings that only grows, which Opus BR writes and every page process can look
 //! things up in without asking: a table of their fingerprints in memory they share. (For the
 //! links the user has visited: a page has hundreds, each looked up as it is made, and the
 //! history can be a hundred thousand addresses, too much for a copy in each process.) A page
@@ -127,8 +127,8 @@ impl SharedSet {
     }
 }
 
-/// Kite's side of a [`SharedSet`]: what puts something into it.
-pub struct SharedSetOfKite {
+/// Opus BR's side of a [`SharedSet`]: what puts something into it.
+pub struct SharedSetOfOpusBr {
     setting: &'static Setting<SharedSet>,
     /// How many are in it.
     count: Mutex<usize>,
@@ -136,9 +136,9 @@ pub struct SharedSetOfKite {
 
 const SLOTS_AT_FIRST: usize = 4096;
 
-impl SharedSetOfKite {
+impl SharedSetOfOpusBr {
     pub const fn new(setting: &'static Setting<SharedSet>) -> Self {
-        SharedSetOfKite { setting, count: Mutex::new(0) }
+        SharedSetOfOpusBr { setting, count: Mutex::new(0) }
     }
 
     /// Whether it was not in it yet.
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn grows_and_is_emptied() {
         static SETTING: Setting<SharedSet> = Setting::new("set");
-        static SET: SharedSetOfKite = SharedSetOfKite::new(&SETTING);
+        static SET: SharedSetOfOpusBr = SharedSetOfOpusBr::new(&SETTING);
         let has = |what: &str| SETTING.read(|set| set.is_some_and(|set| set.contains(what)));
         assert!(!has("0"));
         assert!((0..10_000).all(|n| SET.insert(&n.to_string())));

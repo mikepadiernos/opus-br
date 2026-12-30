@@ -2,8 +2,8 @@
 //! <https://unifiedpush.org/developers/spec/dbus/>). KDE's is `kunifiedpush-distributor`;
 //! which push service it uses is set up in System Settings.
 //!
-//! Kite asks it for an address for each subscription, named by a token, and it calls Kite
-//! with what is sent there. For that Kite has a name on the bus ([`Address::name`]). The
+//! Opus BR asks it for an address for each subscription, named by a token, and it calls Opus BR
+//! with what is sent there. For that Opus BR has a name on the bus ([`Address::name`]). The
 //! distributor starts what a D-Bus service file says for that name when nobody has it
 //! ([`crate::keeper`]), and, when it starts itself, drops the subscriptions of names that no
 //! service file is there for: without one all addresses change with every login.
@@ -28,33 +28,28 @@ const DISTRIBUTOR_INTERFACE: &str = "org.unifiedpush.Distributor2";
 const CONNECTOR_PATH: &str = "/org/unifiedpush/Connector";
 const BUS: &str = "org.freedesktop.DBus";
 /// The program's name on the desktop.
-const APP: &str = "io.github.n4n0gh.kite";
+const APP: &str = "io.github.mikepadiernos.opus-br";
 /// A distributor that waits for the network answers when it is back; a page doesn't.
 const PATIENCE: Duration = Duration::from_secs(20);
 
 type Words = HashMap<String, OwnedVariant>;
 
-/// Where Kite is reached.
+/// Where Opus BR is reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
     pub name: String,
-    /// The program that keeps the mail while no Kite runs, with its arguments. None: its
-    /// service file comes with the package (a Flatpak's: nothing in the sandbox could make
-    /// one that the desktop sees).
-    pub keeper: Option<Vec<String>>,
+    /// The program that keeps the mail while no Opus BR runs, with its arguments.
+    pub keeper: Vec<String>,
 }
 
 impl Address {
-    /// `base` holds the profiles: a Kite with other profiles is another one to the
-    /// distributor. `program` is how to start Kite again.
+    /// `base` holds the profiles: an Opus BR with other profiles is another one to the
+    /// distributor. `program` is how to start Opus BR again.
     pub fn of(base: &Path, program: &Path) -> Address {
-        if Path::new("/.flatpak-info").exists() {
-            return Address { name: APP.into(), keeper: None };
-        }
         // (As it is on the disk, or the same folder would be two.)
         let base = base.canonicalize().unwrap_or_else(|_| base.to_owned());
         let keeper = [program.to_string_lossy().into_owned(), crate::keeper::ARGUMENT.into(), base.to_string_lossy().into_owned()];
-        Address { name: format!("{APP}.push{:08x}", short_hash(base.as_os_str().as_bytes())), keeper: Some(keeper.to_vec()) }
+        Address { name: format!("{APP}.push{:08x}", short_hash(base.as_os_str().as_bytes())), keeper: keeper.to_vec() }
     }
 }
 
@@ -88,7 +83,7 @@ impl std::fmt::Display for Trouble {
     }
 }
 
-/// Kite as the distributor calls it.
+/// Opus BR as the distributor calls it.
 struct Connector {
     office: PostOffice,
     /// Hears the tokens nobody knows, and "" each time something came.
@@ -155,8 +150,8 @@ impl Connector {
 /// How the name is asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Claim {
-    /// A running Kite: before a keeper; behind another Kite, until that one ends.
-    Kite,
+    /// A running Opus BR: before a keeper; behind another Opus BR, until that one ends.
+    OpusBr,
     /// The keeper: only if nobody else has it, and for as long as nobody else wants it.
     Keeper,
 }
@@ -171,14 +166,14 @@ impl Bus {
     /// whenever something came.
     pub(crate) fn connect(name: &str, claim: Claim, office: PostOffice, came: Sender<String>) -> zbus::Result<Bus> {
         let flags = match claim {
-            Claim::Kite => RequestNameFlags::REPLACE_EXISTING,
+            Claim::OpusBr => RequestNameFlags::REPLACE_EXISTING,
             Claim::Keeper => RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::DO_NOT_QUEUE,
         };
         block_on(async {
             let serving = |builder: zbus::connection::Builder<'static>| {
                 builder.method_timeout(PATIENCE).serve_at(CONNECTOR_PATH, Connector { office: office.clone(), came: came.clone() })
             };
-            let connection = kite_bus::connect(kite_bus::Bus::Session, serving).await?;
+            let connection = opus_br_bus::connect(opus_br_bus::Bus::Session, serving).await?;
             connection.request_name_with_flags(name.to_owned(), flags).await?;
             Ok(Bus { connection })
         })
@@ -213,7 +208,7 @@ impl Bus {
     }
 
     /// Asks for an address for `token`, which comes as a call ([`What::Endpoint`]), possibly
-    /// before this returns; also if it has one already. `name` is where Kite is called.
+    /// before this returns; also if it has one already. `name` is where Opus BR is called.
     pub(crate) fn register(&self, name: &str, token: &str, description: &str, server_key: Option<&[u8]>) -> Result<(), Trouble> {
         let distributor = self.distributor().ok_or(Trouble::NoDistributor)?;
         let mut words = HashMap::from([("service", Variant::from(name)), ("token", Variant::from(token)), ("description", Variant::from(description))]);
@@ -259,23 +254,14 @@ impl Bus {
         Ok(())
     }
 
-    /// Has the desktop start the keeper when something comes and no Kite runs. `data_home`:
+    /// Has the desktop start the keeper when something comes and no Opus BR runs. `data_home`:
     /// where the user's service files are.
     pub(crate) fn install_keeper(&self, address: &Address, data_home: Option<PathBuf>) {
         let startable = |bus: &Bus| -> bool { bus.call::<Vec<String>>("ListActivatableNames", &()).is_ok_and(|names| names.contains(&address.name)) };
-        let Some(command) = &address.keeper else {
-            if !startable(self) {
-                log::warn!(
-                    "push: no D-Bus service file for {}: sites' push addresses will change with every login, and nothing arrives while Kite is closed",
-                    address.name
-                );
-            }
-            return;
-        };
         let Some(folder) = data_home.map(|home| home.join("dbus-1/services")) else { return };
         let file = folder.join(format!("{}.service", address.name));
-        let Some(wanted) = service_file(&address.name, command) else {
-            return log::warn!("push: Kite can't be started for messages from where it is");
+        let Some(wanted) = service_file(&address.name, &address.keeper) else {
+            return log::warn!("push: Opus BR can't be started for messages from where it is");
         };
         if std::fs::read_to_string(&file).is_ok_and(|there| there == wanted) && startable(self) {
             return;
@@ -290,7 +276,7 @@ impl Bus {
 
 /// No subscription is left: nothing is to be started for them.
 pub(crate) fn uninstall_keeper(address: &Address, data_home: Option<PathBuf>) {
-    if let (Some(_), Some(home)) = (&address.keeper, data_home) {
+    if let Some(home) = data_home {
         let _ = std::fs::remove_file(home.join("dbus-1/services").join(format!("{}.service", address.name)));
     }
 }
@@ -314,7 +300,7 @@ fn service_file(name: &str, command: &[String]) -> Option<String> {
     // kind, for want of the backslash.)
     let quoted: Vec<String> = command.iter().map(|word| format!("'{}'", word.replace('\'', r#"'"'"'"#))).collect();
     Some(format!(
-        "# Written by Kite, for push messages that come while it is closed: they are kept until it is started.\n[D-BUS Service]\nName={name}\nExec={}\n",
+        "# Written by Opus BR, for push messages that come while it is closed: they are kept until it is started.\n[D-BUS Service]\nName={name}\nExec={}\n",
         quoted.join(" ")
     ))
 }
@@ -340,7 +326,7 @@ pub enum Desktop {
 
 /// Looks. (Takes a moment: not on the interface's thread.)
 pub fn desktop() -> Desktop {
-    match block_on(kite_bus::connect(kite_bus::Bus::Session, |builder| builder.method_timeout(Duration::from_secs(3)))) {
+    match block_on(opus_br_bus::connect(opus_br_bus::Bus::Session, |builder| builder.method_timeout(Duration::from_secs(3)))) {
         Ok(connection) => Bus { connection }.distributor().map_or(Desktop::NoDistributor, Desktop::Distributor),
         Err(_) => Desktop::NoBus,
     }
@@ -368,7 +354,7 @@ mod tests {
     #[test]
     fn a_name_for_each_folder_of_profiles() {
         let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let name = |folder: &Path| Address::of(folder, Path::new("/usr/bin/kite")).name;
+        let name = |folder: &Path| Address::of(folder, Path::new("/usr/bin/opus-br")).name;
         assert_eq!(name(one.path()), name(&one.path().join(".")));
         assert_ne!(name(one.path()), name(two.path()));
         assert!(zbus::names::WellKnownName::try_from(name(one.path())).is_ok());
@@ -376,10 +362,10 @@ mod tests {
 
     #[test]
     fn service_files_are_quoted() {
-        let file = service_file("a.b", &names(&["/home/it's me/kite", "--x", "/a b"])).unwrap();
-        assert!(file.contains("\nExec='/home/it'\"'\"'s me/kite' '--x' '/a b'\n"), "{file}");
+        let file = service_file("a.b", &names(&["/home/it's me/opus-br", "--x", "/a b"])).unwrap();
+        assert!(file.contains("\nExec='/home/it'\"'\"'s me/opus-br' '--x' '/a b'\n"), "{file}");
         for word in ["/a\nExec=/b", "/a\\b", "/a\rb"] {
-            assert_eq!(service_file("a.b", &names(&["/kite", word])), None, "{word:?}");
+            assert_eq!(service_file("a.b", &names(&["/opus-br", word])), None, "{word:?}");
         }
     }
 }

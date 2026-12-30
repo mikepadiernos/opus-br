@@ -1,4 +1,4 @@
-//! For a page process, which has no way to the service: Kite's process speaks for it.
+//! For a page process, which has no way to the service: Opus BR's process speaks for it.
 
 use std::collections::HashMap;
 use std::sync::mpsc::channel;
@@ -52,7 +52,7 @@ fn tells() -> MutexGuard<'static, HashMap<u64, Tell>> {
     TELLS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// One who speaks, in Kite's process.
+/// One who speaks, in Opus BR's process.
 pub(crate) struct Afar(u64);
 
 impl Afar {
@@ -79,7 +79,7 @@ impl Drop for Afar {
     }
 }
 
-// ---- on Kite's ----
+// ---- on Opus BR's ----
 
 fn asker() -> u64 {
     kweb_bridge::caller().map_or(0, |(process, _)| process)

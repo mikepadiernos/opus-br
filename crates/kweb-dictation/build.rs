@@ -89,7 +89,7 @@ fn main() {
     let ggml_commit = commits.lines().find_map(|line| line.strip_prefix("ggml ")).unwrap_or("?").to_owned();
     let compiler = |cpp: bool| {
         let mut build = cc::Build::new();
-        // (As fast as it can be in a debug build of Kite too: with none it doesn't keep up.)
+        // (As fast as it can be in a debug build of Opus BR too: with none it doesn't keep up.)
         build.cpp(cpp).std(if cpp { "c++17" } else { "c11" }).opt_level(3).debug(false).warnings(false).pic(true);
         for path in ["ggml/include", "ggml/src", "ggml/src/ggml-cpu", "parakeet.cpp/include", "parakeet.cpp/src"] {
             build.include(root.join(path));
@@ -132,11 +132,11 @@ const TOGETHER: &str = "SECTIONS {
 ///
 /// What C++ makes of templates and inline functions (those of the standard library) has a copy
 /// in every file that uses it, of which the linker keeps any one, for the whole program. Those
-/// in here are compiled for AVX2: Qt's side of Kite could be given one, and end on a processor
+/// in here are compiled for AVX2: Qt's side of Opus BR could be given one, and end on a processor
 /// without. Made local, they stay with whom they are for.
 ///
 /// And what C++ has run before `main` (values of its own that have to be made: with AVX2 too) is
-/// not to run whenever Kite starts: `TOGETHER` puts it where src/glue.cpp finds it.
+/// not to run whenever Opus BR starts: `TOGETHER` puts it where src/glue.cpp finds it.
 fn closed(compiler: &cc::Build, objects: &[PathBuf]) -> PathBuf {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let (together, engine) = (out.join("together.o"), out.join("engine.o"));
@@ -160,8 +160,8 @@ fn closed(compiler: &cc::Build, objects: &[PathBuf]) -> PathBuf {
 
 /// Marks that section of an object file as ordinary data. It is of the kind of what was put in
 /// it, a table of what is to run before `main`. LLVM's linker takes one section of this kind for
-/// the program's, whatever it is called, and which one goes by the order of the files: Kite's own
-/// table was passed over in the Flatpak, and it started without its windows (2026-12-27).
+/// the program's, whatever it is called, and which one goes by the order of the files: Opus BR's own
+/// table was passed over in one build, and it started without its windows (2026-12-27).
 /// (GNU's objcopy can't change the kind.)
 fn ordinary(object: &Path, name: &str) {
     const DATA: u32 = 1; // SHT_PROGBITS

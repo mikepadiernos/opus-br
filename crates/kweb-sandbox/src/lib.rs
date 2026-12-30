@@ -2,8 +2,7 @@
 //!
 //! A process that shows pages runs what strangers have written, in an engine of millions of
 //! lines. If a page takes that over, it has the process; this is what keeps it from having
-//! more. Two parts of the Linux kernel, both for programs without any rights of their own and
-//! both there in a Flatpak, where namespaces are not:
+//! more. Two parts of the Linux kernel, both for programs without any rights of their own:
 //!
 //! - **Landlock** ([`files`]): which files can be opened. Those a program needs to run, to read;
 //!   nothing of the user's, and nothing to write but in a folder of the process's own.
@@ -11,7 +10,7 @@
 //!   program, or look at another process.
 //!
 //! Both are for good, for this process and what it might start. So whatever a page needs beyond
-//! them it has to ask Kite's process for, which can say no (`kweb-bridge`).
+//! them it has to ask Opus BR's process for, which can say no (`kweb-bridge`).
 //!
 //! [`Mode::Watch`] forbids nothing, and says what would have been ([`watch`]): for finding out
 //! what a change of the engine needs.

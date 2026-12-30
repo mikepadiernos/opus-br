@@ -1,4 +1,4 @@
-//! What Kite does with `kweb-push`, without the browser: for `target/kite-test/kwebt/pushservice.py`.
+//! What Opus BR does with `kweb-push`, without the browser: for `target/opus-br-test/kwebt/pushservice.py`.
 //! `pushcheck <base> <profile>` takes orders from its input, a line each, and prints what it
 //! has to say as lines of JSON; `pushcheck --keep-push-messages <base>` is the keeper.
 

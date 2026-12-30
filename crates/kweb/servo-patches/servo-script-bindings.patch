@@ -1791,7 +1791,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +            # are converted before the call: a dictionary's getters run script, and
 +            # anything that allocates may have the nursery collected, which moves the
 +            # object and leaves the pointer behind (`element.animate(keyframes, options)`
-+            # ended Kite so on Reddit). It is rooted here, and the call is given what the
++            # ended Opus BR so on Reddit). It is rooted here, and the call is given what the
 +            # root holds then (`rooted_object_argument`).
 +            if is_plain_object_argument(argument):
 +                unwrap = ".unwrap_or(ptr::null_mut())" if argument.optional and not argument.defaultValue else ""
@@ -13698,8 +13698,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
 +// https://webaudio.github.io/web-midi-api/
-+// (kweb) Web MIDI, as Firefox has it, on Kite's MIDI (kite_core::midi): the page side here, the
-+// questions and the devices Kite's (dom/midi/client.rs).
++// (kweb) Web MIDI, as Firefox has it, on Opus BR's MIDI (opus_br_core::midi): the page side here, the
++// questions and the devices Opus BR's (dom/midi/client.rs).
 +
 +dictionary MIDIOptions {
 +  boolean sysex = false;
