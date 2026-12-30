@@ -57,6 +57,7 @@ the folder for its purpose, where a `README.md` is the folder's index.
 - [Feature comparison](philosophy/comparison.md): `opus-wb` beside Chrome and
   Firefox.
 - [Caveats](CAVEATS.md): limitations of the project.
+- [Branding](BRANDING.md): the name, the application icon, and how to use them.
 - [Issues](https://github.com/mikepadiernos/opus-wb/issues): the status of the
   work.
 - [Security](SECURITY.md): reporting a problem.
