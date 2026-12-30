@@ -23,9 +23,9 @@
 
 ## Bigger projects
 
-- [ ] Extension API gaps: `find`, `tabGroups`
+- [ ] Extension API gaps: `find`, `tabGroups` ([M06](ROADMAP.md#m06-firefox-extensions))
 - [x] Containers for extensions (`contextualIdentities`)
-- [ ] Passkeys (WebAuthn)
+- [ ] Passkeys (WebAuthn) ([M03](ROADMAP.md#m03-passkeys))
 - [x] Export and import settings to a file (instead of sync: single-machine use, rsync the file if needed)
 - [x] Import bookmarks directly from other browsers
 - [x] Cookie manager and certificate exceptions (parity with Falkon)
@@ -35,4 +35,4 @@
 ## Housekeeping
 
 - [x] README: remove speed dial editing from "not yet ported"
-- [x] FEATURE_COMPARISON.md: update the table and the commit it is pinned to
+- [x] Feature comparison: update the table and the commit it is pinned to
