@@ -1,5 +1,5 @@
 # Opus BR built from its source, for the AUR (draft: packaging/aur/README.md).
-# As the Flatpak's build (flatpak/io.github.mikepadiernos.opus-br.yml) does it: kweb's patched
+# kweb's patched
 # Servo crates, pdf.js and parakeet.cpp are made by prepare.sh, from what cargo fetched and from the
 # files below; SpiderMonkey is Servo's published build, not compiled here.
 pkgname=opus-br
@@ -19,7 +19,6 @@ optdepends=('kwallet: saved passwords and sealed cookies'
             'yt-dlp: the Video Download plugin'
             'plasma-integration: Plasma Integration plugin (media controls, KDE Connect, KRunner)')
 provides=(opus-br)
-conflicts=(opus-br-bin)
 # (LTO through C and Rust at once breaks SpiderMonkey's and WebRender's builds in other
 # packages of Servo; left out until tried.)
 options=(!lto)

@@ -33,8 +33,9 @@ crates.io, and `js/WasmModule.h`, `js/RefCounted.h` and `mfbt/RefCounted.h` amon
 SpiderMonkey's files (`wasmmodule.rs` of `servo-script` goes by their layout); set the new
 version in the `Cargo.toml` of the four crates that name it (`grep -l 'package = "mozjs"'
 third_party/servo/*/Cargo.toml`), run `cargo update -p mozjs --precise <version>` and take
-back what that changes in `Cargo.lock` besides mozjs; then `update-patches.sh`, and
-`flatpak/update-cargo-sources.py`, which says what it needs.
+back what that changes in `Cargo.lock` besides mozjs; then `update-patches.sh`,
+and put the new SpiderMonkey archive in `packaging/aur/opus-br/PKGBUILD` and
+`packaging/opensuse/opus-br.spec`.
 
 From 0.8 to 0.9 (2026-12-24) the patches did not apply any more, too much had moved. That
 went by a three-way merge in a git repository of the crates' files alone: a branch with the

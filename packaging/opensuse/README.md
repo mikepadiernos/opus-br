@@ -10,7 +10,7 @@ and `osc` gets HTTP 401. Publishing waits until it does.
 
 | File | What it is |
 |---|---|
-| `opus-br.spec` | The package. Builds as the Flatpak does (`flatpak/io.github.mikepadiernos.opus-br.yml`): cargo offline from vendored crates, kweb's patched Servo crates made by `prepare.sh`, SpiderMonkey as Servo publishes it unless built `--with mozjs_from_source` |
+| `opus-br.spec` | The package. Builds with cargo offline from vendored crates, kweb's patched Servo crates made by `prepare.sh`, SpiderMonkey as Servo publishes it unless built `--with mozjs_from_source` |
 | `make-sources.sh` | Makes `opus-br-<version>-vendor.tar.zst` (Source1) from a release tag: `vendor/` (`cargo vendor --locked`) and `kweb-sources/` (the published `.crate` files of the Servo crates in `crates/kweb/servo-patches/crates.txt`) |
 | `_constraints` | Asks OBS for a worker that can link Servo: 30 GB of disk, 16 GB of memory |
 | `opus-br.changes` | The package's changelog, as OBS wants it (`osc vc` adds entries); the name and address in it are placeholders for the maintainer's |
@@ -42,7 +42,7 @@ names are Tumbleweed's of that day, taken from the `.pc` and QML files on this m
 
 For each release: `Version:` in the spec, an `opus-br.changes` entry (`osc vc`), a new Source1
 from `make-sources.sh`, and Source2, Source3, Source5 and Source6 when
-`crates/kweb/pdfjs/pdfjs.txt`, mozjs (`flatpak/kweb-sources.json`) or
+`crates/kweb/pdfjs/pdfjs.txt`, mozjs or
 `crates/kweb-dictation/parakeet/sources.txt` change. A GitHub workflow with an OBS token could do it on each
 tag.
 

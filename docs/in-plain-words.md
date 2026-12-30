@@ -159,8 +159,7 @@ Full version, with the method and its limits: [performance.md](performance.md).
 
 ## Where things are kept
 
-Everything is under `~/.local/share/opus-br/` (for the Flatpak,
-`~/.var/app/io.github.mikepadiernos.opus-br/data/opus-br/`), one folder per profile:
+Everything is under `~/.local/share/opus-br/`, one folder per profile:
 
 | File or folder | Holds |
 |---|---|

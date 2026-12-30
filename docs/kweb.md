@@ -4879,32 +4879,9 @@ any build of this workspace, also one without kweb.
   font made by the other (`captions.html` with `kwebt/captions.py`). `crates/opus-br/build.rs`
   has the linker keep such names to itself; `nm -D --defined-only target/debug/opus-br | grep
   -E ' T (hb|FT|dav1d)_'` is to show nothing.
-- The Flatpak builds offline: `flatpak/update-cargo-sources.py` writes, besides the
-  crates of `Cargo.lock`, `flatpak/kweb-sources.json`: the published Servo crates of
-  `crates.txt` (Cargo.lock has them as path crates), the pdf.js release of `pdfjs.txt`,
-  parakeet.cpp and ggml (`crates/kweb-dictation/parakeet/sources.txt`),
-  and SpiderMonkey's prebuilt archive for the `mozjs_sys` of `Cargo.lock` (its checksum
-  is written in the script, as Servo publishes none: a new `mozjs_sys` stops it until
-  one is put there), and Speedometer (`scripts/pgo/speedometer.txt`), as the build trains
-  with it: it is made with a profile (`scripts/pgo.sh`), and so builds kweb twice. They land in `kweb-sources/`, which the prepare scripts read
-  (`OPUS_BR_SOURCES`) and `MOZJS_ARCHIVE` names; libclang is the LLVM 22 extension's.
-  It builds from the patches, not from `third_party`: run `update-patches.sh` first. The
-  build scripts of mozjs's glue crates run cbindgen, which asks cargo about the crate
-  with the `Cargo.lock` it was published with (newer versions than Opus BR's, not
-  vendored): the manifest deletes those. Sound and video play with a GStreamer of
-  Opus BR's own, 1.28.10 (since 2026-12-27; before it with the runtime's, 1.26.11, which gets
-  no more security fixes): the manifest builds it, with the plugins kweb uses and no
-  others, and points GStreamer at them alone (`GST_PLUGIN_SYSTEM_PATH`), so that the
-  runtime's old demuxers are never picked. (With the runtime's, seven of some 700 damaged
-  files, H.264 and WAV, ended the page's process; with its own, none.) It is Opus BR's to
-  keep new: see the security notices named in the manifest before each release. FFmpeg,
-  dav1d and PipeWire's plugin are still the runtime's.
-- The AppImage build runs `prepare.sh` when `third_party/servo`, `third_party/pdfjs` or
-  `third_party/parakeet` is missing (never over one that is there: changes in it not yet in the patches would
-  be lost), and carries GStreamer's plugins (the list is in the script) with what they
-  link; `AppRun` points GStreamer at them alone, with its registry in
-  `~/.cache/opus-br/gstreamer-registry-<version>.bin`. The workflow installs the
-  development files and plugins (`.github/workflows/appimage.yml`).
+- An offline build has the published Servo crates of `crates.txt`, pdf.js, parakeet.cpp and
+  ggml in one folder, which the prepare scripts read (`OPUS_BR_SOURCES`), and SpiderMonkey's
+  prebuilt archive where `MOZJS_ARCHIVE` says.
 
 ## Measured
 

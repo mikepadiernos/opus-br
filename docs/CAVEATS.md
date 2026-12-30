@@ -12,9 +12,8 @@ Limitations of Opus BR as a project. Those of its features are in the
 
 ## No packages are published
 
-- **Current behavior:** There is no release, AppImage, or Flatpak. The Flatpak
-  workflow needs a signing key and GitHub Pages, which are not set up. The AUR
-  and openSUSE packages are untested drafts taken over from Kite.
+- **Current behavior:** There is no release. The AUR and openSUSE packages are
+  untested drafts taken over from Kite.
 - **Recommendation:** Build from source, as the
   [development guide](development/README.md) says.
 

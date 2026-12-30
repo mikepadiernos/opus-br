@@ -18,8 +18,8 @@ cargo build --release
 ./target/release/opus-br
 ```
 
-The first build compiles Servo and takes long. To build an AppImage or a
-Flatpak, see [building](../development/README.md#building).
+The first build compiles Servo and takes long. The
+[development guide](../development/README.md#building) has more on building.
 
 A new profile opens a welcome page that offers to import bookmarks and asks for
 a search engine and a privacy level. The user guide describes the
