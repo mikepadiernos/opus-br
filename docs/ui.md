@@ -1,7 +1,7 @@
 # Where the interface is defined
 
-All paths are under `crates/kite/qml/`, except for plugins. QML files are compiled into the
-`org.kde.kite` module, so they can use each other by name.
+All paths are under `crates/opus-br/qml/`, except for plugins. QML files are compiled into the
+`io.github.mikepadiernos.opusbr` module, so they can use each other by name.
 
 ## Windows
 
@@ -11,13 +11,13 @@ All paths are under `crates/kite/qml/`, except for plugins. QML files are compil
 | Settings | `PreferencesWindow.qml` | `Main.showPreferences(page, text)` |
 | Extensions | `AddonsWindow.qml` | `Main.showAddons` |
 | Library (history, bookmarks and downloads) | `LibraryWindow.qml` | `Main.showLibrary(page)` |
-| Page Info (a tab's page: what it is made of, its pictures and media, all its site's permissions, its connection and what Kite keeps of the site), laid out like the Library | `PageInfoWindow.qml` | `Main.showPageInfo(tab, section)` |
+| Page Info (a tab's page: what it is made of, its pictures and media, all its site's permissions, its connection and what Opus BR keeps of the site), laid out like the Library | `PageInfoWindow.qml` | `Main.showPageInfo(tab, section)` |
 | Media saver, never shown: a view of the page's profile that fetches what Page Info's Media list is asked to save (`mediafile.js` names the files) | `MediaSaver.qml` | `Main.saveMedia(profile, items)` |
 | JavaScript popups | `PopupWindow.qml` | `Main.qml` (`openPopup`), from `WebTab.onNewWindowRequested`: it stays when that tab is closed (`kwebt/popupkeep.py`) |
 | Extension options | `ExtensionOptionsDialog.qml` | `Main` |
 | Extension login flow | `AuthFlow.qml` | `Main` |
 | Picture-in-picture | `plugins/pip/PipWindow.qml` (in kweb's pages `KwebVideoView.qml` in it: the video alone) | `Main.startPip`; `Main.openVideoWindow` for kweb |
-| Profile picker | `crates/kite/cpp/profiles.cpp` | `kite --pick-profile`, its own process |
+| Profile picker | `crates/opus-br/cpp/profiles.cpp` | `opus-br --pick-profile`, its own process |
 
 The profile picker is Qt Widgets, not QML (it runs before QtWebEngine starts). It shows each
 profile as a card (`CardDelegate`, `CardList`): its picture in a circle, its name, and under the name
@@ -26,11 +26,11 @@ as their share of the row, as many beside each other as fit. A profile's picture
 "Picture…" (also in the card's context menu, and in the New Profile dialog): `PictureDialog` opens an
 image file (or takes one dropped on it), which is dragged and zoomed under a round opening
 (`CropCanvas`: the wheel, the slider, or the arrow keys and +/−); what's in the opening is kept as
-`avatar.png`, 256 pixels a side, in the profile's directory (`Profiles::set_avatar` in kite-core).
+`avatar.png`, 256 pixels a side, in the profile's directory (`Profiles::set_avatar` in opus-br-core).
 Without a picture a card shows a figure drawn in the colour scheme's accent colour. With parental
 controls, the picture of a child's profile is anyone's to change; another profile's takes the parent
-password, like its name. Kite's own windows show the same pictures in the Profiles menu and the
-command palette, through the image provider `image://kiteprofile/<anything>/<name>` in
+password, like its name. Opus BR's own windows show the same pictures in the Profiles menu and the
+command palette, through the image provider `image://opusbrprofile/<anything>/<name>` in
 `cpp/bootstrap.cpp` (what's before the name makes the address a new one, so a changed picture is
 asked for again).
 
@@ -70,9 +70,9 @@ BrowserWindow.qml
 ```
 
 `TabStripSlot.qml` holds a horizontal `TabStrip.qml`, which shows `TabButton.qml`s. In split view it
-holds one strip per pane. The tab bar's place comes from the `tabs.position` setting. Kite draws the tabs
+holds one strip per pane. The tab bar's place comes from the `tabs.position` setting. Opus BR draws the tabs
 itself; with `tabs.styleDrawn`, a horizontal tab's shape comes from the application style instead
-(`StyledTab.qml`, qqc2-desktop-style's `StyleItem`), and Kite keeps its own when that isn't installed.
+(`StyledTab.qml`, qqc2-desktop-style's `StyleItem`), and Opus BR keeps its own when that isn't installed.
 When Qt can't load the style the desktop names (`kdeglobals`' `widgetStyle`: not installed, or only on
 the system for the Flatpak), it quietly draws with Breeze; Settings → Tabs says so under the setting
 (`cpp/desktopstyle.cpp`, the QML singleton `DesktopStyle`).
@@ -153,7 +153,7 @@ settings it may not change, and plugins it may not switch, aren't listed.
 | Save, rename and manage sessions, name one for tabs sent to it | `SessionDialogs.qml` |
 | Customize Toolbar | `CustomizeToolbarDialog.qml` |
 | Where to save a page, a tab's file, a download or a medium of Page Info's list | `SaveDialog.qml`, one made for each question by `Main.askSaveAs` (asked again, a dialog proposes the last file picked where dialogs come from the desktop portal, as in the Flatpak) |
-| Print | `crates/kite/cpp/print.cpp` (Qt's own dialog) |
+| Print | `crates/opus-br/cpp/print.cpp` (Qt's own dialog) |
 | Rename a tab group, open a file | `BrowserWindow.qml` |
 
 ## Settings pages
@@ -178,8 +178,8 @@ A search field above the sidebar finds what the pages say: their settings, choic
 section titles and the hints under settings, also those of plugins' settings pages (on Plugins &
 Extensions) and of Parental Controls. While it has text the sidebar lists only the pages with
 matches, each with how many; Enter or a click opens one, scrolled to its first match, which is
-marked for a moment. What it searches is read from the pages' QML as Kite has it
-(`kite_core::settings_index`, `Browser.settingsIndex`; a test checks it finds every page), and
+marked for a moment. What it searches is read from the pages' QML as Opus BR has it
+(`opus_br_core::settings_index`, `Browser.settingsIndex`; a test checks it finds every page), and
 the command palette offers the same settings, opening the page at them
 (`Main.showPreferences(page, text)`).
 
@@ -191,7 +191,7 @@ neither, so where a window has its own use for it, or two such fields, they get
 `focusSequences: []`: in the browser window, where it is Find in Page, too.
 
 Submenus are pages pushed on top of them. Most are in the same file, such as a site's settings, a
-start page file, a plugin's settings and, with `kite --debug`, Dangerous Sites' lists. Two have
+start page file, a plugin's settings and, with `opus-br --debug`, Dangerous Sites' lists. Two have
 files of their own:
 
 | Page | File |
@@ -209,7 +209,7 @@ files of their own:
 | The items the toolbar can show | `ToolbarItems.qml` |
 | Tab tree and group logic (tested with node) | `tabtree.js` |
 | The start-up screen of a crashed tab or a page that could not be loaded, with its prompt and Zork I | `PostScreen.qml`; its words in `postscreen.js` (tested with node); the logo in letters in `postlogo.js`, written by `postlogo.py` |
-| What copying an error page gives (the start-up screen, the plain crash message, the certificate warning, the menu on an engine's own error page) | `WebTab.copyErrorReport`, `CopyReportButton.qml`; the report is `crates/kite/src/errorreport.rs` |
+| What copying an error page gives (the start-up screen, the plain crash message, the certificate warning, the menu on an engine's own error page) | `WebTab.copyErrorReport`, `CopyReportButton.qml`; the report is `crates/opus-br/src/errorreport.rs` |
 
 ## Actions and shortcuts
 
@@ -217,5 +217,5 @@ Keyboard shortcuts, the palette and the Shortcuts page all use one list: `coreAc
 plus the actions of plugins that are on. `BrowserWindow.runAction(id)` runs them. To add one, see
 [Common changes](architecture.md#common-changes).
 
-Pages that aren't QML, such as `kite:start`, `kite:reader` and `kite:certificate`, are generated in
-Rust. See [A kite: page](architecture.md#a-kite-page).
+Pages that aren't QML, such as `opus:start`, `opus:reader` and `opus:certificate`, are generated in
+Rust. See [An opus: page](architecture.md#a-opus-br-page).

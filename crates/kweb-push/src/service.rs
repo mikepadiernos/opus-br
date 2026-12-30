@@ -1,4 +1,4 @@
-//! The subscriptions of one profile, in the Kite that has it open.
+//! The subscriptions of one profile, in the Opus BR that has it open.
 
 use std::collections::{HashMap, HashSet};
 use std::os::fd::OwnedFd;
@@ -132,7 +132,7 @@ struct Inner {
 pub struct Service(Arc<Inner>);
 
 impl Service {
-    /// `profile` is a folder in `base/profiles`; `program` how Kite is started. None: the
+    /// `profile` is a folder in `base/profiles`; `program` how Opus BR is started. None: the
     /// folder can't be used, the subscriptions can't be read now, or the system lacks what is
     /// needed.
     pub fn open(base: &Path, profile: &Path, program: &Path, browser: Box<dyn Browser>) -> Option<Service> {
@@ -191,7 +191,7 @@ impl Service {
             let _ = std::thread::Builder::new().name("kweb-push-begin".into()).spawn(move || {
                 let Some(bus) = service.0.bus() else { return };
                 service.0.register_all(&bus);
-                // (Kite ended in the middle of making or ending them.)
+                // (Opus BR ended in the middle of making or ending them.)
                 service.0.let_go(left);
             });
         }
@@ -415,7 +415,7 @@ impl Inner {
             return Some(bus.clone());
         }
         let (came, words) = channel();
-        let connected = Bus::connect(&self.address.name, Claim::Kite, PostOffice::at(&self.base), came);
+        let connected = Bus::connect(&self.address.name, Claim::OpusBr, PostOffice::at(&self.base), came);
         let new = match connected {
             Ok(new) => new,
             Err(error) => {
@@ -510,7 +510,7 @@ impl Inner {
             let expected = inner.mailbox.expected();
             for token in tokens {
                 // (One that isn't expected was let go of before. One that nobody could be told of
-                // is tried again when Kite starts next.)
+                // is tried again when Opus BR starts next.)
                 if expected.contains(&token) && inner.bus().is_some_and(|bus| bus.unregister(&token)) {
                     inner.mailbox.expect_no_more(&token);
                 }
@@ -563,7 +563,7 @@ impl Inner {
                     let _ = page.send(letter);
                 }
                 // (Nothing to tell anybody: of a subscription that is no more, or the address
-                // it has, which is said each time Kite starts.)
+                // it has, which is said each time Opus BR starts.)
                 None if subscription.is_none() => {}
                 None if matches!(&letter.what, What::Endpoint(endpoint) if Some(endpoint) == subscription.as_ref()) => {}
                 None if !ready => {
@@ -679,10 +679,10 @@ impl Inner {
 /// What System Settings says it is for.
 fn description(who: &Who) -> String {
     if who.private {
-        return "Kite: messages in a private window".to_owned();
+        return "Opus BR: messages in a private window".to_owned();
     }
     let host = url::Url::parse(&who.scope).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default();
-    let mut text = format!("Kite: messages from {host}");
+    let mut text = format!("Opus BR: messages from {host}");
     // (The specification has at most 100 bytes.)
     while text.len() > 100 {
         text.pop();

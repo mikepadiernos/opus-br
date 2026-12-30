@@ -2,7 +2,7 @@
 //!
 //! GStreamer's own `av1parse` ends the program on a temporal unit that it cuts into frames
 //! when a part after a frame it has sent on is damaged (an assertion in its parser base:
-//! Kite 1.1.2 ended so on a video, 2026-12-17). Here a clip's temporal units with more than
+//! Opus BR 1.1.2 ended so on a video, 2026-12-17). Here a clip's temporal units with more than
 //! one frame are damaged that way, after their first frame, and go through the copy as a
 //! player's pipeline has them go to a decoder that takes frames (vaav1dec): the stream
 //! ends as streams end, with the frames before the damage and the units after it.

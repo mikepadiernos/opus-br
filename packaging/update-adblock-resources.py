@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Makes crates/kite-core/resources/ublock-resources.json from a checkout of uBlock Origin:
+"""Makes crates/opus-br-core/resources/ublock-resources.json from a checkout of uBlock Origin:
 
     git clone --depth 1 https://github.com/gorhill/uBlock
     packaging/update-adblock-resources.py uBlock
 
-These are uBO's scriptlets and redirect resources (GPLv3, as Kite is under a compatible
+These are uBO's scriptlets and redirect resources (GPLv3, as Opus BR is under a compatible
 licence), which its filter lists rely on, in the form Brave's adblock engine takes. Lists are
-updated while Kite runs, but these only with Kite, so refresh them when uBO's lists start
+updated while Opus BR runs, but these only with Opus BR, so refresh them when uBO's lists start
 naming scriptlets this file doesn't have. It reports what it can't find.
 
 The source is only read as text. Each file's top-level functions and classes end at the first
@@ -25,7 +25,7 @@ MIMES = {
     ".json": "application/json", ".xml": "text/xml", ".gif": "image/gif", ".png": "image/png",
     ".mp3": "audio/mp3", ".mp4": "video/mp4", ".vtt": "text/plain", ".wav": "audio/wav",
 }
-TRUSTED = 1  # kite_core::adblock: the permission of lists that may use these
+TRUSTED = 1  # opus_br_core::adblock: the permission of lists that may use these
 
 
 def top_level(source):
@@ -145,7 +145,7 @@ def main():
         taken.add(entry["name"])
         taken.update(entry["aliases"])
         resources.append(entry)
-    target = Path(__file__).resolve().parent.parent / "crates/kite-core/resources/ublock-resources.json"
+    target = Path(__file__).resolve().parent.parent / "crates/opus-br-core/resources/ublock-resources.json"
     target.parent.mkdir(exist_ok=True)
     commit = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%h %cs"], capture_output=True, text=True).stdout.strip()
     target.write_text(json.dumps({"from": f"uBlock Origin {commit}", "resources": resources}, separators=(",", ":")))

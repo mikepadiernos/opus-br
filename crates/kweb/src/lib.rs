@@ -1,7 +1,7 @@
 // Every unsafe operation in an `unsafe` block of its own, with a `// SAFETY:` comment
 // saying why it holds (the audit of 2026-12-17).
 #![warn(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
-//! kweb — Kite's web engine.
+//! kweb — Opus BR's web engine.
 //!
 //! kweb is built on Servo: Servo parses, styles, lays out, runs scripts and paints; kweb
 //! is what a browser needs around that, shaped so the browser never sees Servo's types.
@@ -86,7 +86,7 @@ pub enum Permission {
     /// To know where the user is (`navigator.geolocation`): see [`Event::Locating`].
     Location,
     /// MIDI devices (`navigator.requestMIDIAccess`), for `navigator.permissions.query`: the
-    /// question itself is the browser's (Kite's world messages "kite-midi").
+    /// question itself is the browser's (Opus BR's world messages "opus-br-midi").
     Midi,
     /// MIDI devices with SysEx (`requestMIDIAccess({sysex: true})`), as `Midi`.
     MidiSysex,
@@ -1186,7 +1186,7 @@ pub(crate) static PANIC_LOGGER: std::sync::OnceLock<Box<dyn log::Log + Send + Sy
 
 /// Whether a private view was opened in this process (`Engine::new_view`): what the
 /// engine logs from then on may name its pages, and the embedder's log scrambles
-/// addresses (Kite's `crash::scrambling`).
+/// addresses (Opus BR's `crash::scrambling`).
 static PRIVATE_VIEW_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) static DESKTOP_DRAGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1422,13 +1422,13 @@ pub fn set_web_rtc(on: bool, hides_addresses: bool) {
 pub fn set_speech_recognition(on: bool) {
     let on = on && kweb_dictation::supported().is_ok();
     script::dictation::set_on(on);
-    kweb_dictation::kite::set_on(on);
+    kweb_dictation::opus_br::set_on(on);
 }
 
 /// Speech to text for pages, on this computer: what the program that has kweb in it has to do
 /// with it.
 pub mod dictation {
-    pub use kweb_dictation::kite::{answer, set_models, Choice, Models};
+    pub use kweb_dictation::opus_br::{answer, set_models, Choice, Models};
     pub use kweb_dictation::{supported, Installed, Unsupported};
 }
 
@@ -1599,7 +1599,7 @@ pub fn set_user_scripts(scripts: Vec<UserScript>) {
 
 /// A document that starts, as [`set_site_scripts`] is asked about it.
 pub struct StartingDocument<'a> {
-    /// Its address (http, https, file or kite).
+    /// Its address (http, https, file or opus).
     pub url: &'a str,
     /// The host of the page its view shows: its own, unless it is a frame's.
     pub top_host: &'a str,
@@ -1839,7 +1839,7 @@ impl Engine {
         let (done, wait) = std::sync::mpsc::channel();
         // (If that fails its thread is gone already.)
         let ended = self.tx.send(Cmd::Shutdown(done)).is_err() || wait.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
-        kweb_dictation::kite::end_all();
+        kweb_dictation::opus_br::end_all();
         page_sandbox::clear();
         ended
     }

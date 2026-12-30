@@ -811,7 +811,7 @@ add_track_feed_unlocked (KwebMediaSourceTrack * track,
  * media source the task is the last to hold it, and the source buffer is disposed
  * of from inside the task's function, when a push fails because the player went.
  * GstTask then unlocked a lock in freed memory: nothing to see most times, a crash
- * when that memory had been given out again (Kite 1.0.3, which first freed the
+ * when that memory had been given out again (Opus BR 1.0.3, which first freed the
  * players of pages that were left). Another thread's letting go at the moment the
  * task begins had the same end. So the task is only told to end here, and the feed
  * with its lock lives until the task is freed, which the task's thread holds off

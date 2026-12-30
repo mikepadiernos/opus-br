@@ -61,7 +61,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-bas
  pub type SendResult = Result<(), SendError>;
  
 +/// (kweb) For an answer: whoever asked may be gone, or have closed its end (a page's process that
-+/// has ended, or been taken over). The threads of Kite's that answer all pages panicked over it.
++/// has ended, or been taken over). The threads of Opus BR's that answer all pages panicked over it.
 +pub trait Answered {
 +    fn or_gone(self);
 +}

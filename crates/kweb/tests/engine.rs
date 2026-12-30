@@ -1,4 +1,4 @@
-//! kweb as Kite drives it, end to end: an engine with nothing kept on disk, views on a
+//! kweb as Opus BR drives it, end to end: an engine with nothing kept on disk, views on a
 //! page of a server of the test's own (127.0.0.1, a free port), in software painting, so
 //! it runs without a display (as in CI).
 //!

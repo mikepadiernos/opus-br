@@ -1,5 +1,9 @@
 # Performance report, November 2026
 
+> [!NOTE]
+> These are Kite's measurements, taken in November 2026 before Opus BR was made from it. They are kept as
+> Kite recorded them, under its names; Opus BR has not been measured.
+
 Kite measured against Falkon and Firefox: startup, memory, idle CPU and Speedometer, and memory in
 more detail with a second benchmark.
 

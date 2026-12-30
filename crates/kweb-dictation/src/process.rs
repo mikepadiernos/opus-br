@@ -1,4 +1,4 @@
-//! The recognition process, and what it and Kite say to each other. It has one model, listens
+//! The recognition process, and what it and Opus BR say to each other. It has one model, listens
 //! to one after the other, and never sees whose words they are: only a number.
 
 use std::fs::File;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Said;
 
-/// From Kite.
+/// From Opus BR.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum ToProcess {
     /// The model, open: first of all.
@@ -27,9 +27,9 @@ pub(crate) enum ToProcess {
     Forget(u64),
 }
 
-/// To Kite.
+/// To Opus BR.
 #[derive(Debug, Serialize, Deserialize)]
-pub(crate) enum ToKite {
+pub(crate) enum ToOpusBr {
     /// Whether the model is one.
     Loaded(bool),
     Listening(u64),
@@ -45,13 +45,13 @@ pub(crate) enum ToKite {
 /// newest is left out.
 const MOST_WAITING: usize = 30 * crate::RATE as usize;
 
-/// Is one: `door` is its end of the wire to Kite. `threads`: with how many it works. (Called in
+/// Is one: `door` is its end of the wire to Opus BR. `threads`: with how many it works. (Called in
 /// the sandbox; `fence` says what has become of that, once it can be said.)
 pub fn run(door: OwnedFd, threads: usize, fence: impl FnOnce(), end: fn(i32) -> !) -> ! {
     let (tell, orders) = std::sync::mpsc::channel::<Order>();
     let queue = Arc::new(Queue::default());
     let told = queue.clone();
-    let talk = Talk::<ToKite>::over(door, "kite", move |said: ToProcess| told.put(said, &tell), move || end(0));
+    let talk = Talk::<ToOpusBr>::over(door, "opus-br", move |said: ToProcess| told.put(said, &tell), move || end(0));
     let Ok(talk) = talk else { end(2) };
     log_to(talk.clone());
     fence();
@@ -116,32 +116,32 @@ fn one_that_can_be(sample: f32) -> f32 {
 }
 
 #[cfg(not(engine))]
-fn work(talk: &Talk<ToKite>, _threads: usize, _orders: &Receiver<Order>, _queue: &Queue) {
-    talk.say(&ToKite::Loaded(false));
+fn work(talk: &Talk<ToOpusBr>, _threads: usize, _orders: &Receiver<Order>, _queue: &Queue) {
+    talk.say(&ToOpusBr::Loaded(false));
 }
 
 #[cfg(engine)]
-fn work(talk: &Talk<ToKite>, threads: usize, orders: &Receiver<Order>, queue: &Queue) {
+fn work(talk: &Talk<ToOpusBr>, threads: usize, orders: &Receiver<Order>, queue: &Queue) {
     use crate::engine::{prepare, Engine};
     if crate::supported().is_err() {
-        return talk.say(&ToKite::Loaded(false));
+        return talk.say(&ToOpusBr::Loaded(false));
     }
-    let Ok(Order::Load(model)) = orders.recv() else { return talk.say(&ToKite::Loaded(false)) };
+    let Ok(Order::Load(model)) = orders.recv() else { return talk.say(&ToOpusBr::Loaded(false)) };
     let begun = std::time::Instant::now();
     prepare(threads);
     let Some(engine) = Engine::load(&model) else {
-        return talk.say(&ToKite::Loaded(false));
+        return talk.say(&ToOpusBr::Loaded(false));
     };
     drop(model);
     log::debug!("speech: the model is there after {:?}, with {threads} threads", begun.elapsed());
-    talk.say(&ToKite::Loaded(true));
+    talk.say(&ToOpusBr::Loaded(true));
     let mut pace = crate::engine::Pace::new(threads);
     while let Ok(order) = orders.recv() {
         match order {
             Order::Begin(id, _) if queue.is_forgotten(id) => {}
             Order::Begin(id, language) => match engine.listen(&language) {
                 Some(listening) => listen(talk, orders, queue, id, listening, &mut pace),
-                None => talk.say(&ToKite::Failed(id)),
+                None => talk.say(&ToOpusBr::Failed(id)),
             },
             // (Of one it can't listen to, or no longer has to.)
             Order::Sound(_, samples) => drop(queue.waiting.fetch_sub(samples.len(), Ordering::Relaxed)),
@@ -151,20 +151,20 @@ fn work(talk: &Talk<ToKite>, threads: usize, orders: &Receiver<Order>, queue: &Q
     }
 }
 
-/// To one, until it is over. (Kite begins with the next only when this one has stopped, and
+/// To one, until it is over. (Opus BR begins with the next only when this one has stopped, and
 /// all it says comes in order.)
 #[cfg(engine)]
-fn listen(talk: &Talk<ToKite>, orders: &Receiver<Order>, queue: &Queue, id: u64, mut listening: crate::engine::Listening, pace: &mut crate::engine::Pace) {
+fn listen(talk: &Talk<ToOpusBr>, orders: &Receiver<Order>, queue: &Queue, id: u64, mut listening: crate::engine::Listening, pace: &mut crate::engine::Pace) {
     /// Less than this is not worth a look (10 ms).
     const LEAST: usize = crate::RATE as usize / 100;
     let begun = std::time::Instant::now();
     let (mut waits, mut heard, mut worked): (Vec<f32>, u64, std::time::Duration) = Default::default();
     let say = |said: Option<crate::engine::Said>, heard: u64| {
         if let Some(said) = said {
-            talk.say(&ToKite::Said(id, Said { words: said.words, over: said.over, confidence: said.confidence.clamp(0.0, 1.0), heard }));
+            talk.say(&ToOpusBr::Said(id, Said { words: said.words, over: said.over, confidence: said.confidence.clamp(0.0, 1.0), heard }));
         }
     };
-    talk.say(&ToKite::Listening(id));
+    talk.say(&ToOpusBr::Listening(id));
     loop {
         match orders.recv() {
             Ok(Order::Sound(of, samples)) => {
@@ -198,13 +198,13 @@ fn listen(talk: &Talk<ToKite>, orders: &Receiver<Order>, queue: &Queue, id: u64,
         crate::locked(&queue.forgotten).retain(|other| *other != id);
     } else {
         say(listening.finish(), heard);
-        talk.say(&ToKite::Done(id));
+        talk.say(&ToOpusBr::Done(id));
     }
     log::debug!("speech: {:.1} s of it in {:?}, with {worked:?} of work", heard as f64 / f64::from(crate::RATE), begun.elapsed());
 }
 
-fn log_to(talk: Talk<ToKite>) {
-    struct ToThem(Talk<ToKite>);
+fn log_to(talk: Talk<ToOpusBr>) {
+    struct ToThem(Talk<ToOpusBr>);
     impl log::Log for ToThem {
         fn enabled(&self, _: &log::Metadata) -> bool {
             true
@@ -212,7 +212,7 @@ fn log_to(talk: Talk<ToKite>) {
         fn log(&self, record: &log::Record) {
             // (What the wire itself has to say would go over the wire again.)
             if record.target().starts_with("kweb_dictation") {
-                self.0.say(&ToKite::Log(record.level() as usize, record.target().to_owned(), record.args().to_string()));
+                self.0.say(&ToOpusBr::Log(record.level() as usize, record.target().to_owned(), record.args().to_string()));
             }
         }
         fn flush(&self) {}

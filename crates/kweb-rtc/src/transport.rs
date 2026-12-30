@@ -352,7 +352,7 @@ macro_rules! client {
 
 enum Link {
     Udp(Udp),
-    /// (Encrypted, if it is to be, from Kite's process on.)
+    /// (Encrypted, if it is to be, from Opus BR's process on.)
     Tcp {
         line: mio::net::UnixStream,
         out: Vec<u8>,

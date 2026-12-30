@@ -1,4 +1,4 @@
-//! The socket between Kite and a page process: packets of a topic, some bytes and maybe file
+//! The socket between Opus BR and a page process: packets of a topic, some bytes and maybe file
 //! descriptors, each way. Sending never waits for the other side: a thread for each
 //! direction does, so that two that tell each other much cannot stop each other.
 
@@ -23,7 +23,7 @@ const MOST_HANDED: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
-    /// Kite's first packet to a page process: the process's number.
+    /// Opus BR's first packet to a page process: the process's number.
     Hello,
     /// The settings are all there.
     Ready,

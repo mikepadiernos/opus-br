@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Build a Kite AppImage:
+# Build an Opus BR AppImage:
 #   packaging/appimage/build-appimage.sh [--no-build] [--pgo] [--standalone | --install]
 #
-# Builds Kite in release mode and bundles it with Qt, QtWebEngine and the KDE
-# QML modules it uses into dist/Kite-<version>-<arch>.AppImage, using
+# Builds Opus BR in release mode and bundles it with Qt, QtWebEngine and the KDE
+# QML modules it uses into dist/opus-br-<version>-<arch>.AppImage, using
 # linuxdeploy and linuxdeploy-plugin-qt (downloaded on first use into
 # target/appimage-tools, or taken from $LINUXDEPLOY / $LINUXDEPLOY_PLUGIN_QT).
 #
-# With --pgo Kite is built with a profile, as the releases are (scripts/pgo.sh): twice as
+# With --pgo Opus BR is built with a profile, as the releases are (scripts/pgo.sh): twice as
 # long to build, and some 5 % less work for the processor afterwards.
 #
 # On a terminal, it first asks what to do with the AppImage. --standalone and
 # --install answer in advance, and without a terminal it's standalone:
 #   standalone  it stays in dist/, for you to place and run
-#   install     it's also installed for this user, or replaces the Kite already
+#   install     it's also installed for this user, or replaces the Opus BR already
 #               installed: see install-appimage.sh
 #
 # Portability: it runs on systems with an older glibc than the build system's by
@@ -23,11 +23,11 @@
 #   QMAKE           qmake of the Qt to bundle (default: qmake6)
 #   ARCH            target architecture (default: uname -m)
 #   CARGO           cargo binary (default: cargo, or ~/.cargo/bin/cargo)
-#   KITE_TOOLS_DIR  where linuxdeploy is cached (default: target/appimage-tools)
-#   KITE_TOOLS_UNCHECKED  1 to use the downloaded tools without comparing them
+#   OPUS_BR_TOOLS_DIR  where linuxdeploy is cached (default: target/appimage-tools)
+#   OPUS_BR_TOOLS_UNCHECKED  1 to use the downloaded tools without comparing them
 #                   with the checksums below (to try a newer one)
-#   KITE_DIST_DIR   where the AppImage goes (default: dist)
-#   LDAI_UPDATE_INFORMATION  where AppImageUpdate finds a newer Kite (default: this
+#   OPUS_BR_DIST_DIR   where the AppImage goes (default: dist)
+#   LDAI_UPDATE_INFORMATION  where AppImageUpdate finds a newer Opus BR (default: this
 #                   project's releases on GitHub; empty leaves it out)
 set -euo pipefail
 
@@ -35,10 +35,10 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ARCH=${ARCH:-$(uname -m)}
 QMAKE=${QMAKE:-$(command -v qmake6 || command -v qmake)}
 CARGO=${CARGO:-$(command -v cargo || echo "$HOME/.cargo/bin/cargo")}
-TOOLS=${KITE_TOOLS_DIR:-$ROOT/target/appimage-tools}
+TOOLS=${OPUS_BR_TOOLS_DIR:-$ROOT/target/appimage-tools}
 WORK=$ROOT/target/appimage
 APPDIR=$WORK/AppDir
-DIST=${KITE_DIST_DIR:-$ROOT/dist}
+DIST=${OPUS_BR_DIST_DIR:-$ROOT/dist}
 VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)
 BUILD=1
 PGO=0
@@ -61,18 +61,18 @@ source "$ROOT/packaging/appimage/install-appimage.sh"
 ask_action() {
     local path choice first_action second_action
     if (( ${#INSTALLED[@]} > 0 )); then
-        echo "Kite is already installed:"
+        echo "Opus BR is already installed:"
         for path in "${INSTALLED[@]}"; do
             printf '  %s (%s)\n' "$path" "$(appimage_version "$path")"
         done
         echo "What should happen to the new AppImage?"
         echo "  1) Update: replace what's listed above with $VERSION"
-        echo "  2) Standalone: leave it in $DIST, and leave the installed Kite as it is"
+        echo "  2) Standalone: leave it in $DIST, and leave the installed Opus BR as it is"
         first_action=install second_action=standalone
     else
         echo "What should happen to the new AppImage?"
         echo "  1) Standalone: leave it in $DIST, for you to place and run"
-        echo "  2) Install: copy it to $KITE_NEW_PATH, with a desktop file and icon"
+        echo "  2) Install: copy it to $OPUS_BR_NEW_PATH, with a desktop file and icon"
         first_action=standalone second_action=install
     fi
     while :; do
@@ -99,7 +99,7 @@ QT_QML=$("$QMAKE" -query QT_INSTALL_QML)
 # "continuous" releases, which are whatever was built last: without this, a build took
 # and ran whatever was there that day, and the runtime among them becomes the start of
 # every AppImage made. A download that is another file stops the build. To move on to a
-# newer one: look at what changed upstream, try it with KITE_TOOLS_UNCHECKED=1, then put
+# newer one: look at what changed upstream, try it with OPUS_BR_TOOLS_UNCHECKED=1, then put
 # its checksum here.
 declare -A TOOL_SHA256=(
     [linuxdeploy-x86_64.AppImage]=36afdc02a991409fc418c110ecc23b1d0e89b792b437551d64a165c585efb0a1
@@ -108,7 +108,7 @@ declare -A TOOL_SHA256=(
 )
 checked() { # name file: is the file the one named above?
     local want=${TOOL_SHA256[$1]:-} got
-    [[ ${KITE_TOOLS_UNCHECKED:-} == 1 ]] && return 0
+    [[ ${OPUS_BR_TOOLS_UNCHECKED:-} == 1 ]] && return 0
     if [[ -z $want ]]; then
         say "No checksum is known for $1 (another architecture?): used as downloaded" >&2
         return 0
@@ -157,14 +157,14 @@ if (( BUILD )) && [[ ! -d $ROOT/third_party/servo || ! -d $ROOT/third_party/pdfj
     say "Preparing kweb's Servo crates, pdf.js and parakeet.cpp (third_party)"
     "$ROOT/crates/kweb/servo-patches/prepare.sh"
 fi
-BIN=$ROOT/target/release/kite
-(( PGO )) && BIN=$ROOT/target/pgo/use/release/kite
+BIN=$ROOT/target/release/opus-br
+(( PGO )) && BIN=$ROOT/target/pgo/use/release/opus-br
 if (( BUILD && PGO )); then
-    say "Building Kite $VERSION (release, with a profile)"
+    say "Building Opus BR $VERSION (release, with a profile)"
     CARGO=$CARGO PGO_PACKAGE=1 "$ROOT/scripts/pgo.sh"
 elif (( BUILD )); then
-    say "Building Kite $VERSION (release)"
-    (cd "$ROOT" && "$CARGO" build --release --locked -p kite)
+    say "Building Opus BR $VERSION (release)"
+    (cd "$ROOT" && "$CARGO" build --release --locked -p opus-br)
 fi
 [[ -x $BIN ]] || { echo "missing $BIN (build without --no-build first)" >&2; exit 1; }
 
@@ -172,18 +172,18 @@ fi
 say "Preparing AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
-install -m755 "$BIN" "$APPDIR/usr/bin/kite"
-install -m644 "$ROOT/data/io.github.n4n0gh.kite.desktop" "$APPDIR/usr/share/applications/"
+install -m755 "$BIN" "$APPDIR/usr/bin/opus-br"
+install -m644 "$ROOT/data/io.github.mikepadiernos.opus-br.desktop" "$APPDIR/usr/share/applications/"
 # (The version, for programs that keep AppImages: they read it here.)
-sed -i "0,/^Type=.*/s//&\nX-AppImage-Version=$VERSION/" "$APPDIR/usr/share/applications/io.github.n4n0gh.kite.desktop"
-install -m644 "$ROOT/data/io.github.n4n0gh.kite.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/"
-# What software centres and AppImage catalogs describe Kite with: its licence, screenshot
+sed -i "0,/^Type=.*/s//&\nX-AppImage-Version=$VERSION/" "$APPDIR/usr/share/applications/io.github.mikepadiernos.opus-br.desktop"
+install -m644 "$ROOT/data/io.github.mikepadiernos.opus-br.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/"
+# What software centres and AppImage catalogs describe Opus BR with: its licence, screenshot
 # and releases.
-install -Dm644 "$ROOT/data/io.github.n4n0gh.kite.metainfo.xml" "$APPDIR/usr/share/metainfo/io.github.n4n0gh.kite.metainfo.xml"
+install -Dm644 "$ROOT/data/io.github.mikepadiernos.opus-br.metainfo.xml" "$APPDIR/usr/share/metainfo/io.github.mikepadiernos.opus-br.metainfo.xml"
 
 # .DirIcon, the picture file managers and AppImage catalogs show for the file itself. It has
 # to be a PNG, which neither linuxdeploy nor appimagetool makes from an SVG.
-DIR_ICON=usr/share/icons/hicolor/256x256/apps/io.github.n4n0gh.kite.png
+DIR_ICON=usr/share/icons/hicolor/256x256/apps/io.github.mikepadiernos.opus-br.png
 render_icon() { # svg, png, size
     if command -v rsvg-convert >/dev/null; then
         rsvg-convert -w "$3" -h "$3" -o "$2" "$1"
@@ -195,7 +195,7 @@ render_icon() { # svg, png, size
 }
 NO_DIR_ICON="No .DirIcon: it needs rsvg-convert or inkscape to make a PNG of the icon. The AppImage works without it, but has no picture of its own in file managers, and AppImage catalogs reject it."
 mkdir -p "$APPDIR/$(dirname "$DIR_ICON")"
-if render_icon "$ROOT/data/io.github.n4n0gh.kite.svg" "$APPDIR/$DIR_ICON" 256 && [[ -s $APPDIR/$DIR_ICON ]]; then
+if render_icon "$ROOT/data/io.github.mikepadiernos.opus-br.svg" "$APPDIR/$DIR_ICON" 256 && [[ -s $APPDIR/$DIR_ICON ]]; then
     ln -s "$DIR_ICON" "$APPDIR/.DirIcon"
     NO_DIR_ICON=
 else
@@ -203,7 +203,7 @@ else
     say "$NO_DIR_ICON"
 fi
 
-# Things Kite loads at runtime that no QML file imports, so the QML scanner
+# Things Opus BR loads at runtime that no QML file imports, so the QML scanner
 # can't see them: the org.kde.desktop Qt Quick Controls style (set in
 # cpp/bootstrap.cpp) and Kirigami's matching platform plugin; the styles of
 # Kirigami's forms, which its About page (AboutWindow.qml) is made of and which
@@ -280,7 +280,7 @@ if [[ -d /usr/share/icu ]]; then
     cp -a /usr/share/icu "$APPDIR/usr/share/"
 fi
 # On a system with an older glibc than this one's, which couldn't load what's bundled,
-# Kite runs on a copy of this one, through its loader: see add_own_glibc below. Everywhere
+# Opus BR runs on a copy of this one, through its loader: see add_own_glibc below. Everywhere
 # else it's left out of it, and the system's drivers can need a glibc newer than this.
 GLIBC_VERSION=$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)
 LOADER=$(basename "$(readelf -l "$BIN" | sed -n 's/.*interpreter: \(.*\)]/\1/p')")
@@ -290,14 +290,14 @@ cat > "$APPRUN" <<EOF
 HERE="\$(dirname "\$(readlink -f "\$0")")"
 for d in "\$HERE"/usr/share/icu/*; do [ -d "\$d" ] && export ICU_DATA="\$d"; done
 # (kweb's GStreamer: the plugins carried here only, its registry of them in the user's
-# cache, kept apart by Kite's version, and scanned in-process: the scanner program would
+# cache, kept apart by Opus BR's version, and scanned in-process: the scanner program would
 # need the system's libraries.)
 export GST_PLUGIN_SYSTEM_PATH_1_0="\$HERE/usr/lib/gstreamer-1.0"
 export GST_PLUGIN_PATH_1_0="\$HERE/usr/lib/gstreamer-1.0"
-export GST_REGISTRY_1_0="\${XDG_CACHE_HOME:-\$HOME/.cache}/kite/gstreamer-registry-$VERSION.bin"
+export GST_REGISTRY_1_0="\${XDG_CACHE_HOME:-\$HOME/.cache}/opus-br/gstreamer-registry-$VERSION.bin"
 export GST_REGISTRY_FORK=no
-# Older than $GLIBC_VERSION, or not telling? KITE_OWN_GLIBC=1 or 0 decides instead, for testing.
-own=\${KITE_OWN_GLIBC:-}
+# Older than $GLIBC_VERSION, or not telling? OPUS_BR_OWN_GLIBC=1 or 0 decides instead, for testing.
+own=\${OPUS_BR_OWN_GLIBC:-}
 if [ -z "\$own" ]; then
     have=\$(getconf GNU_LIBC_VERSION 2>/dev/null | cut -d' ' -f2)
     major=\${have%%.*}; minor=\${have#*.}; minor=\${minor%%.*}
@@ -308,11 +308,11 @@ if [ -z "\$own" ]; then
 fi
 if [ "\$own" = 1 ]; then
     # (Read by QtWebEngineProcess's own wrapper.)
-    export KITE_OWN_GLIBC=1
-    exec "\$HERE/usr/glibc/kite" --library-path "\$HERE/usr/glibc:\$HERE/usr/lib" --argv0 "\$HERE/usr/bin/kite" "\$HERE/usr/bin/kite" "\$@"
+    export OPUS_BR_OWN_GLIBC=1
+    exec "\$HERE/usr/glibc/opus-br" --library-path "\$HERE/usr/glibc:\$HERE/usr/lib" --argv0 "\$HERE/usr/bin/opus-br" "\$HERE/usr/bin/opus-br" "\$@"
 fi
-export KITE_OWN_GLIBC=0
-exec "\$HERE/usr/bin/kite" "\$@"
+export OPUS_BR_OWN_GLIBC=0
+exec "\$HERE/usr/bin/opus-br" "\$@"
 EOF
 chmod +x "$APPRUN"
 
@@ -333,20 +333,20 @@ use_plain_cpu_builds() {
     done
 }
 
-# What Kite runs on with a system too old for it. Beside Kite's other libraries it would be
+# What Opus BR runs on with a system too old for it. Beside Opus BR's other libraries it would be
 # found on every system, so it has a folder of its own, only ever named by the loader.
 # The loader is then what the system sees as running, and Qt looks for qt.conf beside that.
-# It isn't inherited: programs Kite starts use the system's libraries, as they should.
+# It isn't inherited: programs Opus BR starts use the system's libraries, as they should.
 add_own_glibc() {
     local own=$APPDIR/usr/glibc lib libdir
     libdir=$(dirname "$(ldd "$BIN" | awk '$1 == "libc.so.6" {print $3}')")
     mkdir -p "$own"
     cp -L "$libdir/$LOADER" "$own/"
-    # The system names a process after the file it runs, which is this loader: Kite was
+    # The system names a process after the file it runs, which is this loader: Opus BR was
     # "ld-linux-x86-64" in system monitors. So it is there under the programs' names too.
     # (Not as links: QtWebEngine looks up what the file it runs from is really called. The
     # AppImage holds the same content once.)
-    cp -L "$libdir/$LOADER" "$own/kite"
+    cp -L "$libdir/$LOADER" "$own/opus-br"
     cp -L "$libdir/$LOADER" "$own/QtWebEngineProcess"
     for lib in "${OWN_GLIBC_LIBS[@]}"; do
         [[ -e $libdir/$lib ]] && cp -L "$libdir/$lib" "$own/"
@@ -371,7 +371,7 @@ add_own_glibc() {
     cat > "$process" <<EOF
 #!/bin/sh
 HERE="\$(dirname "\$(readlink -f "\$0")")"
-if [ "\$KITE_OWN_GLIBC" = 1 ]; then
+if [ "\$OPUS_BR_OWN_GLIBC" = 1 ]; then
     exec "\$HERE/../glibc/QtWebEngineProcess" --library-path "\$HERE/../glibc:\$HERE/../lib" --argv0 "\$0" "\$HERE/QtWebEngineProcess.bin" "\$@"
 fi
 exec "\$HERE/QtWebEngineProcess.bin" "\$@"
@@ -384,17 +384,17 @@ OWN_SYSTEM_LIBS=(libharfbuzz.so.0 libfreetype.so.6 libfontconfig.so.1 libfribidi
 # ---- bundle -------------------------------------------------------------------------
 say "Bundling with linuxdeploy"
 export QMAKE
-export QML_SOURCES_PATHS="$ROOT/crates/kite/qml:$EXTRA_QML"
+export QML_SOURCES_PATHS="$ROOT/crates/opus-br/qml:$EXTRA_QML"
 export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
-export LDAI_OUTPUT="$WORK/Kite-$VERSION-$ARCH.AppImage"
+export LDAI_OUTPUT="$WORK/opus-br-$VERSION-$ARCH.AppImage"
 export OUTPUT=$LDAI_OUTPUT
-# Where AppImageUpdate and the like find a newer Kite: the newest release on GitHub, with
+# Where AppImageUpdate and the like find a newer Opus BR: the newest release on GitHub, with
 # pre-releases, which "latest" passes over. They fetch it through the .zsync file made here,
 # so that has to be published beside the AppImage.
-: "${LDAI_UPDATE_INFORMATION=gh-releases-zsync|n4n0GH|Kite|latest-all|Kite-*-$ARCH.AppImage.zsync}"
+: "${LDAI_UPDATE_INFORMATION=gh-releases-zsync|mikepadiernos|opus-br|latest-all|opus-br-*-$ARCH.AppImage.zsync}"
 if [[ -n $LDAI_UPDATE_INFORMATION ]]; then export LDAI_UPDATE_INFORMATION; else unset LDAI_UPDATE_INFORMATION; fi
 # What NSS loads at runtime from beside itself, which the scan can't see. Without it, a
-# system that doesn't happen to have them ends Kite at the first HTTPS connection.
+# system that doesn't happen to have them ends Opus BR at the first HTTPS connection.
 nss_modules=()
 libdir=$(dirname "$(ldd "$BIN" | awk '$1 == "libnss3.so" {print $3}')")
 for lib in libsoftokn3.so libfreebl3.so libfreeblpriv3.so libnssdbm3.so libnssckbi.so; do
@@ -405,10 +405,10 @@ for d in "$APPDIR"/usr/plugins/kf6/kirigami/platform "$APPDIR"/usr/plugins/kf6/p
     [[ -d $d ]] && deps_only+=(--deploy-deps-only "$d")
 done
 (cd "$WORK" && "$LINUXDEPLOY" --appdir "$APPDIR" \
-    --executable "$APPDIR/usr/bin/kite" \
+    --executable "$APPDIR/usr/bin/opus-br" \
     --custom-apprun "$APPRUN" \
-    --desktop-file "$APPDIR/usr/share/applications/io.github.n4n0gh.kite.desktop" \
-    --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/io.github.n4n0gh.kite.svg" \
+    --desktop-file "$APPDIR/usr/share/applications/io.github.mikepadiernos.opus-br.desktop" \
+    --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/io.github.mikepadiernos.opus-br.svg" \
     "${deps_only[@]}" "${nss_modules[@]}" \
     --plugin qt)
 use_plain_cpu_builds
@@ -426,5 +426,5 @@ fi
 
 if [[ $ACTION == install ]]; then
     say "Installing"
-    install_kite "$DIST/$(basename "$LDAI_OUTPUT")"
+    install_opus_br "$DIST/$(basename "$LDAI_OUTPUT")"
 fi

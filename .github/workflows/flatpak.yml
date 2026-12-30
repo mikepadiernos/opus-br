@@ -1,4 +1,4 @@
-# Builds Kite as a Flatpak when a release is published, attaches the bundle
+# Builds Opus BR as a Flatpak when a release is published, attaches the bundle
 # to the release, and publishes the Flatpak repository that installed copies
 # update from (served by GitHub Pages).
 #
@@ -26,7 +26,7 @@ on:
 
 env:
   # Where GitHub Pages serves the repository. Installed copies remember it.
-  SITE_URL: https://n4n0gh.github.io/Kite
+  SITE_URL: https://mikepadiernos.github.io/opus-br
 
 jobs:
   build:
@@ -60,8 +60,8 @@ jobs:
 
       - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6
         with:
-          bundle: kite.flatpak
-          manifest-path: flatpak/io.github.n4n0gh.kite.yml
+          bundle: opus-br.flatpak
+          manifest-path: flatpak/io.github.mikepadiernos.opus-br.yml
           branch: stable
           upload-artifact: false
           # Reused as long as the manifest and the crates it lists are unchanged.
@@ -75,13 +75,13 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
           REQUIRE_SIGNING: ${{ github.event_name == 'release' || inputs.publish }}
         run: |
-          rm -f kite.flatpak
+          rm -f opus-br.flatpak
           flatpak/make-site.sh repo site "$SITE_URL" stable
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: kite-flatpak
-          path: kite.flatpak
+          name: opus-br-flatpak
+          path: opus-br.flatpak
           if-no-files-found: error
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
@@ -101,12 +101,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: kite-flatpak
-      - name: Attach kite.flatpak
+          name: opus-br-flatpak
+      - name: Attach opus-br.flatpak
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" kite.flatpak --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" opus-br.flatpak --clobber --repo "$GITHUB_REPOSITORY"
 
   publish:
     name: Publish repository

@@ -2,7 +2,7 @@
 # Writes flatpak/cargo-sources.json from Cargo.lock: every crate the build
 # needs, as a source flatpak-builder downloads and checks, so that cargo can
 # build offline in the sandbox. And flatpak/kweb-sources.json: what kweb's build
-# takes from outside Cargo.lock, into kweb-sources/ (KITE_SOURCES for the prepare
+# takes from outside Cargo.lock, into kweb-sources/ (OPUS_BR_SOURCES for the prepare
 # scripts): the published Servo crates kweb patches (crates/kweb/servo-patches/
 # crates.txt; Cargo.lock has them as path crates), pdf.js (crates/kweb/pdfjs/
 # pdfjs.txt), parakeet.cpp and ggml (crates/kweb-dictation/parakeet/sources.txt) and SpiderMonkey as Servo builds it (MOZJS_ARCHIVE), which mozjs_sys
@@ -16,7 +16,7 @@
 #
 # The same thing flatpak-builder-tools' flatpak-cargo-generator does for
 # crates from crates.io, without its dependencies: the checksums are in
-# Cargo.lock already. Crates from git repositories aren't handled; Kite has none.
+# Cargo.lock already. Crates from git repositories aren't handled; Opus BR has none.
 
 import json
 import sys
@@ -43,7 +43,7 @@ sources = []
 for package in lock["package"]:
     source = package.get("source")
     if source is None:
-        continue  # Kite's own crates, in the tree
+        continue  # Opus BR's own crates, in the tree
     if source != CRATES_IO:
         sys.exit(f"{package['name']} {package['version']} comes from {source}: only crates.io is handled")
     name, version, checksum = package["name"], package["version"], package["checksum"]
@@ -116,7 +116,7 @@ if len(mozjs) != 1 or mozjs[0] not in MOZJS:
     sys.exit(f"mozjs_sys {mozjs} in Cargo.lock: put the checksum of its prebuilt archive in MOZJS here")
 for arch, target in (("x86_64", "x86_64-unknown-linux-gnu"), ("aarch64", "aarch64-unknown-linux-gnu")):
     if arch != "x86_64":
-        continue  # (Kite's Flatpak is built for x86_64 only.)
+        continue  # (Opus BR's Flatpak is built for x86_64 only.)
     kweb.append({
         "type": "file",
         "url": f"https://github.com/servo/mozjs/releases/download/mozjs-sys-v{mozjs[0]}/libmozjs-{target}.tar.gz",

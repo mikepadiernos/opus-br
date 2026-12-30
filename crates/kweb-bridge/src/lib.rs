@@ -1,4 +1,4 @@
-//! What Kite's process and the page processes tell each other.
+//! What Opus BR's process and the page processes tell each other.
 //!
 //! kweb can run the pages of each site in a process of their own. Servo has channels of its
 //! own between those and the browser (what is painted, the network, navigation); this is for
@@ -7,12 +7,12 @@
 //!
 //! It comes in four shapes, each a `static` in the module it belongs to, under a name:
 //!
-//! - [`Word`]: a page tells Kite something.
-//! - [`Question`]: a page asks Kite and waits for the answer.
-//! - [`Order`]: Kite tells the pages, or those of one process, something.
-//! - [`Setting`]: a value Kite sets and every page can read at any time.
+//! - [`Word`]: a page tells Opus BR something.
+//! - [`Question`]: a page asks Opus BR and waits for the answer.
+//! - [`Order`]: Opus BR tells the pages, or those of one process, something.
+//! - [`Setting`]: a value Opus BR sets and every page can read at any time.
 //!
-//! Where the pages run in Kite's own process ([`Role::Alone`]) all four call straight
+//! Where the pages run in Opus BR's own process ([`Role::Alone`]) all four call straight
 //! through, so that a module is written once for both. With processes, the values go through
 //! a Unix socket ([`wire`]), which can hand over file descriptors as well ([`Handed`]).
 
@@ -31,7 +31,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 pub use again::this_program;
-pub use shared_set::{SharedSet, SharedSetOfKite};
+pub use shared_set::{SharedSet, SharedSetOfOpusBr};
 pub use wire::{Bytes, Handed};
 use wire::{Kind, Link, Packet};
 
@@ -39,10 +39,10 @@ use wire::{Kind, Link, Packet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Role {
-    /// The pages run in this process, which is Kite's (or a test's).
+    /// The pages run in this process, which is Opus BR's (or a test's).
     Alone = 0,
-    /// Kite's process, with the pages in others.
-    Kite = 1,
+    /// Opus BR's process, with the pages in others.
+    OpusBr = 1,
     /// A page process.
     Page = 2,
 }
@@ -51,17 +51,17 @@ static ROLE: AtomicU8 = AtomicU8::new(Role::Alone as u8);
 
 pub fn role() -> Role {
     match ROLE.load(Ordering::Relaxed) {
-        1 => Role::Kite,
+        1 => Role::OpusBr,
         2 => Role::Page,
         _ => Role::Alone,
     }
 }
 
-/// This is Kite's process and the pages will be in others: before the first of them. `known` is
+/// This is Opus BR's process and the pages will be in others: before the first of them. `known` is
 /// the same list a page process [`enter`]s with.
 pub fn pages_elsewhere(known: &Known) {
     know(known);
-    ROLE.store(Role::Kite as u8, Ordering::Relaxed);
+    ROLE.store(Role::OpusBr as u8, Ordering::Relaxed);
 }
 
 fn locked<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -83,12 +83,12 @@ pub struct Whose {
 
 // ---- numbers ----
 
-/// This process's number, 0 for Kite's.
+/// This process's number, 0 for Opus BR's.
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 const NUMBER_SHIFT: u32 = 28;
 
-/// This process's number, 0 for Kite's.
+/// This process's number, 0 for Opus BR's.
 pub fn number() -> u64 {
     NUMBER.load(Ordering::Relaxed)
 }
@@ -122,7 +122,7 @@ pub fn secret_number() -> u64 {
     u64::from_ne_bytes(bytes)
 }
 
-// ---- the page processes, as Kite knows them ----
+// ---- the page processes, as Opus BR knows them ----
 
 struct Page {
     whose: Arc<Whose>,
@@ -145,7 +145,7 @@ thread_local! {
     static CALLER: RefCell<Option<(u64, Arc<Whose>)>> = const { RefCell::new(None) };
 }
 
-/// While a [`Word`] or a [`Question`] is dealt with in Kite: the process it came from. `None`
+/// While a [`Word`] or a [`Question`] is dealt with in Opus BR: the process it came from. `None`
 /// where the pages are in this process.
 pub fn caller() -> Option<(u64, Arc<Whose>)> {
     CALLER.with(|caller| caller.borrow().clone())
@@ -219,7 +219,7 @@ pub fn fault_of(status: std::process::ExitStatus) -> Option<String> {
     }
 }
 
-/// Kite's side for a new page process. Everything told from now on reaches it, and it begins
+/// Opus BR's side for a new page process. Everything told from now on reaches it, and it begins
 /// with all the settings as they are. `gone` is called once it has ended.
 pub fn open(whose: Whose, gone: impl FnOnce() + Send + 'static) -> std::io::Result<Door> {
     let (ours, child) = wire::pair()?;
@@ -253,7 +253,7 @@ pub fn open(whose: Whose, gone: impl FnOnce() + Send + 'static) -> std::io::Resu
     Ok(Door { number, child })
 }
 
-/// How much Kite has told the page process of this number: with something that reaches it
+/// How much Opus BR has told the page process of this number: with something that reaches it
 /// another way (a new page, which Servo's own channels bring), to be given to
 /// [`wait_until_told`] there. It may count on all that was set before then.
 pub fn told_so_far(number: u64) -> u64 {
@@ -277,7 +277,7 @@ pub fn in_system() -> Vec<u32> {
     locked(&PAGES).values().filter_map(|page| page.system).collect()
 }
 
-/// Ends the page process that the system calls so, if there is one, for keeping Kite waiting: its
+/// Ends the page process that the system calls so, if there is one, for keeping Opus BR waiting: its
 /// tabs show that it has gone.
 pub fn end_stuck(system: u32) {
     if let Some((number, _)) = locked(&PAGES).iter().find(|(_, page)| page.system == Some(system)) {
@@ -308,7 +308,7 @@ fn from_a_page(link: &Arc<Link>, packet: Packet) {
         Kind::Word | Kind::Question => {
             let heard = locked(&HEARD).get(packet.topic.as_str()).cloned();
             let Some((heard, slow)) = heard else {
-                log::warn!("kweb: nobody in Kite hears \"{}\"", packet.topic);
+                log::warn!("kweb: nobody in Opus BR hears \"{}\"", packet.topic);
                 if packet.kind == Kind::Question {
                     link.send(Kind::NoAnswer, "", packet.number, &[], Vec::new());
                 }
@@ -327,34 +327,34 @@ fn from_a_page(link: &Arc<Link>, packet: Packet) {
                 log::error!("kweb: no thread to answer \"{topic}\" on: {error}");
             }
         }
-        _ => log::warn!("kweb: a page process sent what only Kite sends"),
+        _ => log::warn!("kweb: a page process sent what only Opus BR sends"),
     }
 }
 
 // ---- a page process's side ----
 
-static KITE: OnceLock<Arc<Link>> = OnceLock::new();
+static OPUS: OnceLock<Arc<Link>> = OnceLock::new();
 type Waiting = HashMap<u64, std::sync::mpsc::Sender<Packet>>;
 static WAITING: LazyLock<Mutex<Waiting>> = LazyLock::new(Default::default);
 
-/// How much of what Kite told has been dealt with here.
+/// How much of what Opus BR told has been dealt with here.
 static DEALT_WITH: Mutex<u64> = Mutex::new(0);
 static MORE_DEALT_WITH: Condvar = Condvar::new();
 
 thread_local! {
-    /// This is the thread that hears Kite.
-    static HEARS_KITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This is the thread that hears Opus BR.
+    static HEARS_OPUS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// In a page process: returns when all is known here that Kite had told as it said
+/// In a page process: returns when all is known here that Opus BR had told as it said
 /// [`told_so_far`].
 pub fn wait_until_told(so_far: u64) {
-    if role() != Role::Page || HEARS_KITE.get() {
+    if role() != Role::Page || HEARS_OPUS_BR.get() {
         return;
     }
     let mut dealt_with = locked(&DEALT_WITH);
     while *dealt_with < so_far {
-        // (Kite gone ends the process: nothing waits here for ever.)
+        // (Opus BR gone ends the process: nothing waits here for ever.)
         dealt_with = MORE_DEALT_WITH.wait(dealt_with).unwrap_or_else(|e| e.into_inner());
     }
 }
@@ -362,17 +362,17 @@ pub fn wait_until_told(so_far: u64) {
 /// For [`catch_up`], and in [`Known::heard`] for it.
 pub static CATCH_UP: Question<(), ()> = Question::with("caught up", |()| ());
 
-/// In a page process: returns when all has been dealt with here that Kite had said by now.
-/// For what comes over a channel of its own, and is to be taken up after what Kite said over
+/// In a page process: returns when all has been dealt with here that Opus BR had said by now.
+/// For what comes over a channel of its own, and is to be taken up after what Opus BR said over
 /// the bridge before it.
 pub fn catch_up() {
-    if role() == Role::Page && !HEARS_KITE.get() {
+    if role() == Role::Page && !HEARS_OPUS_BR.get() {
         CATCH_UP.ask(());
     }
 }
 
 /// This is a page process, given the other end of a [`Door`]. Returns once the settings are
-/// there. `known` is what of this process Kite can speak to; `gone` is called when Kite is no
+/// there. `known` is what of this process Opus BR can speak to; `gone` is called when Opus BR is no
 /// more, and there is nothing left to do then but to end.
 pub fn enter(door: std::os::fd::OwnedFd, known: &Known, gone: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
     ROLE.store(Role::Page as u8, Ordering::Relaxed);
@@ -381,10 +381,10 @@ pub fn enter(door: std::os::fd::OwnedFd, known: &Known, gone: impl FnOnce() + Se
     let mut ready = Some(ready);
     let link = Link::start(
         door,
-        "kite",
+        "opus-br",
         move |_, packet| {
-            HEARS_KITE.set(true);
-            from_kite(packet, &mut ready);
+            HEARS_OPUS_BR.set(true);
+            from_opus_br(packet, &mut ready);
             *locked(&DEALT_WITH) += 1;
             MORE_DEALT_WITH.notify_all();
         },
@@ -393,11 +393,11 @@ pub fn enter(door: std::os::fd::OwnedFd, known: &Known, gone: impl FnOnce() + Se
             gone();
         },
     )?;
-    let _ = KITE.set(link);
-    is_ready.recv().map_err(|_| std::io::Error::other("Kite was gone before it said anything"))
+    let _ = OPUS_BR.set(link);
+    is_ready.recv().map_err(|_| std::io::Error::other("Opus BR was gone before it said anything"))
 }
 
-fn from_kite(packet: Packet, ready: &mut Option<std::sync::mpsc::Sender<()>>) {
+fn from_opus_br(packet: Packet, ready: &mut Option<std::sync::mpsc::Sender<()>>) {
     match packet.kind {
         Kind::Hello => NUMBER.store(packet.number, Ordering::Relaxed),
         Kind::Ready => {
@@ -430,12 +430,12 @@ fn from_kite(packet: Packet, ready: &mut Option<std::sync::mpsc::Sender<()>>) {
 
 /// Waits until all that was told has left this process, before it ends.
 pub fn flush() {
-    if let Some(kite) = KITE.get() {
-        kite.flush();
+    if let Some(opus_br) = OPUS_BR.get() {
+        opus_br.flush();
     }
 }
 
-/// What Kite can say to its page processes, and what Kite answers by itself. Each has to be
+/// What Opus BR can say to its page processes, and what Opus BR answers by itself. Each has to be
 /// listed, or the other side would not know what is meant.
 #[derive(Default)]
 pub struct Known {
@@ -452,7 +452,7 @@ pub trait AnyHeard: Send + Sync {
     fn begin(&'static self);
 }
 
-/// All there are. (In Kite also those that were set and not listed.)
+/// All there are. (In Opus BR also those that were set and not listed.)
 static SETTINGS: LazyLock<Mutex<HashMap<&'static str, &'static dyn AnySetting>>> = LazyLock::new(Default::default);
 static ORDERS: LazyLock<Mutex<HashMap<&'static str, &'static dyn AnyOrder>>> = LazyLock::new(Default::default);
 fn know(known: &Known) {
@@ -463,16 +463,16 @@ fn know(known: &Known) {
     }
 }
 
-// ---- from a page to Kite ----
+// ---- from a page to Opus BR ----
 
 type HeardFn = dyn Fn(&Packet) -> Option<(Vec<u8>, Vec<std::os::fd::OwnedFd>)> + Send + Sync;
 /// (And whether it may take a while: then it is done on a thread of its own, and what else the
 /// page process says is not kept waiting.)
 type Heard = (Arc<HeardFn>, bool);
-/// What Kite does with the words and questions of page processes, by their names.
+/// What Opus BR does with the words and questions of page processes, by their names.
 static HEARD: LazyLock<Mutex<HashMap<&'static str, Heard>>> = LazyLock::new(Default::default);
 
-/// What a page tells Kite.
+/// What a page tells Opus BR.
 pub struct Word<M: 'static> {
     name: &'static str,
     /// (With a lock and not once and for all: an engine that is started again in the same
@@ -495,7 +495,7 @@ impl<M: Serialize + DeserializeOwned + 'static> Word<M> {
         Word { name, heard: RwLock::new(None), always: None, only: None }
     }
 
-    /// With what Kite does when it hears it.
+    /// With what Opus BR does when it hears it.
     pub const fn with(name: &'static str, always: fn(M)) -> Self {
         Word { name, heard: RwLock::new(None), always: Some(always), only: None }
     }
@@ -507,7 +507,7 @@ impl<M: Serialize + DeserializeOwned + 'static> Word<M> {
         self
     }
 
-    /// In Kite: `heard` hears it from now on.
+    /// In Opus BR: `heard` hears it from now on.
     pub fn hear(&self, heard: impl Fn(M) + Send + Sync + 'static) {
         let heard: Arc<dyn Fn(M) + Send + Sync> = Arc::new(heard);
         *self.heard.write().unwrap_or_else(|e| e.into_inner()) = Some(heard.clone());
@@ -531,8 +531,8 @@ impl<M: Serialize + DeserializeOwned + 'static> Word<M> {
     /// In a page.
     pub fn tell(&self, word: M) {
         if role() == Role::Page {
-            if let (Some(kite), Some((bytes, handed))) = (KITE.get(), wire::pack(self.name, &word)) {
-                kite.send(Kind::Word, self.name, 0, &bytes, handed);
+            if let (Some(opus_br), Some((bytes, handed))) = (OPUS_BR.get(), wire::pack(self.name, &word)) {
+                opus_br.send(Kind::Word, self.name, 0, &bytes, handed);
             }
             return;
         }
@@ -552,7 +552,7 @@ impl<M: Serialize + DeserializeOwned + 'static> Word<M> {
 
 type Answers<Q, A> = Arc<dyn Fn(Q) -> A + Send + Sync>;
 
-/// What a page asks Kite, waiting for the answer: for what is found out at once. (What the
+/// What a page asks Opus BR, waiting for the answer: for what is found out at once. (What the
 /// user has to answer is a [`Word`] with a number, and the answer an [`Order`].)
 pub struct Question<Q: 'static, A: 'static> {
     name: &'static str,
@@ -585,7 +585,7 @@ impl<Q: Serialize + DeserializeOwned + 'static, A: Serialize + DeserializeOwned 
         Question { name, answers: RwLock::new(None), always: None, only: None, slow: true }
     }
 
-    /// With what Kite answers.
+    /// With what Opus BR answers.
     pub const fn with(name: &'static str, always: fn(Q) -> A) -> Self {
         Question { name, answers: RwLock::new(None), always: Some(always), only: None, slow: false }
     }
@@ -596,7 +596,7 @@ impl<Q: Serialize + DeserializeOwned + 'static, A: Serialize + DeserializeOwned 
         self
     }
 
-    /// In Kite: `answers` answers it from now on.
+    /// In Opus BR: `answers` answers it from now on.
     pub fn answer(&self, answers: impl Fn(Q) -> A + Send + Sync + 'static) {
         let answers: Answers<Q, A> = Arc::new(answers);
         *self.answers.write().unwrap_or_else(|e| e.into_inner()) = Some(answers.clone());
@@ -609,27 +609,27 @@ impl<Q: Serialize + DeserializeOwned + 'static, A: Serialize + DeserializeOwned 
         locked(&HEARD).insert(name, (Arc::new(answer), slow));
     }
 
-    /// In a page. `None`: nobody answers, or Kite is gone.
+    /// In a page. `None`: nobody answers, or Opus BR is gone.
     ///
     /// Not where an [`Order`] or a changed [`Setting`] is dealt with: that is the thread the
     /// answer would come on.
     pub fn ask(&self, question: Q) -> Option<A> {
         if role() == Role::Page {
-            if HEARS_KITE.get() {
+            if HEARS_OPUS_BR.get() {
                 log::error!("kweb: \"{}\" was asked where no answer can be heard", self.name);
                 return None;
             }
-            let kite = KITE.get()?;
+            let opus_br = OPUS_BR.get()?;
             let (bytes, handed) = wire::pack(self.name, &question)?;
             static NUMBER: AtomicU64 = AtomicU64::new(1);
             let number = NUMBER.fetch_add(1, Ordering::Relaxed);
             let (answered, answer) = std::sync::mpsc::channel();
             locked(&WAITING).insert(number, answered);
-            // (Kite may have gone before the line above: nobody would clear it then.)
-            if kite.is_closed() {
+            // (Opus BR may have gone before the line above: nobody would clear it then.)
+            if opus_br.is_closed() {
                 locked(&WAITING).remove(&number);
             }
-            kite.send(Kind::Question, self.name, number, &bytes, handed);
+            opus_br.send(Kind::Question, self.name, number, &bytes, handed);
             let packet = answer.recv().ok()?;
             return (packet.kind == Kind::Answer).then(|| wire::unpack(self.name, &packet)).flatten();
         }
@@ -641,9 +641,9 @@ impl<Q: Serialize + DeserializeOwned + 'static, A: Serialize + DeserializeOwned 
     }
 }
 
-// ---- from Kite to the pages ----
+// ---- from Opus BR to the pages ----
 
-/// What Kite tells pages.
+/// What Opus BR tells pages.
 pub struct Order<M: 'static> {
     name: &'static str,
     carry_out: fn(M),
@@ -662,24 +662,24 @@ impl<M: Serialize + DeserializeOwned + 'static> Order<M> {
         Order { name, carry_out }
     }
 
-    /// In Kite: to every page process.
+    /// In Opus BR: to every page process.
     pub fn give(&self, order: M) {
         self.give_where(order, |_, _| true);
     }
 
-    /// In Kite: to the process that gave this number (see [`next_id`]).
+    /// In Opus BR: to the process that gave this number (see [`next_id`]).
     pub fn give_to_owner_of(&self, id: u64, order: M) {
         self.give_where(order, |number, _| number == process_of(id));
     }
 
-    /// In Kite: to the process of this number.
+    /// In Opus BR: to the process of this number.
     pub fn give_to(&self, process: u64, order: M) {
         self.give_where(order, |number, _| number == process);
     }
 
-    /// In Kite: to the page processes `wanted` says yes to.
+    /// In Opus BR: to the page processes `wanted` says yes to.
     pub fn give_where(&self, order: M, wanted: impl Fn(u64, &Whose) -> bool) {
-        if role() != Role::Kite {
+        if role() != Role::OpusBr {
             (self.carry_out)(order);
             return;
         }
@@ -705,14 +705,14 @@ impl<M: Serialize + DeserializeOwned + 'static> AnyOrder for Order<M> {
     }
 }
 
-/// A value Kite sets and pages read. Every page process has a copy of its own.
+/// A value Opus BR sets and pages read. Every page process has a copy of its own.
 pub struct Setting<T: 'static> {
     name: &'static str,
     value: RwLock<Option<T>>,
     /// Called where the pages are as it is set.
     changed: Option<fn(&T)>,
-    /// And in Kite's process.
-    in_kite_too: bool,
+    /// And in Opus BR's process.
+    in_opus_br_too: bool,
 }
 
 /// A [`Setting`] of whatever kind, for [`Known`].
@@ -726,23 +726,23 @@ pub trait AnySetting: Send + Sync {
 
 impl<T: Serialize + DeserializeOwned + Send + Sync + 'static> Setting<T> {
     pub const fn new(name: &'static str) -> Self {
-        Setting { name, value: RwLock::new(None), changed: None, in_kite_too: false }
+        Setting { name, value: RwLock::new(None), changed: None, in_opus_br_too: false }
     }
 
     /// With something to be done where the pages are each time it is set.
     pub const fn with(name: &'static str, changed: fn(&T)) -> Self {
-        Setting { name, value: RwLock::new(None), changed: Some(changed), in_kite_too: false }
+        Setting { name, value: RwLock::new(None), changed: Some(changed), in_opus_br_too: false }
     }
 
-    /// With something to be done in every process, Kite's too, each time it is set.
+    /// With something to be done in every process, Opus BR's too, each time it is set.
     pub const fn everywhere(name: &'static str, changed: fn(&T)) -> Self {
-        Setting { name, value: RwLock::new(None), changed: Some(changed), in_kite_too: true }
+        Setting { name, value: RwLock::new(None), changed: Some(changed), in_opus_br_too: true }
     }
 
-    /// In Kite.
+    /// In Opus BR.
     pub fn set(&'static self, value: T) {
         if role() != Role::Page {
-            if role() == Role::Alone || self.in_kite_too {
+            if role() == Role::Alone || self.in_opus_br_too {
                 if let Some(changed) = self.changed {
                     changed(&value);
                 }

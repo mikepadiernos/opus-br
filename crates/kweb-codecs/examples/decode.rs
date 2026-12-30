@@ -1,7 +1,7 @@
 //! Decodes a list of chunks, says what came of it and how long it took; or damages them again
 //! and again to see that nothing worse than an error comes of it.
 //!
-//! `decode <list> [damage <rounds> [seed]]`. A list is text (target/kite-test/bg/wcdump.js
+//! `decode <list> [damage <rounds> [seed]]`. A list is text (target/opus-br-test/bg/wcdump.js
 //! makes it of an MP4 or a WebM): "video|audio <codec> <width|rate> <height|channels>
 //! <description in hex, or ->", then a line for each chunk: "key|delta <timestamp> <duration|->
 //! <data in hex>".

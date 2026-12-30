@@ -6,7 +6,7 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 license.workspace = true
-description = "What Kite's process and kweb's page processes tell each other"
+description = "What Opus BR's process and kweb's page processes tell each other"
 
 [dependencies]
 libc = "0.2"

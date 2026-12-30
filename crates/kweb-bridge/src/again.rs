@@ -8,7 +8,7 @@ use std::process::Command;
 /// The program that runs, to be run once more and called `name`: by what the system has of it,
 /// whatever has become of its file (an update may have put another in its place).
 ///
-/// Where a program brings a C library of its own along, as Kite's AppImage does for systems
+/// Where a program brings a C library of its own along, as Opus BR's AppImage does for systems
 /// with an older one, that library's loader is what the system runs, with the program as an
 /// argument. So it is again.
 pub fn this_program(name: &str) -> Command {
@@ -22,7 +22,7 @@ pub fn this_program(name: &str) -> Command {
 }
 
 /// Whether it is a loader that was run, and not this program. (Its file's name doesn't tell:
-/// the AppImage's is called "kite", as that is what system monitors show.) The system tells
+/// the AppImage's is called "opus-br", as that is what system monitors show.) The system tells
 /// each program where it put the loader it needs, and a loader that was run needs none.
 fn run_by_a_loader() -> bool {
     // SAFETY: a number is asked for, and one comes back.
@@ -63,9 +63,9 @@ mod tests {
 
     #[test]
     fn a_program_run_by_its_own_loader() {
-        let kite = ["/a/usr/glibc/kite", "--library-path", "/a/usr/glibc:/a/usr/lib", "--argv0", "/a/usr/bin/kite", "/a/usr/bin/kite", "--private"];
-        assert_eq!(of(&kite).unwrap(), ["--argv0", "page", "--library-path", "/a/usr/glibc:/a/usr/lib", "/a/usr/bin/kite"]);
-        assert_eq!(of(&["/lib/ld-linux.so.2", "--inhibit-cache", "/a/kite"]).unwrap(), ["--argv0", "page", "--inhibit-cache", "/a/kite"]);
+        let opus_br = ["/a/usr/glibc/opus-br", "--library-path", "/a/usr/glibc:/a/usr/lib", "--argv0", "/a/usr/bin/opus-br", "/a/usr/bin/opus-br", "--private"];
+        assert_eq!(of(&opus_br).unwrap(), ["--argv0", "page", "--library-path", "/a/usr/glibc:/a/usr/lib", "/a/usr/bin/opus-br"]);
+        assert_eq!(of(&["/lib/ld-linux.so.2", "--inhibit-cache", "/a/opus-br"]).unwrap(), ["--argv0", "page", "--inhibit-cache", "/a/opus-br"]);
         // (A loader asked something, and no program.)
         assert_eq!(of(&["/lib/ld-linux.so.2", "--help"]), None);
         assert_eq!(of(&[]), None);
@@ -103,7 +103,7 @@ mod tests {
                 let named = std::env::temp_dir().join(format!("kweb-again-{}", std::process::id()));
                 std::fs::copy(loader, &named).unwrap();
                 let mut by_it = Command::new(&named);
-                by_it.arg("--argv0").arg("kite").arg(&program);
+                by_it.arg("--argv0").arg("opus-br").arg(&program);
                 let answer = said(by_it);
                 std::fs::remove_file(&named).unwrap();
                 assert!(answer.contains("<true a-page>"), "{answer}");
