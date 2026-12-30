@@ -25,7 +25,7 @@ What Opus BR can do, how its parts behave, and what is known not to work. Most o
   page as PixelSnap does, device sizes). Sites it can't show yet can be left to QtWebEngine. The two
   keep cookies apart; "Copy QtWebEngine's cookies to kweb" (command palette, or Settings → Privacy →
   Cookies) logs kweb in to what QtWebEngine is logged in to. What works and what doesn't:
-  [docs/kweb.md](../kweb.md).
+  [docs/development/kweb.md](../development/kweb.md).
 * **Tree-style tabs (optional, for vertical lists):** links open as children of their tab,
   shown nested with guide lines; trees collapse, move and close as a whole, and dragging a tab
   sideways changes its level (Settings or right-click the tab bar).
@@ -69,7 +69,7 @@ What Opus BR can do, how its parts behave, and what is known not to work. Most o
   safe search that can't be switched off, and can't install extensions or plugins, change settings,
   open private windows or delete history unless allowed. Leaving it for another profile takes the
   parent password. Set in Settings → Parental Controls; it works inside Opus BR, and a child's own
-  system account is what holds beyond that ([docs/parental-controls.md](../parental-controls.md)).
+  system account is what holds beyond that ([docs/development/parental-controls.md](../development/parental-controls.md)).
 * **Plasma Integration:** control what's playing with Plasma's media controls and media
   keys (MPRIS), follow, pause and open downloads in the notification area, find tabs,
   bookmarks and history from KRunner, share with KDE's share menu (the Web Share API), and

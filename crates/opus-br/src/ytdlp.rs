@@ -1,6 +1,6 @@
 //! `YtDownloader` — the only thing the Video Download plugin can run, and all
 //! it can run is yt-dlp. Narrowed on purpose: plugins are fully trusted
-//! (docs/plugins.md), so a general "run a program" door would hand a malicious
+//! (docs/development/plugins.md), so a general "run a program" door would hand a malicious
 //! plugin a shell. Here Rust picks the program (yt-dlp on PATH, never a path a
 //! plugin chose), validates the URL to a YouTube video or a post on X (Twitter)
 //! that it rebuilds itself, and builds every argument, so the worst a plugin can

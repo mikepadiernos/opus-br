@@ -1010,7 +1010,7 @@ KwebView {
     // So a message is taken at its word about the world it is from, which is what the
     // secrets in these messages are for in QtWebEngine, where the console is shared.
     //
-    // The worlds keep names apart; they are not the wall QtWebEngine's are (docs/kweb.md).
+    // The worlds keep names apart; they are not the wall QtWebEngine's are (docs/development/kweb.md).
     // The content scripts' contexts here: the world each runs in (answers are sent
     // there), and what it takes to sign it off when the page goes without a word.
     property var _extWorlds: ({})

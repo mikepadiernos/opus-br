@@ -195,7 +195,7 @@ node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.tes
 | A plugin breaks it | `opus-br --no-plugins`: none runs this time, nothing stored changes |
 | A setting breaks it | `opus-br --factory`: saves the settings to a file, then starts with the defaults. Bookmarks, logins, extensions and sessions stay |
 
-What's needed to build, and packaging: the [development guide](development/README.md).
+What's needed to build, and packaging: the [development guide](README.md).
 
 ## Before you change something
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Writes docs/kweb-status.md: which CSS properties and which kinds of <input> kweb has.
+"""Writes docs/parity/kweb-status.md: which CSS properties and which kinds of <input> kweb has.
 
-    python3 docs/kweb-status/make.py
+    python3 docs/parity/kweb-status/make.py
 
 The CSS part is made from what the engines say of themselves: kweb.json and chromium.json
 are the property names each knows (target/opus-br-test/site/csslist.html, run in a tab of
 each engine: every property of a computed style and every name of a style declaration).
 A property kweb knows is listed as supported unless NOTES says what is missing; one that
 only Chromium knows is listed as not supported. NOTES and INPUTS are kept by hand, from
-what was tested (docs/kweb.md says how)."""
+what was tested (docs/development/kweb.md says how)."""
 import json, os, re
 here = os.path.dirname(os.path.abspath(__file__))
 kweb = set(json.load(open(here + "/kweb.json"))["all"])
@@ -33,7 +33,7 @@ NOTES = {
     "page-break-inside": (PART, "As `break-inside`."),
     "appearance": (OK, "`none` leaves a control to the page; `auto` draws it as the desktop does (Opus BR's style sheet for controls)."),
     "accent-color": (OK, "Check boxes, radio buttons, sliders and progress bars."),
-    "touch-action": (PART, "See docs/kweb.md (touch input)."),
+    "touch-action": (PART, "See docs/development/kweb.md (touch input)."),
 }
 
 GROUPS = [
@@ -110,8 +110,8 @@ out = []
 w = out.append
 w("# What kweb supports")
 w("")
-w("kweb is Opus BR's own engine (docs/kweb.md). This page lists which CSS properties and which kinds")
-w("of `<input>` it has. It is written by `docs/kweb-status/make.py`; change that, not this file.")
+w("kweb is Opus BR's own engine (docs/development/kweb.md). This page lists which CSS properties and which kinds")
+w("of `<input>` it has. It is written by `docs/parity/kweb-status/make.py`; change that, not this file.")
 w("")
 w("- ✅ **Supported**: kweb takes it, and nothing is known to be missing.")
 w("- ⚠ **Partial**: part of it works; the note says which.")
@@ -148,7 +148,7 @@ w("")
 w("The list is every property that kweb or Chromium (QtWebEngine, Opus BR's other engine) knows, as the")
 w("engines themselves report them. A property kweb knows is listed as supported unless something is")
 w("known to be missing: it has not each been tested on its own. Tested, feature by feature, kweb has 69 %")
-w("of browserscore.dev (docs/kweb.md).")
+w("of browserscore.dev (docs/development/kweb.md).")
 w("You can take it that a shorthand is supported where its longhands are, and the other way round.")
 w("")
 for title in [t for t, _ in GROUPS] + ["Other"]:

@@ -48,7 +48,7 @@ OPUS_BR_DATA_DIR=/tmp/opus-br ./target/release/opus-br
 ## The two engines
 
 QtWebEngine shows pages by default. kweb, built on Servo, is experimental and
-off by default. [kweb](../kweb.md) says what works in it.
+off by default. [kweb](../development/kweb.md) says what works in it.
 
 ## Use it with the Plasma Opus suite
 

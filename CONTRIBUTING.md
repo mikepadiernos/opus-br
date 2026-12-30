@@ -55,8 +55,8 @@ a small test page.
 
 ## Documentation
 
-User-facing changes go into the [user guide](docs/guides/user-guide.md); kweb's into [docs/kweb.md](docs/kweb.md); the
-architecture into [docs/architecture.md](docs/architecture.md).
+User-facing changes go into the [user guide](docs/guides/user-guide.md); kweb's into [docs/development/kweb.md](docs/development/kweb.md); the
+architecture into [docs/development/architecture.md](docs/development/architecture.md).
 
 ## Security
 
