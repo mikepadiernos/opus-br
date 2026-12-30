@@ -241,7 +241,7 @@ own address; a restored session reopens the page itself.
 ## First launch
 
 A new profile starts on `opus:welcome`. It offers to import bookmarks from another browser on the
-computer, lets you choose a search engine (DuckDuckGo, Google, Startpage or Ecosia), then asks how
+computer, lets you choose a search engine (Startpage unless you choose DuckDuckGo, Google or Ecosia), then asks how
 private `opus-wb` should be, from Low to Extreme with High as the default. Each level only sets ordinary
 settings, which can all be changed later in Settings; from High up, the search engines' addresses
 also lose the parameters that tell them a search comes from `opus-wb` (`t=opus-wb`, `client=opus-wb`). Starting to browse

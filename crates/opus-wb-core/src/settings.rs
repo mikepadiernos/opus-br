@@ -24,7 +24,7 @@ pub fn defaults() -> Map<String, Value> {
         "startpage.home.copy": false,
         "startpage.newtab.file": "",
         "startpage.newtab.copy": false,
-        "general.searchEngine": "DuckDuckGo",
+        "general.searchEngine": "Startpage",
         // The first-launch page (opus:welcome): "pending" in a new profile until
         // it's finished or left; profiles from before it are "done".
         "general.welcome": "done",
@@ -575,7 +575,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("s.json");
         let mut s = Settings::load(p.clone());
-        assert_eq!(s.get_str("general.searchEngine"), "DuckDuckGo");
+        assert_eq!(s.get_str("general.searchEngine"), "Startpage");
         s.set("general.searchEngine", "Wikipedia".into()).unwrap();
         let stored: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
         // (And that this new profile hasn't been through its welcome page.)

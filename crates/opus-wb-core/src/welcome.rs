@@ -115,7 +115,7 @@ pub fn page(token: &str, nonce: &str, sources: &Value, engines: &[String], engin
 <h1>Which search engine should opus-wb use?</h1>
 <p class="lead">What you search for from the address bar goes there. You can change it, and add others, in opus-wb's Settings.</p>
 <div id="engines" role="radiogroup" aria-label="Search engines"></div>
-<footer><button id="back-search" class="back">Back</button><button id="skip-search">Skip</button><button id="use-engine" class="primary">Use DuckDuckGo</button></footer>
+<footer><button id="back-search" class="back">Back</button><button id="skip-search">Skip</button><button id="use-engine" class="primary">Use Startpage</button></footer>
 </section>
 
 <section id="privacy" hidden>

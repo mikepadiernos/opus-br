@@ -27,9 +27,9 @@ pub fn builtin_engines() -> Vec<SearchEngine> {
         post_data: String::new(),
     };
     vec![
+        e("Startpage", "https://www.startpage.com/do/search?query=%s", "sp", "https://www.startpage.com/osuggestions?q=%s"),
         e("DuckDuckGo", "https://duckduckgo.com/?q=%s&t=opus-wb", "d", "https://duckduckgo.com/ac/?q=%s&type=list"),
         e("Google", "https://www.google.com/search?client=opus-wb&q=%s", "g", "https://suggestqueries.google.com/complete/search?output=firefox&q=%s"),
-        e("Startpage", "https://www.startpage.com/do/search?query=%s", "sp", ""),
         e("Ecosia", "https://www.ecosia.org/search?q=%s", "eco", "https://ac.ecosia.org/autocomplete?q=%s&type=list"),
         e(
             "Wikipedia (en)",
@@ -45,7 +45,7 @@ pub fn builtin_engines() -> Vec<SearchEngine> {
 
 /// The built-in engines that search the whole web (not one site): the ones the
 /// welcome page offers.
-pub const WEB_SEARCH: [&str; 4] = ["DuckDuckGo", "Google", "Startpage", "Ecosia"];
+pub const WEB_SEARCH: [&str; 4] = ["Startpage", "DuckDuckGo", "Google", "Ecosia"];
 
 /// The parameters telling an engine its searches come from opus-wb (`t=opus-wb`,
 /// `client=opus-wb`), taken out of its address. The rest stays as it was.
@@ -370,6 +370,9 @@ mod tests {
         for name in WEB_SEARCH {
             assert!(builtin_engines().iter().any(|e| e.name == name), "{name} is built in");
         }
+        let default = crate::settings::Settings::load(tempfile::tempdir().unwrap().path().join("s.json")).get_str("general.searchEngine");
+        assert_eq!(builtin_engines()[0].name, default, "the default is built in, and what a missing engine falls back to");
+        assert_eq!(WEB_SEARCH[0], default, "the welcome page offers it first");
     }
 
     #[test]
