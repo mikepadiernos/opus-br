@@ -392,7 +392,7 @@ mod tests {
                 let mut request = [0; 4096];
                 let n = stream.read(&mut request).unwrap_or(0);
                 let request = String::from_utf8_lossy(&request[..n]).to_ascii_lowercase();
-                assert!(request.starts_with("get /models/test.gguf ") && request.contains("user-agent: opus-br/"), "{request}");
+                assert!(request.starts_with("get /models/test.gguf ") && request.contains("user-agent: opusbr/"), "{request}");
                 let range = request.lines().find_map(|line| line.strip_prefix("range: bytes=")).unwrap_or("").to_owned();
                 let from: usize = range.trim_end_matches('-').parse().unwrap_or(0);
                 notes.lock().unwrap().push(range);

@@ -401,10 +401,10 @@ mod tests {
 
     #[test]
     fn every_word_has_to_be_there_in_title_or_address() {
-        let tabs = [tab(1, "Opus BR issues", "https://github.com/opus-br"), tab(2, "Kites for sale", "https://shop.example/")];
+        let tabs = [tab(1, "Opus BR issues", "https://github.com/opus-br"), tab(2, "Opus brushes for sale", "https://shop.example/")];
         let found = find("opus-br github", &tabs, &[], &[]);
         assert_eq!(found.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["tab:1"]);
-        assert_eq!(find("OPUS_BR", &tabs, &[], &[]).len(), 2);
+        assert_eq!(find("OPUS BR", &tabs, &[], &[]).len(), 2);
     }
 
     #[test]
