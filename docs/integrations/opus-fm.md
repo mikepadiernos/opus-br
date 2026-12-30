@@ -80,6 +80,8 @@ always asks before it adds them.
    ([#13](https://github.com/mikepadiernos/opus-br/issues/13)): in the menu, the
    toolbar, and the command palette.
 
+The roadmap's [M08](../ROADMAP.md#m08-opus-fm) has the later ideas.
+
 `opus-fm` can manage a `pass` password store. Opus BR keeps site passwords in
 KDE Wallet, and sharing them is not proposed.
 

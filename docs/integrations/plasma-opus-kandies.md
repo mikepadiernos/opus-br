@@ -44,7 +44,8 @@ A search needs at least three letters.
 
 ## Proposed
 
-[#14](https://github.com/mikepadiernos/opus-br/issues/14) holds this work.
+[#14](https://github.com/mikepadiernos/opus-br/issues/14) holds the first four;
+the roadmap's [M10](../ROADMAP.md#m10-opus-kandies) has more.
 
 1. **Check the look:** Opus BR with the A Mole Name Ed colors and icons, and
    with Starkly at several radii, light and dark.
@@ -54,6 +55,11 @@ A search needs at least three letters.
    ([#3](https://github.com/mikepadiernos/opus-br/issues/3)), to the icon theme.
 4. **Locked activities:** check that locking an activity hides Opus BR's windows
    and the content of its notifications.
+5. **Starkly when installed:** draw with Starkly even where the desktop uses
+   another style, with a setting to follow the desktop
+   ([M02](../ROADMAP.md#m02-starkly)).
+6. **Fingerprints:** approve passkeys with a finger that `plasma-fingerprint`
+   enrolled, as an option ([M04](../ROADMAP.md#m04-fingerprint)).
 
 ## Boundaries
 
