@@ -811,12 +811,11 @@ extern "C" int opus_br_cpp_save_icon(const uchar *rgba, quint32 width, quint32 h
     return !icon.isNull() && saveIcon(icon, QString::fromUtf8(file));
 }
 
-// A notification's icon as a file, which is what the desktop takes ("": none). (Not in the
-// Flatpak: the desktop doesn't see its files.)
+// A notification's icon as a file, which is what the desktop takes ("": none).
 static QString noticeIconFile(const QImage &icon, const QString &id)
 {
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (icon.isNull() || folder.isEmpty() || QFile::exists(QStringLiteral("/.flatpak-info"))) return {};
+    if (icon.isNull() || folder.isEmpty()) return {};
     const QString file = QStringLiteral("%1/opus-br-notice-%2-%3.png").arg(folder).arg(QCoreApplication::applicationPid()).arg(id);
     return saveIcon(icon, file) ? file : QString();
 }

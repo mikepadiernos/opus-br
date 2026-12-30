@@ -3,13 +3,12 @@
 //!
 //! Opening the folder's address only shows the folder. The desktop's file
 //! manager takes the file itself over D-Bus (`org.freedesktop.FileManager1`,
-//! which Dolphin, Nautilus and others implement). A sandbox that doesn't let
-//! Opus BR reach it has the portal (`OpenURI.OpenDirectory`), which is handed the
-//! open file and asks the file manager on Opus BR's behalf.
+//! which Dolphin, Nautilus and others implement). Where none takes it, there is
+//! the portal (`OpenURI.OpenDirectory`), which is handed the open file.
 //!
-//! Asking the file manager directly is the better of the two, and Opus BR's
-//! Flatpak is allowed to. The portal gives the file manager 25 seconds, then
-//! opens the folder in the default one as well; one that takes longer to start
+//! Asking the file manager directly is the better of the two. The portal gives
+//! the file manager 25 seconds, then opens the folder in the default one as
+//! well; one that takes longer to start
 //! (Nautilus outside GNOME does) still shows up afterwards, so there are two.
 //! And while it waits, xdg-desktop-portal (1.22) holds a lock that its main
 //! loop wants as soon as any program leaves the bus: from then on it answers
@@ -45,17 +44,13 @@ async fn ask_to_show(path: &Path, token: &str) -> anyhow::Result<()> {
     let uri = file_uri(path)?;
     // (A file manager that hangs mustn't keep the caller forever.)
     let conn = opus_br_bus::connect(opus_br_bus::Bus::Session, |builder| builder.method_timeout(FILE_MANAGER_WAIT)).await?;
-    let direct = if portal_knows_better(path) {
-        anyhow::anyhow!("a file of the document portal")
-    } else {
-        let its = "org.freedesktop.FileManager1";
-        match conn.call_method(Some(its), "/org/freedesktop/FileManager1", Some(its), "ShowItems", &(vec![uri.as_str()], token)).await {
-            Ok(_) => return Ok(()),
-            // It has the request and is busy with it. The portal would only
-            // ask the same file manager again.
-            Err(e) if timed_out(&e) => anyhow::bail!("the file manager doesn't answer"),
-            Err(e) => e.into(),
-        }
+    let its = "org.freedesktop.FileManager1";
+    let direct = match conn.call_method(Some(its), "/org/freedesktop/FileManager1", Some(its), "ShowItems", &(vec![uri.as_str()], token)).await {
+        Ok(_) => return Ok(()),
+        // It has the request and is busy with it. The portal would only
+        // ask the same file manager again.
+        Err(e) if timed_out(&e) => anyhow::bail!("the file manager doesn't answer"),
+        Err(e) => e,
     };
 
     // The portal answers at once with a request, and says how that went in a
@@ -78,13 +73,6 @@ async fn ask_to_show(path: &Path, token: &str) -> anyhow::Result<()> {
         .await;
     let request: OwnedObjectPath = match asked {
         Ok(reply) => reply.body().deserialize()?,
-        // The portal has stopped answering. In a sandbox every other way to
-        // open the folder goes through it too, and would only wait as well
-        // (Qt's does so in the interface's thread).
-        Err(e) if timed_out(&e) && sandboxed() => {
-            log::warn!("Show in Folder: the portal doesn't answer");
-            return Ok(());
-        }
         Err(portal) => anyhow::bail!("file manager: {direct}; portal: {portal}"),
     };
     match wait_for_response(conn, responses, &request).await {
@@ -123,21 +111,6 @@ fn timed_out(e: &zbus::Error) -> bool {
     matches!(e, zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut)
 }
 
-fn sandboxed() -> bool {
-    Path::new("/.flatpak-info").exists() || std::env::var_os("SNAP").is_some()
-}
-
-/// Whether `path` is one the document portal lent a sandboxed Opus BR (a folder
-/// picked for downloads outside what the sandbox sees). The file manager
-/// would show it where the portal mounts it; the portal knows the real place.
-fn portal_knows_better(path: &Path) -> bool {
-    sandboxed() && std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| in_document_portal(path, Path::new(&dir)))
-}
-
-fn in_document_portal(path: &Path, runtime_dir: &Path) -> bool {
-    path.starts_with(runtime_dir.join("doc"))
-}
-
 /// The file's address as the file manager wants it, with what an address
 /// can't hold as it is (spaces, #, ?) encoded.
 fn file_uri(path: &Path) -> anyhow::Result<String> {
@@ -154,14 +127,6 @@ mod tests {
         assert_eq!(file_uri(Path::new("/d/my file #1?.bin")).unwrap(), "file:///d/my%20file%20%231%3F.bin");
         assert_eq!(file_uri(Path::new("/d/über 100%.pdf")).unwrap(), "file:///d/%C3%BCber%20100%25.pdf");
         assert!(file_uri(Path::new("relative.bin")).is_err());
-    }
-
-    #[test]
-    fn document_portal_files_are_told_apart() {
-        let runtime = Path::new("/run/user/1000");
-        assert!(in_document_portal(Path::new("/run/user/1000/doc/3f2a91bc/Videos/a.mkv"), runtime));
-        assert!(!in_document_portal(Path::new("/home/u/Downloads/a.mkv"), runtime));
-        assert!(!in_document_portal(Path::new("/run/user/1000/documents/a.mkv"), runtime));
     }
 
     #[test]

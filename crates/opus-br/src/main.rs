@@ -48,11 +48,8 @@ extern "C" {
     fn opus_br_ask_parent_password(argc: c_int, argv: *mut *mut c_char, profile: *const c_char, changed: bool) -> c_int;
 }
 
-/// How to start Opus BR again (an AppImage's own file, not the mounted one).
+/// How to start Opus BR again.
 pub fn own_executable() -> Option<std::path::PathBuf> {
-    if let Some(appimage) = std::env::var_os("APPIMAGE") {
-        return Some(appimage.into());
-    }
     let exe = std::env::current_exe().ok()?;
     // A binary replaced while Opus BR runs — a package upgrade, or a rebuild —
     // leaves /proc/self/exe, and so current_exe(), pointing at "<path> (deleted)",
@@ -251,35 +248,13 @@ fn no_huge_pages() {
 }
 
 /// Start in the home folder, wherever Opus BR was started from: file dialogs that aren't
-/// told where to open do so in the working directory, and an AppImage keeps the
-/// one it was launched in.
+/// told where to open do so in the working directory.
 fn work_in_home() {
     let Some(home) = directories::BaseDirs::new().map(|d| d.home_dir().to_owned()) else { return };
     if let Some(dir) = std::env::var_os("OPUS_BR_DATA_DIR").and_then(|d| std::path::absolute(d).ok()) {
         std::env::set_var("OPUS_BR_DATA_DIR", dir);
     }
     let _ = std::env::set_current_dir(home);
-}
-
-/// In a Flatpak, the settings of Plasma's global theme (the icon theme, say), as on the
-/// host: they're in `kdedefaults` in the configuration folder, which Plasma lists in
-/// `XDG_CONFIG_DIRS`. Flatpak sets that variable anew, so KDE's libraries see only
-/// `kdeglobals`, and without an icon theme named there, they draw Breeze's. (The
-/// manifest lets the folder be read.)
-fn plasma_defaults_in_flatpak() {
-    if !std::path::Path::new("/.flatpak-info").exists() {
-        return;
-    }
-    let Some(defaults) = directories::BaseDirs::new().map(|d| d.config_dir().join("kdedefaults")) else { return };
-    if !defaults.is_dir() {
-        return;
-    }
-    let dirs = std::env::var_os("XDG_CONFIG_DIRS").filter(|d| !d.is_empty()).unwrap_or_else(|| "/etc/xdg".into());
-    let mut all = vec![defaults.clone()];
-    all.extend(std::env::split_paths(&dirs).filter(|d| *d != defaults));
-    if let Ok(joined) = std::env::join_paths(all) {
-        std::env::set_var("XDG_CONFIG_DIRS", joined);
-    }
 }
 
 fn main() {
@@ -368,7 +343,7 @@ fn main() {
     if private {
         // A folder of its own, gone when this Opus BR ends. With something random in its
         // name: by the process id alone, a folder left by an Opus BR that crashed was the
-        // next one's that got the same id (in a Flatpak, ids start over each time),
+        // next one's that got the same id,
         // with what was allowed and stored in it. And what such runs left is cleared.
         if let Ok(base) = opus_br_core::paths::base_dir() {
             opus_br_core::profiles::sweep_private(&base, std::time::Duration::from_secs(60));
@@ -465,16 +440,13 @@ fn main() {
         }
         std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags.join(" "));
     }
-    // Spelling dictionaries: QtWebEngine looks beside its own Qt, which in an
-    // AppImage has none; the system's are found (util.rs) and named to it.
+    // Spelling dictionaries: QtWebEngine looks beside its own Qt; the
+    // system's are found (util.rs) and named to it.
     if std::env::var_os("QTWEBENGINE_DICTIONARIES_PATH").is_none() {
         if let Some(dir) = opus_br_core::util::spell_dictionary_dir() {
             std::env::set_var("QTWEBENGINE_DICTIONARIES_PATH", dir);
         }
     }
-
-    plasma_defaults_in_flatpak();
-    opus_br_core::desktopcolors::watch(ffi::set_desktop_color_scheme);
 
     let args: Vec<CString> = qt_args.into_iter().map(|a| CString::new(a).unwrap_or_default()).collect();
     let mut argv: Vec<*mut c_char> = args.iter().map(|a| a.as_ptr() as *mut c_char).collect();

@@ -25,7 +25,6 @@ use gstreamer_app::{AppSink, AppSinkCallbacks, AppSrc};
 use kweb_bridge::Role;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::os::fd::{IntoRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -115,20 +114,6 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 
 // ---- devices ----
 
-/// How a camera is reached where its device can't be (in a sandbox): whether there is one, and
-/// a connection to PipeWire on which there is nothing but cameras.
-pub struct CameraDoor {
-    pub present: Box<dyn Fn() -> bool + Send + Sync>,
-    pub open: Box<dyn Fn() -> Result<OwnedFd, String> + Send + Sync>,
-}
-static DOOR: OnceLock<CameraDoor> = OnceLock::new();
-
-pub fn set_camera_door(door: CameraDoor) {
-    let _ = DOOR.set(door);
-}
-
-const BY_THE_DOOR: &str = "the desktop's";
-
 fn test() -> Option<String> {
     std::env::var("KWEB_TEST_CAPTURE").ok()
 }
@@ -155,12 +140,7 @@ pub fn devices() -> Vec<Device> {
             ]
         };
     }
-    let mut all: Vec<Device> = found().into_iter().map(|(device, _)| device).collect();
-    if DOOR.get().is_some_and(|door| (door.present)()) {
-        all.retain(|device| device.kind != Kind::Camera);
-        all.push(Device { kind: Kind::Camera, id: BY_THE_DOOR.into(), label: "Camera".into(), is_default: true });
-    }
-    all
+    found().into_iter().map(|(device, _)| device).collect()
 }
 
 fn id_of(device: &gst::Device) -> String {
@@ -618,12 +598,6 @@ impl Source {
 
     fn elements(kind: Kind, wish: &Wish) -> Result<(Device, Vec<gst::Element>, modes::Mode), Trouble> {
         let unreadable = |e: &dyn std::fmt::Display| Trouble::Unreadable(e.to_string());
-        if let (Kind::Camera, Some(door)) = (kind, DOOR.get()) {
-            let fd = (door.open)().map_err(Trouble::Unreadable)?;
-            let device = Device { kind, id: BY_THE_DOOR.into(), label: "Camera".into(), is_default: true };
-            let source = gst::ElementFactory::make("pipewiresrc").property("fd", fd.into_raw_fd()).build().map_err(|e| unreadable(&e))?;
-            return Ok((device, vec![source], modes::Mode::any(wish)?));
-        }
         let mut all = found();
         all.retain(|(device, _)| device.kind == kind);
         let at = match &wish.device {

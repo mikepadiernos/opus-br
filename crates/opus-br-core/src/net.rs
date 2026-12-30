@@ -7,8 +7,6 @@
 //! an extension couldn't reach a server that the browser around it opened without complaint.
 //! That list is still what's used where no system store is found.
 
-use base64::Engine;
-use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
@@ -30,58 +28,11 @@ fn roots() -> RootCerts {
 }
 
 fn system_certs() -> Vec<Vec<u8>> {
-    // In a Flatpak the files are the runtime's own list. The host's store, with what the
-    // user added to it, is reached through p11-kit.
-    if Path::new("/.flatpak-info").exists() {
-        match p11_kit_certs() {
-            Some(certs) if !certs.is_empty() => return certs,
-            _ => log::debug!("the host's certificate authorities couldn't be read through p11-kit; using the runtime's"),
-        }
-    }
     let found = rustls_native_certs::load_native_certs();
     for e in &found.errors {
         log::debug!("reading system certificate authorities: {e}");
     }
     found.certs.into_iter().map(|c| c.to_vec()).collect()
-}
-
-/// The authorities p11-kit knows for servers (`trust extract`), as DER.
-fn p11_kit_certs() -> Option<Vec<Vec<u8>>> {
-    // (p11-kit's program where systems and the Flatpak runtime put it, not whatever
-    // `PATH` finds first.)
-    let program = ["/usr/bin/trust", "/usr/local/bin/trust", "/bin/trust"].into_iter().map(std::path::Path::new).find(|p| p.is_file())?;
-    let dir = tempfile::tempdir().ok()?;
-    let file = dir.path().join("roots.pem");
-    let done = std::process::Command::new(program)
-        .args(["extract", "--format=pem-bundle", "--filter=ca-anchors", "--purpose=server-auth", "--overwrite"])
-        .arg(&file)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    if !done.status.success() {
-        return None;
-    }
-    Some(parse_pem(&std::fs::read_to_string(&file).ok()?))
-}
-
-/// The certificates of a PEM bundle, as DER. What can't be read is left out.
-fn parse_pem(text: &str) -> Vec<Vec<u8>> {
-    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
-    const END: &str = "-----END CERTIFICATE-----";
-    let mut out = vec![];
-    let mut rest = text;
-    while let Some(start) = rest.find(BEGIN) {
-        let body = &rest[start + BEGIN.len()..];
-        let Some(end) = body.find(END) else { break };
-        let b64: String = body[..end].chars().filter(|c| !c.is_whitespace()).collect();
-        if let Ok(der) = base64::engine::general_purpose::STANDARD.decode(b64) {
-            if !der.is_empty() {
-                out.push(der);
-            }
-        }
-        rest = &body[end + END.len()..];
-    }
-    out
 }
 
 /// TLS settings for Opus BR's own requests.
@@ -262,18 +213,6 @@ mod tests {
         {
             assert!(ureq::Proxy::new(&route.proxy_address().unwrap()).is_ok(), "{route:?}");
         }
-    }
-
-    #[test]
-    fn pem_bundles() {
-        let one = base64::engine::general_purpose::STANDARD.encode(b"first certificate, long enough to wrap over two lines of base64 text");
-        let (a, b) = one.split_at(64);
-        let text = format!("# a comment\n-----BEGIN CERTIFICATE-----\n{a}\n{b}\n-----END CERTIFICATE-----\nnoise\n-----BEGIN CERTIFICATE-----\nAAEC\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nnot base64!\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nAAEC");
-        let certs = parse_pem(&text);
-        assert_eq!(certs.len(), 2);
-        assert_eq!(certs[0], b"first certificate, long enough to wrap over two lines of base64 text");
-        assert_eq!(certs[1], [0, 1, 2]);
-        assert!(parse_pem("").is_empty());
     }
 
     #[test]

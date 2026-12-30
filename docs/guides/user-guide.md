@@ -289,7 +289,7 @@ against.
   can be allowed in its details in the Extensions window. Taking that back leaves its content
   scripts in open private pages until they are reloaded, cut off from the extension.
 * Form autofill: no card autofill. In frames nested inside frames, suggestions open at the pointer.
-* Printing goes through CUPS' `lp` (`lpr` where that is missing, as in the Flatpak). In QtWebEngine a frame's print button prints the whole page (in kweb the frame).
+* Printing goes through CUPS' `lp`. In QtWebEngine a frame's print button prints the whole page (in kweb the frame).
 * Picture-in-picture in QtWebEngine: videos inside frames (embedded players) are not offered,
   and pages' own picture-in-picture buttons (`requestPictureInPicture()`) don't work; in kweb
   both do. On Wayland its window only stays on top under KDE Plasma, which is asked to keep it

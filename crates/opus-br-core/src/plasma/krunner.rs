@@ -190,14 +190,9 @@ fn picked(id: &str, token: String) -> Option<Picked> {
     openable(url).then(|| Picked { tab: None, url: Some(url.to_owned()), token })
 }
 
-/// Where KRunner, which runs outside any sandbox, reads the file. In a Flatpak,
-/// XDG_DATA_HOME is the application's own folder, which it never looks in; the
-/// user's real one is reachable there by the manifest's filesystem permission.
+/// Where KRunner reads the file.
 fn data_home() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"));
-    if Path::new("/.flatpak-info").exists() {
-        return home();
-    }
     match std::env::var_os("XDG_DATA_HOME") {
         Some(d) if !d.is_empty() => Some(PathBuf::from(d)),
         _ => home(),
