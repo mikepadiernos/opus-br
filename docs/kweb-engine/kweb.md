@@ -1945,7 +1945,7 @@ Checked with the drivers in `target/opus-br-test/kwebt` (Xvfb) and with `shot`:
     while a page that is seen waits or follows; not for a hidden tab or a page kept for Back.
     If GeoClue refuses, or there is none, the page hears "unavailable" and Opus BR says why.
   - *Notifications* (`notices.rs` in servo-script): shown by the desktop with the site's name
-    and their picture (not in the Flatpak, whose files the desktop doesn't see); `click`,
+    and their picture; `click`,
     `close`, `close()`, tags. A click brings the page to the front unless it prevents that.
     They go with their page. One without a picture never showed, and the page stood still
     while the user was asked.
@@ -2042,9 +2042,7 @@ Checked with the drivers in `target/opus-br-test/kwebt` (Xvfb) and with `shot`:
   - *Frames* of another site need `allow="camera; microphone"`. `iframe.allow` set by a script
     did nothing before: Servo had no such property; that was so for the place, too.
   - *Where from*: the sound server (Pulse, which PipeWire answers for), Video4Linux; PipeWire
-    for cameras only it knows. In the Flatpak cameras come by the desktop's portal
-    (`opus-br-core/src/camera.rs`), which asks once itself. **Not tried yet**: a real camera, and
-    the portal.
+    for cameras only it knows. **Not tried yet**: a real camera.
   - Not there: `applyConstraints()` takes note only; choosing among several devices in the
     question (the system's choice is used, unless the page names one). Echo cancelling, noise
     suppression and gain, sharing the screen and calls came later (below).
@@ -2814,7 +2812,7 @@ too.
 
 A page process goes into it before anything else, while it has one thread
 (`kweb/src/page_sandbox.rs`; `crates/kweb-sandbox`). Two things of Linux's make it, which need
-no rights and no helper program, and work inside a Flatpak:
+no rights and no helper program:
 
 - **Landlock** (Linux 5.13) for files. It can read programs and libraries (`/usr`, `/app`), the
   folders fonts are in, GStreamer's list of plugins, and what the computer is (`/proc/cpuinfo`).
@@ -3497,7 +3495,7 @@ places; Wikipedia's article on opusbrs is 16 sheets in a third of a second (debu
 18. GitHub's page of a project showed two faults of the layout on paper that were there on the
 screen as well: a table of `table-layout: fixed` whose first row is one cell over all columns, and
 text that may not wrap two inline boxes deep. Tests: `kwebt/printing.py` (the engine, with
-poppler's tools), `kwebt/printopusbr.py` (the dialog, with stand-ins for `lp` and `lpr`),
+poppler's tools), `kwebt/printopusbr.py` (the dialog, with a stand-in for `lp`),
 `kwebt/savepdf.py`, `cargo test -p kweb-print` (the weighing of cuts).
 
 ## Spelling
@@ -3512,8 +3510,7 @@ Opus BR's menu for them: they have the suggestions now as well.)
 (`.bdic`), with the same words. What is checked is the
 system's languages (`LANGUAGE`, or the locale's) while none were chosen, and nothing if there is no
 dictionary for them. Settings → Browsing lists the languages of both kinds, and only those
-whose files are there: a Flatpak's runtime has links for all languages, and files for the ones that
-Flatpak installs. `crates/kweb-spelling` reads them with `spellbook`, which follows Hunspell's rules,
+whose files are there. `crates/kweb-spelling` reads them with `spellbook`, which follows Hunspell's rules,
 in Rust. They are read when a field with text in it has the focus for the first time, on a thread of their
 own: 10 ms and 7 MB for English, 70 ms and 36 MB for German. A few have a line that is wrong ("A/S" in the
 Danish one, a rule numbered 0 in the Turkish one): it is left out, as Hunspell does. Tried with 28
@@ -4144,8 +4141,7 @@ off ("Widevine EME disabled").
   Linux has neither): services that ask for that, or for hardware security, may refuse it or
   give lower resolutions. Prime Video plays, with subtitles, in the Flatpak too (the user,
   with their account, 2026-12-23, Opus BR 1.1.10); no other streaming service was tried yet.
-- **Getting Widevine** (2026-12-22, work.txt; the Flatpak sees no other browser's folders, and
-  a computer may have no other browser): where there is none, Opus BR offers to download it from
+- **Getting Widevine** (2026-12-22, work.txt; a computer may have no other browser): where there is none, Opus BR offers to download it from
   Google, as Firefox and Chromium do for themselves, but never without being told to. A page
   that is refused Widevine only because there is none (its configuration could be played else;
   not when the setting is off) makes a bar in its tab: "… asks for Widevine", with
@@ -4498,7 +4494,7 @@ What was done:
 
 | Change | Effect |
 |---|---|
-| Building with a profile (`scripts/pgo.sh`, `scripts/pgo/README.md`): the compiler is told what kweb does most. Chromium and Firefox are built so; Opus BR was not. The Flatpak and the AppImage of the releases are built so (after 1.1.8), a plain `cargo build --release` is not | 14 % |
+| Building with a profile (`scripts/pgo.sh`, `scripts/pgo/README.md`): the compiler is told what kweb does most. Chromium and Firefox are built so; Opus BR was not. `scripts/pgo.sh` builds it so, a plain `cargo build --release` does not | 14 % |
 | A frame's page is collected in the first idle moment after it goes, not in the middle of what the page does next | 3 %; ES5 18 % |
 | `querySelector` passes over parts of the page that have none of the names it looks for | ES6-Complex-DOM 21 % |
 | The styles of an `<svg>`'s elements are compared with the parent's as values, not as text | observable-plot 18 % |
@@ -4732,7 +4728,7 @@ in view transitions, filters of SVG, the objects of animations of the style,
 | Scroll state queries | `container-type: scroll-state` (alone or with a size type), `@container scroll-state(…)` with `stuck`, `scrollable`, `snapped` and `scrolled`, their physical and logical values, `none`, the bare name, and `not`, `and`, `or` inside and around; the root element answers for the viewport | The state is noted when the page is drawn, after the layout, and the page laid out once more if a style changes with it (as the standard has it); a script that asks for a style in between gets the state of the last frame. `scrolled` knows the scrolls with a direction: the user's, the keyboard's and `scrollBy()`. `snapped` is the box at the nearest snap position while a box is scrolled (there are no `scrollsnapchanging` events); `block` and `inline` go by the container's writing mode, not its scroller's. `none` is also true of a box that is not sticky, or does not scroll (as in Chromium; the draft says no value is) |
 | Text, third round | `text-emphasis` and its three properties; `text-wrap-style: balance` and `pretty` (and so `text-wrap`); `dominant-baseline`; `alignment-baseline: alphabetic`, `ideographic`, `central`, `mathematical`, `hanging`; `text-box-trim`, `text-box-edge`, `text-box` | Emphasis marks beside text that runs down the page (they are set over it); they take no room, so a tight line may show them in the line above. `balance` is for blocks of two to six lines, and neither it nor `pretty` works beside floats. Of a box set by a baseline other than the alphabetic one only its extent is known, so `mathematical` takes the box's middle line of formulas to be where its parent's is in proportion. `text-box-trim` is for a block whose lines are its own, not for one whose first or last line is in a block within it; the edges `ideographic` and `ideographic-ink` are taken as `text` |
 | Scrolling and counting | `overscroll-behavior` and its four longhands (`contain` and `none` end a scroll at the box; nothing is drawn for an overscroll here, so the two are alike); `sibling-index()`, `sibling-count()`; `CaretPosition`, `document.caretPositionFromPoint()` and `caretRangeFromPoint()` | A box with `position: fixed` hands no scroll on to the page in any case (it is no part of what the page scrolls). |
-| Hyphenation | `hyphens`, `hyphenate-character`, `hyphenate-limit-chars` | `auto` has patterns of its own for English and German (2026-12-26); another language needs its pattern file on the system. A Flatpak's runtime has none, and there `auto` is as `manual` in those languages (which the standard allows: no resource, no hyphenation). Patterns that change a word's spelling at the break are not read. A word in two fonts is not broken by `auto` |
+| Hyphenation | `hyphens`, `hyphenate-character`, `hyphenate-limit-chars` | `auto` has patterns of its own for English and German (2026-12-26); another language needs its pattern file on the system. Without one, `auto` is as `manual` in that language (which the standard allows: no resource, no hyphenation). Patterns that change a word's spelling at the break are not read. A word in two fonts is not broken by `auto` |
 | Snap events and the first scroll position | `SnapEvent`, `scrollsnapchange`, `scrollsnapchanging` (with the `on…` attributes), `scroll-initial-target` | Block is down and inline is across, as the snapping itself takes it. What a box rests at before its first scroll is worked out when that scroll comes, so a page whose layout changes between the two may get one event too many or too few |
 | Form controls and masks | `accent-color`; `mask-clip` and `mask-origin` (which were read and not done), with `fill-box`, `stroke-box`, `view-box` and `no-clip` | The tick of a checkbox is black or white, whichever is read better on the colour. Masks of whole elements came on 2026-12-22 (below) |
 | Read, with nothing to do here | `text-size-adjust` (and `-webkit-text-size-adjust`): this browser does not make the text of pages for wide screens larger on a small one. `dynamic-range-limit`: what is drawn is within the standard range in any case | A share of `dynamic-range-limit-mix()` is kept as it computes, `constrained-high` under its newer name `constrained` |
@@ -4865,12 +4861,11 @@ any build of this workspace, also one without kweb.
   2026-12-27), as Qt's are, and text is shaped by harfrust, which is Rust. Servo's feature
   `bundled` would build in the FreeType 2.13.2 and libpng 1.6.44 of the crate
   `freetype-sys`, whose newest version has them too, without the security fixes since: so
-  kweb asks for Servo's `baked-in-resources` alone. In the Flatpak it is the runtime's, in
-  the AppImage the system's, or its own on a system older than the one it was made on.
+  kweb asks for Servo's `baked-in-resources` alone. It is the system's.
   Beside the built-in one no text measures otherwise, and a glyph takes half the time.
   Accents stand a little freer of their letters, and where FreeType is built with
   ClearType's rendering (openSUSE's is) the coloured edges are filtered as QtWebEngine's
-  are; elsewhere, in the Flatpak too, they are as before (`kwebt/ftcmp.py`: two builds side
+  are; elsewhere they are as before (`kwebt/ftcmp.py`: two builds side
   by side).
 - A library built into the program that the system has too is dangerous: the system's
   libraries in Opus BR's process (Qt; Pango, with which GStreamer draws the captions that are

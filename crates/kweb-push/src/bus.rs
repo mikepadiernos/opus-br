@@ -38,23 +38,18 @@ type Words = HashMap<String, OwnedVariant>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
     pub name: String,
-    /// The program that keeps the mail while no Opus BR runs, with its arguments. None: its
-    /// service file comes with the package (a Flatpak's: nothing in the sandbox could make
-    /// one that the desktop sees).
-    pub keeper: Option<Vec<String>>,
+    /// The program that keeps the mail while no Opus BR runs, with its arguments.
+    pub keeper: Vec<String>,
 }
 
 impl Address {
     /// `base` holds the profiles: an Opus BR with other profiles is another one to the
     /// distributor. `program` is how to start Opus BR again.
     pub fn of(base: &Path, program: &Path) -> Address {
-        if Path::new("/.flatpak-info").exists() {
-            return Address { name: APP.into(), keeper: None };
-        }
         // (As it is on the disk, or the same folder would be two.)
         let base = base.canonicalize().unwrap_or_else(|_| base.to_owned());
         let keeper = [program.to_string_lossy().into_owned(), crate::keeper::ARGUMENT.into(), base.to_string_lossy().into_owned()];
-        Address { name: format!("{APP}.push{:08x}", short_hash(base.as_os_str().as_bytes())), keeper: Some(keeper.to_vec()) }
+        Address { name: format!("{APP}.push{:08x}", short_hash(base.as_os_str().as_bytes())), keeper: keeper.to_vec() }
     }
 }
 
@@ -263,18 +258,9 @@ impl Bus {
     /// where the user's service files are.
     pub(crate) fn install_keeper(&self, address: &Address, data_home: Option<PathBuf>) {
         let startable = |bus: &Bus| -> bool { bus.call::<Vec<String>>("ListActivatableNames", &()).is_ok_and(|names| names.contains(&address.name)) };
-        let Some(command) = &address.keeper else {
-            if !startable(self) {
-                log::warn!(
-                    "push: no D-Bus service file for {}: sites' push addresses will change with every login, and nothing arrives while Opus BR is closed",
-                    address.name
-                );
-            }
-            return;
-        };
         let Some(folder) = data_home.map(|home| home.join("dbus-1/services")) else { return };
         let file = folder.join(format!("{}.service", address.name));
-        let Some(wanted) = service_file(&address.name, command) else {
+        let Some(wanted) = service_file(&address.name, &address.keeper) else {
             return log::warn!("push: Opus BR can't be started for messages from where it is");
         };
         if std::fs::read_to_string(&file).is_ok_and(|there| there == wanted) && startable(self) {
@@ -290,7 +276,7 @@ impl Bus {
 
 /// No subscription is left: nothing is to be started for them.
 pub(crate) fn uninstall_keeper(address: &Address, data_home: Option<PathBuf>) {
-    if let (Some(_), Some(home)) = (&address.keeper, data_home) {
+    if let Some(home) = data_home {
         let _ = std::fs::remove_file(home.join("dbus-1/services").join(format!("{}.service", address.name)));
     }
 }

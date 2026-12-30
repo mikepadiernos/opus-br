@@ -1,5 +1,5 @@
 //! Bookmarks of other browsers on this machine, read from their profiles: the
-//! Firefox family, the Chromium family and Falkon, also as Flatpak and Snap.
+//! Firefox family, the Chromium family and Falkon, also as Snap.
 
 use crate::bookmarks::{Bookmarks, Kind, Node};
 use serde::{Deserialize, Serialize};
@@ -34,20 +34,16 @@ impl Source {
     }
 }
 
-// (browser, folder under the home directory, Flatpak app)
-const FIREFOXES: &[(&str, &str, &str)] = &[
-    ("Firefox", ".mozilla/firefox", "org.mozilla.firefox"),
-    ("LibreWolf", ".librewolf", "io.gitlab.librewolf-community"),
-    ("Waterfox", ".waterfox", "net.waterfox.waterfox"),
-];
-// (browser, folder under the config directory, Flatpak app)
-const CHROMIUMS: &[(&str, &str, &str)] = &[
-    ("Chromium", "chromium", "org.chromium.Chromium"),
-    ("Google Chrome", "google-chrome", "com.google.Chrome"),
-    ("Brave", "BraveSoftware/Brave-Browser", "com.brave.Browser"),
-    ("Microsoft Edge", "microsoft-edge", "com.microsoft.Edge"),
-    ("Vivaldi", "vivaldi", "com.vivaldi.Vivaldi"),
-    ("Opera", "opera", "com.opera.Opera"),
+// (browser, folder under the home directory)
+const FIREFOXES: &[(&str, &str)] = &[("Firefox", ".mozilla/firefox"), ("LibreWolf", ".librewolf"), ("Waterfox", ".waterfox")];
+// (browser, folder under the config directory)
+const CHROMIUMS: &[(&str, &str)] = &[
+    ("Chromium", "chromium"),
+    ("Google Chrome", "google-chrome"),
+    ("Brave", "BraveSoftware/Brave-Browser"),
+    ("Microsoft Edge", "microsoft-edge"),
+    ("Vivaldi", "vivaldi"),
+    ("Opera", "opera"),
 ];
 
 fn subfolders(dir: &Path) -> Vec<PathBuf> {
@@ -92,19 +88,15 @@ fn falkon_profiles(browser: &str, dir: &Path, out: &mut Vec<Source>) {
 /// The profiles found, for a home directory and its config directory.
 pub fn detect(home: &Path, config: &Path) -> Vec<Source> {
     let mut out = Vec::new();
-    let flatpak = |app: &str| home.join(".var/app").join(app);
-    for (browser, dir, app) in FIREFOXES {
+    for (browser, dir) in FIREFOXES {
         firefox_profiles(browser, &home.join(dir), &mut out);
-        firefox_profiles(&format!("{browser} (Flatpak)"), &flatpak(app).join(dir), &mut out);
     }
     firefox_profiles("Firefox (Snap)", &home.join("snap/firefox/common/.mozilla/firefox"), &mut out);
-    for (browser, dir, app) in CHROMIUMS {
+    for (browser, dir) in CHROMIUMS {
         chromium_profiles(browser, &config.join(dir), &mut out);
-        chromium_profiles(&format!("{browser} (Flatpak)"), &flatpak(app).join("config").join(dir), &mut out);
     }
     chromium_profiles("Chromium (Snap)", &home.join("snap/chromium/common/chromium"), &mut out);
     falkon_profiles("Falkon", &config.join("falkon"), &mut out);
-    falkon_profiles("Falkon (Flatpak)", &flatpak("org.kde.falkon").join("config/falkon"), &mut out);
     out
 }
 
@@ -312,7 +304,7 @@ mod tests {
         let (home, config) = (dir.path().join("h"), dir.path().join("h/.config"));
         places(&home.join(".mozilla/firefox/abc.default-release/places.sqlite"));
         std::fs::create_dir_all(home.join(".mozilla/firefox/Crash Reports")).unwrap();
-        places(&home.join(".var/app/org.mozilla.firefox/.mozilla/firefox/x.work/places.sqlite"));
+        places(&home.join("snap/firefox/common/.mozilla/firefox/x.work/places.sqlite"));
         write(&config.join("chromium/Default/Bookmarks"), "{}");
         write(&config.join("chromium/Profile 1/Bookmarks"), "{}");
         write(&config.join("chromium/System Profile/Bookmarks"), "{}");
@@ -322,7 +314,7 @@ mod tests {
         let found: Vec<String> = detect(&home, &config).iter().map(Source::label).collect();
         assert_eq!(
             found,
-            ["Firefox (default-release)", "Firefox (Flatpak) (work)", "Chromium (Default)", "Chromium (Work)", "Brave (Default)", "Falkon (default)",]
+            ["Firefox (default-release)", "Firefox (Snap) (work)", "Chromium (Default)", "Chromium (Work)", "Brave (Default)", "Falkon (default)",]
         );
     }
 

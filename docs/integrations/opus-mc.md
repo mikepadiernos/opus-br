@@ -62,6 +62,8 @@ Do not call it.
    in the menu, the toolbar, and the command palette. Calendar, Contacts, News,
    Notes, and Tasks follow once `opus-mc` has desktop actions for them.
 
+The roadmap's [M09](../ROADMAP.md#m09-opus-mc) has the later ideas.
+
 ## Boundaries
 
 - Never send a message, or attach a file that a page named.

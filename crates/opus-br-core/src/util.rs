@@ -187,14 +187,12 @@ pub fn local_time(t: std::time::SystemTime) -> String {
 
 /// Where QtWebEngine finds spelling dictionaries (`.bdic` files): the folder
 /// QTWEBENGINE_DICTIONARIES_PATH names, else the first of the usual system
-/// ones that exists (as packaged by distributions, also for an AppImage's Qt).
+/// ones that exists (as packaged by distributions).
 pub fn spell_dictionary_dir() -> Option<std::path::PathBuf> {
     if let Some(d) = std::env::var_os("QTWEBENGINE_DICTIONARIES_PATH").filter(|d| !d.is_empty()) {
         return Some(d.into());
     }
     [
-        // (In a Flatpak: the QtWebEngine base app's.)
-        "/app/qtwebengine_dictionaries",
         "/usr/share/qt6/qtwebengine_dictionaries",
         "/usr/lib/qt6/qtwebengine_dictionaries",
         "/usr/lib64/qt6/qtwebengine_dictionaries",
@@ -210,8 +208,7 @@ pub fn spell_dictionary_dir() -> Option<std::path::PathBuf> {
 }
 
 /// The languages a dictionary folder has (its `.bdic` files' names), sorted. (Not links that
-/// lead nowhere: a Flatpak has one for each language there is, and the files only of those
-/// that the system installs languages for.)
+/// lead nowhere.)
 pub fn spell_dictionaries(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .into_iter()

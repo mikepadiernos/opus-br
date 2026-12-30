@@ -446,12 +446,6 @@ fn engine() -> &'static kweb::Engine {
         // (Before the engine starts: it begins with preferences of its own.)
         web_rtc_changed();
         speech_recognition_changed();
-        if std::path::Path::new("/.flatpak-info").exists() {
-            kweb::set_camera_door(kweb::CameraDoor {
-                present: Box::new(opus_br_core::camera::present),
-                open: Box::new(|| opus_br_core::camera::open().map_err(|e| e.to_string())),
-            });
-        }
         // (Read here: in one statement with another, the second would wait for ever for the
         // first to let go of the settings.)
         let pdf_viewer_off = !a.shared.settings().get_bool("web.pdfViewer");
@@ -759,9 +753,7 @@ pub fn set_notice_shower(show: impl Fn(u64, Option<Value>) + Send + Sync + 'stat
 
 /// Where the icon of such a notification is while it is shown: the desktop takes files.
 fn site_icon(id: u64) -> Option<std::path::PathBuf> {
-    // (Not in the Flatpak, whose files the desktop doesn't see.)
-    let there = !std::path::Path::new("/.flatpak-info").exists();
-    opus_br_core::util::private_temp_dir().ok().filter(|_| there).map(|folder| folder.join(format!("notice-{id}.png")))
+    opus_br_core::util::private_temp_dir().ok().map(|folder| folder.join(format!("notice-{id}.png")))
 }
 
 fn site_notice(what: kweb::SiteNotice) {

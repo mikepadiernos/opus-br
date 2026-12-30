@@ -15,6 +15,10 @@ cargo build --release
 cargo test --workspace && node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
 ```
 
+`./install.sh` does the same and installs the build; see
+[getting started](../guides/getting-started.md#install). `scripts/install-test.sh` tests it without a
+build, with stand-ins for Cargo, Qt and the desktop's tools.
+
 Developer tools:
 
 ```sh
@@ -45,7 +49,7 @@ crates/opus-br-core   pure Rust, unit-tested, no Qt
   webext/  amo (AMO API client, sha256-verified downloads), xpi, registry,
            manifest (MV2+MV3), i18n, match patterns, storage, dnr,
            runtime (the WebExtension API backend), scripts + js/ (browser.* API)
-crates/opus-br-bus    the way to the D-Bus buses, also through the bus proxies of older Flatpaks
+crates/opus-br-bus    the way to the D-Bus buses
 crates/opus-br        the application
   src/  cxx-qt QML singletons `Browser` and `Extensions`, C ABI for the glue
   cpp/  thin C++: QtWebEngine init, moz-extension:/opus-br: scheme handlers,

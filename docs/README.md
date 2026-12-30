@@ -50,10 +50,11 @@ the folder for its purpose, where a `README.md` is the folder's index.
 
 - [Scope and origin](philosophy/scope.md): what Opus BR is for, and the credit
   to Kite.
-- [To do](TODO.md): what is left to do, and what is done.
+- [Roadmap](ROADMAP.md): what is planned, in milestones.
+- [To do](TODO.md): the list taken over from Kite, mostly done.
 - [In plain words](philosophy/explanation.md): how Opus BR works, for readers
   who do not write Rust, QML, or C++ every day.
-- [Feature comparison](FEATURE_COMPARISON.md): Opus BR beside Chrome and
+- [Feature comparison](philosophy/comparison.md): Opus BR beside Chrome and
   Firefox.
 - [Caveats](CAVEATS.md): limitations of the project.
 - [Issues](https://github.com/mikepadiernos/opus-br/issues): the status of the

@@ -13,8 +13,7 @@ follows), and `ParentalPage.qml` (the settings page).
 It works inside Opus BR. It keeps a child in their profile and keeps listed sites away from it.
 
 It doesn't stop another browser on the computer. And all of it is in files of the user's own, in
-Opus BR's data folder (`~/.local/share/opus-br`, or `~/.var/app/io.github.mikepadiernos.opus-br/data/opus-br` for the
-Flatpak): `parental.json`, and the lists in `sitefilter`. The easy ways around that are closed
+Opus BR's data folder (`~/.local/share/opus-br`): `parental.json`, and the lists in `sitefilter`. The easy ways around that are closed
 (see "Changes outside Opus BR" below), but someone who knows how the files are made, or starts Opus BR
 with another data folder from a terminal, gets around it. A system account of the child's own,
 without the parent's password, is what holds against that. The Settings page says so.

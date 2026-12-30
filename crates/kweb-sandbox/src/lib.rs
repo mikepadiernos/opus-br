@@ -2,8 +2,7 @@
 //!
 //! A process that shows pages runs what strangers have written, in an engine of millions of
 //! lines. If a page takes that over, it has the process; this is what keeps it from having
-//! more. Two parts of the Linux kernel, both for programs without any rights of their own and
-//! both there in a Flatpak, where namespaces are not:
+//! more. Two parts of the Linux kernel, both for programs without any rights of their own:
 //!
 //! - **Landlock** ([`files`]): which files can be opened. Those a program needs to run, to read;
 //!   nothing of the user's, and nothing to write but in a folder of the process's own.

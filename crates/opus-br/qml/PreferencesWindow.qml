@@ -1122,8 +1122,7 @@ ManagerWindow {
             readonly property string styleNote: !styleMissing.wanted ? ""
                 : "Opus BR can't load your application style, " + styleMissing.wanted + ", so it draws with " + styleMissing.used
                   + " instead, and tabs drawn by the application style look like " + styleMissing.used + "'s. "
-                  + (styleMissing.flatpak ? "The Flatpak can only use the styles inside it, not those installed on your system."
-                                          : "It may not be installed for Qt 6 applications.")
+                  + "It may not be installed for Qt 6 applications."
             SectionHeader { text: "Tab Bar" }
             Form {
                 QQC2.ComboBox {
@@ -1486,8 +1485,8 @@ ManagerWindow {
             }
             Hint {
                 text: spellLangs.available.length > 0
-                    ? "Unless you choose others, the system's languages are checked. The menu offers those with a dictionary installed on this computer. More come with your distribution's Hunspell dictionary packages, or in a Flatpak with the languages that Flatpak installs. Pages shown by QtWebEngine need its own kind of dictionary, which many of those packages also have."
-                    : "No spelling dictionaries were found, so nothing is checked. Your distribution's Hunspell dictionary packages add them, or in a Flatpak the languages that Flatpak installs."
+                    ? "Unless you choose others, the system's languages are checked. The menu offers those with a dictionary installed on this computer. More come with your distribution's Hunspell dictionary packages. Pages shown by QtWebEngine need its own kind of dictionary, which many of those packages also have."
+                    : "No spelling dictionaries were found, so nothing is checked. Your distribution's Hunspell dictionary packages add them."
             }
             // The words added from the page menu (kweb's pages: QtWebEngine has no such list).
             ColumnLayout {

@@ -17,11 +17,10 @@ use kweb_sandbox::{Fence, Mode, Rules};
 
 /// What the libraries read that the engine is made of, on any system.
 const READ: &[&str] = &[
-    // Programs, libraries and what belongs to them; a Flatpak's runtime and application, NixOS.
+    // Programs, libraries and what belongs to them; NixOS.
     "/usr",
     "/lib",
     "/lib64",
-    "/app",
     "/nix/store",
     "/etc/ld.so.cache",
     "/etc/localtime",
@@ -121,8 +120,7 @@ pub(crate) fn clear() {
 }
 
 /// One folder for each Opus BR that runs, with a file that it keeps locked: one that is not is of
-/// an Opus BR that has ended, and is removed. (Process numbers would not do: each Flatpak counts
-/// its own from the beginning.)
+/// an Opus BR that has ended, and is removed.
 fn folder_of_this_opus_br(all: &Path) -> Option<PathBuf> {
     let is_old = |path: &Path| {
         let old = |about: std::fs::Metadata| about.modified().ok()?.elapsed().ok();
@@ -175,10 +173,7 @@ fn graphics_card() -> impl Iterator<Item = (u8, PathBuf)> {
 /// What any program needs to run.
 fn system_rules() -> impl Iterator<Item = (u8, PathBuf)> {
     let mut read: Vec<PathBuf> = READ.iter().map(PathBuf::from).collect();
-    // The program itself, and what is beside it (an AppImage's own libraries).
-    if let Some(folder) = std::env::var_os("APPDIR") {
-        read.push(folder.into());
-    }
+    // The program itself.
     if let Ok(program) = std::env::current_exe() {
         read.push(program);
     }
