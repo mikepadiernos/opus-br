@@ -14,13 +14,12 @@ client [`opus-mc`](https://github.com/mikepadiernos/opus-mc).
 ## Start
 
 ```sh
-crates/kweb/servo-patches/prepare.sh   # once
-cargo build --release
-./target/release/opus-br
+./install.sh --deps   # the packages to build with, for Arch or openSUSE
+./install.sh          # build and install under ~/.local
 ```
 
-[Getting started](docs/guides/getting-started.md) lists the requirements and the
-first steps.
+[Getting started](docs/guides/getting-started.md) lists the requirements, the
+installer's options, and the first steps.
 
 ## Read on
 

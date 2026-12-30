@@ -19,7 +19,7 @@ patches applied, and pdf.js, and parakeet.cpp with ggml. That folder is not in g
 ## Checking a change
 
 `scripts/check.sh` runs what `.github/workflows/ci.yml` runs on every push and pull
-request: the layout check, the Rust tests, and the JavaScript tests.
+request: the layout check, the Rust tests, the JavaScript tests, and the installer's test.
 
 A change that fixes something comes with a test that fails without it, where one can be
 written: a unit test beside the code. For a fault of kweb's in how a page looks or
