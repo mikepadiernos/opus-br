@@ -15,6 +15,10 @@ cargo build --release
 cargo test --workspace && node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
 ```
 
+`./install.sh` does the same and installs the build; see
+[getting started](../guides/getting-started.md#install). `scripts/install-test.sh` tests it without a
+build, with stand-ins for Cargo, Qt and the desktop's tools.
+
 Developer tools:
 
 ```sh
