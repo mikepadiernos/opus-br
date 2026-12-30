@@ -3,7 +3,7 @@
 `scripts/pgo.sh` makes a release build of Opus BR with profile-guided optimization: kweb is built once with
 counters in it, draws the training pages, and everything is built again with what was counted. The compiler
 then knows which branches are taken and which functions run together, and lays the code out for that. It is
-the one change that made every part of kweb faster at once (`docs/kweb.md`, "Speed").
+the one change that made every part of kweb faster at once (`docs/kweb-engine/kweb.md`, "Speed").
 
     scripts/pgo.sh                   # target/pgo/use/release/opus-br (and examples/shot, for measuring)
     PGO_STEP=train scripts/pgo.sh    # one step only: gen, train or use

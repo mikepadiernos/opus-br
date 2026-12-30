@@ -5,7 +5,7 @@ and what is expected of one.
 
 ## Building
 
-What Opus BR needs is in the development guide, under [Building](docs/development/README.md#building). In short:
+What Opus BR needs is in the development guide, under [Building](development/README.md#building). In short:
 
 ```sh
 crates/kweb/servo-patches/prepare.sh      # once, and after pulling changes to the patches
@@ -55,8 +55,8 @@ a small test page.
 
 ## Documentation
 
-User-facing changes go into the [user guide](docs/guides/user-guide.md); kweb's into [docs/kweb.md](docs/kweb.md); the
-architecture into [docs/architecture.md](docs/architecture.md).
+User-facing changes go into the [user guide](guides/user-guide.md); kweb's into [docs/kweb-engine/kweb.md](kweb-engine/kweb.md); the
+architecture into [docs/development/architecture.md](development/architecture.md).
 
 ## Security
 
