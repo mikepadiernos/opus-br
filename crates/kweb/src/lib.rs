@@ -5,7 +5,7 @@
 //!
 //! kweb is built on Servo: Servo parses, styles, lays out, runs scripts and paints; kweb
 //! is what a browser needs around that, shaped so the browser never sees Servo's types.
-//! What Servo cannot do yet (see `docs/development/kweb.md`) is to be added here or upstream, and a
+//! What Servo cannot do yet (see `docs/kweb-engine/kweb.md`) is to be added here or upstream, and a
 //! part of Servo that has to be replaced can be, behind this interface.
 //!
 //! The engine lives on a thread of its own ("kweb"). An [`Engine`] and its [`View`]s are

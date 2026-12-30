@@ -25,7 +25,7 @@ What Opus BR can do, how its parts behave, and what is known not to work. Most o
   page as PixelSnap does, device sizes). Sites it can't show yet can be left to QtWebEngine. The two
   keep cookies apart; "Copy QtWebEngine's cookies to kweb" (command palette, or Settings → Privacy →
   Cookies) logs kweb in to what QtWebEngine is logged in to. What works and what doesn't:
-  [docs/development/kweb.md](../development/kweb.md).
+  [docs/kweb-engine/kweb.md](../kweb-engine/kweb.md).
 * **Tree-style tabs (optional, for vertical lists):** links open as children of their tab,
   shown nested with guide lines; trees collapse, move and close as a whole, and dragging a tab
   sideways changes its level (Settings or right-click the tab bar).

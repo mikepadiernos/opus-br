@@ -28,7 +28,7 @@ mime_guess = "2.0.5"
 # ("webgl": WebGL 1 and 2, which every browser has; without it `WebGLRenderingContext`
 # was missing, one of the names bot checks hold against a Firefox user agent.)
 # ("webgpu": WebGPU, on wgpu. What talks to the graphics card is a process of its own,
-# started when a page asks for it: servo-webgpu, docs/development/kweb.md.)
+# started when a page asks for it: servo-webgpu, docs/kweb-engine/kweb.md.)
 # ("aws-lc-rs": the cryptography for TLS, a switch of its own since 0.9.)
 # ("harfrust": what puts text into glyphs, Servo's default since 0.9; "harfbuzz" is the
 # other one.)

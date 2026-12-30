@@ -1,7 +1,7 @@
 # What kweb supports
 
-kweb is Opus BR's own engine (docs/development/kweb.md). This page lists which CSS properties and which kinds
-of `<input>` it has. It is written by `docs/parity/kweb-status/make.py`; change that, not this file.
+kweb is Opus BR's own engine (docs/kweb-engine/kweb.md). This page lists which CSS properties and which kinds
+of `<input>` it has. It is written by `kweb-status/make.py`; change that, not this file.
 
 - ✅ **Supported**: kweb takes it, and nothing is known to be missing.
 - ⚠ **Partial**: part of it works; the note says which.
@@ -52,7 +52,7 @@ rows above and `webkitdirectory`.
 The list is every property that kweb or Chromium (QtWebEngine, Opus BR's other engine) knows, as the
 engines themselves report them. A property kweb knows is listed as supported unless something is
 known to be missing: it has not each been tested on its own. Tested, feature by feature, kweb has 69 %
-of browserscore.dev (docs/development/kweb.md).
+of browserscore.dev (docs/kweb-engine/kweb.md).
 You can take it that a shorthand is supported where its longhands are, and the other way round.
 
 ### Display and position
@@ -587,7 +587,7 @@ You can take it that a shorthand is supported where its longhands are, and the o
 | `cursor` | ✅ Supported |  |
 | `interactivity` | ✅ Supported |  |
 | `pointer-events` | ✅ Supported |  |
-| `touch-action` | ⚠ Partial | See docs/development/kweb.md (touch input). |
+| `touch-action` | ⚠ Partial | See docs/kweb-engine/kweb.md (touch input). |
 | `user-select` | ✅ Supported |  |
 | `will-change` | ✅ Supported |  |
 

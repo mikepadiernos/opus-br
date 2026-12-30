@@ -11,7 +11,7 @@
 // own, over the page. What the page can notice is the listeners of the element picker
 // while it is on, and the DOM observer's.
 //
-// A world keeps names apart, it is no wall (docs/development/kweb.md): nothing secret is kept here.
+// A world keeps names apart, it is no wall (docs/kweb-engine/kweb.md): nothing secret is kept here.
 (function (g) {
   'use strict';
   const has = Object.prototype.hasOwnProperty;
