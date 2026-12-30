@@ -4607,7 +4607,6 @@ dependencies = [
 name = "kweb-bridge"
 version = "0.1.0"
 dependencies = [
- "libc",
  "log",
  "postcard",
  "rustix",
