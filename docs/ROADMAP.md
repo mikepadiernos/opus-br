@@ -264,7 +264,8 @@ and the feature comparison names what is still missing.
 
 ### M07: kweb
 
-Bring kweb, the engine built on Servo, closer to daily use.
+Bring kweb, Kite's web engine built on Servo, closer to daily use, and follow
+Kite's work on it.
 
 **Tracking:** [#34](https://github.com/mikepadiernos/opus-wb/issues/34) and the
 [M07 milestone](https://github.com/mikepadiernos/opus-wb/milestone/7)
@@ -279,6 +280,9 @@ Bring kweb, the engine built on Servo, closer to daily use.
       uploads, which are partial today.
 - [ ] **Script worlds:** A wall between a page's scripts and `opus-wb`'s, before
       passwords are trusted to it as to QtWebEngine.
+- [ ] **Follow Kite's kweb:** Report each week what Kite has changed in kweb
+      since the last sync, and take it in
+      ([#44](https://github.com/mikepadiernos/opus-wb/issues/44)).
 - [ ] **Newer Servo:** Follow Servo's releases, with fewer patches each time.
 - [ ] **Refresh what is supported:** Put the page that collects the property
       names in the repository, so `kweb-status/` can be brought up to date.
