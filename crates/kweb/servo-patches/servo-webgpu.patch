@@ -228,10 +228,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +//! The graphics process's side of [GPUCanvasContext](https://www.w3.org/TR/webgpu/#canvas-context)
 +//!
 +//! (kweb) Written anew: Servo copied each frame into a buffer it mapped, for its painter in
-+//! the same process. A frame is copied here into memory that the painter in Opus BR's process
++//! the same process. A frame is copied here into memory that the painter in opus-wb's process
 +//! draws from: a texture on the graphics card where the painter draws there too
 +//! (`shared_image`), or else a file of memory (`memory`). A canvas has some such buffers in
-+//! turn, and Opus BR says when the painter is done with one.
++//! turn, and opus-wb says when the painter is done with one.
  
 -use std::ptr::NonNull;
 +use std::sync::atomic::{AtomicU64, Ordering};
@@ -289,11 +289,11 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -#[derive(Clone, Copy, Debug)]
 -struct Buffer {
 +use crate::blit::Blit;
-+use crate::opus_br::snapshot;
++use crate::opus_wb::snapshot;
 +use crate::memory::Map;
 +use crate::own_ids::OwnIds;
 +use crate::shared_image;
-+use crate::words::{Buffer, Card, Frame, Memory, ToOpusBr};
++use crate::words::{Buffer, Card, Frame, Memory, ToOpusWb};
 +
 +/// Counts one more thing done, where wgpu wants to know what to do then.
 +pub(crate) fn counts(done: &Arc<AtomicU64>) -> Box<dyn FnOnce() + Send + 'static> {
@@ -537,7 +537,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -    }
 +pub(crate) struct Canvases {
 +    global: Arc<Global>,
-+    opus_br: Talk<ToOpusBr>,
++    opus_wb: Talk<ToOpusWb>,
 +    card: Option<Card>,
 +    own: OwnIds,
 +    canvases: FxHashMap<WebGPUContextId, Canvas>,
@@ -558,10 +558,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -            },
 -        }
 -    }
-+/// A frame that was promised: whatever becomes of it, Opus BR hears of it, since the painter may
++/// A frame that was promised: whatever becomes of it, opus-wb hears of it, since the painter may
 +/// wait for it.
 +struct Promised {
-+    opus_br: Talk<ToOpusBr>,
++    opus_wb: Talk<ToOpusWb>,
 +    frame: Option<Frame>,
 +}
  
@@ -601,7 +601,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +impl Promised {
 +    fn say(mut self, buffer: Option<u64>) {
 +        if let Some(frame) = self.frame.take() {
-+            self.opus_br.say(&ToOpusBr::Frame(Frame { buffer, ..frame }));
++            self.opus_wb.say(&ToOpusWb::Frame(Frame { buffer, ..frame }));
          }
 -        Some(snapshot)
      }
@@ -618,7 +618,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -                self.global.buffer_drop(self.buffer_id);
 -            },
 +        if let Some(frame) = self.frame.take() {
-+            self.opus_br.say(&ToOpusBr::Frame(Frame { buffer: None, ..frame }));
++            self.opus_wb.say(&ToOpusWb::Frame(Frame { buffer: None, ..frame }));
          }
      }
  }
@@ -632,14 +632,14 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -impl WebGpuExternalImages {
 -    pub fn new(image_map: WebGpuExternalImageMap) -> Self {
 +impl Canvases {
-+    pub fn new(global: Arc<Global>, opus_br: Talk<ToOpusBr>, card: Option<Card>, done: Arc<AtomicU64>) -> Self {
++    pub fn new(global: Arc<Global>, opus_wb: Talk<ToOpusWb>, card: Option<Card>, done: Arc<AtomicU64>) -> Self {
 +        let own = OwnIds::default();
          Self {
 -            image_map,
 -            locked_ids: Default::default(),
 +            blit: Blit::new(global.clone(), own.clone()),
 +            global,
-+            opus_br,
++            opus_wb,
 +            card,
 +            own,
 +            canvases: FxHashMap::default(),
@@ -715,10 +715,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +    /// The painter takes nothing of the graphics card.
 +    pub fn no_card(&mut self) {
 +        self.card = None;
-+        let opus_br = &self.opus_br;
++        let opus_wb = &self.opus_wb;
 +        for Canvas { buffers, .. } in self.canvases.values_mut() {
 +            for buffer in buffers.extract_if(.., |buffer| matches!(buffer.place, Place::Card(_))) {
-+                let_go(&self.global, &self.own, opus_br, buffer);
++                let_go(&self.global, &self.own, opus_wb, buffer);
 +            }
          }
      }
@@ -732,9 +732,9 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -        }
 +    pub fn destroy(&mut self, id: WebGPUContextId) {
 +        for buffer in self.canvases.remove(&id).into_iter().flat_map(|canvas| canvas.buffers) {
-+            let_go(&self.global, &self.own, &self.opus_br, buffer);
++            let_go(&self.global, &self.own, &self.opus_wb, buffer);
 +        }
-+        self.opus_br.say(&ToOpusBr::CanvasGone(id.0));
++        self.opus_wb.say(&ToOpusWb::CanvasGone(id.0));
      }
 -}
  
@@ -776,7 +776,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +    pub fn device_gone(&mut self, device: DeviceId) {
 +        for Canvas { buffers, .. } in self.canvases.values_mut() {
 +            for buffer in buffers.extract_if(.., |buffer| buffer.kind.device_id == device) {
-+                let_go(&self.global, &self.own, &self.opus_br, buffer);
++                let_go(&self.global, &self.own, &self.opus_wb, buffer);
 +            }
          }
 +        self.blit.device_gone(device);
@@ -833,7 +833,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +            buffer: None,
 +            opaque: presented.opaque,
 +        };
-+        let promised = Promised { opus_br: self.opus_br.clone(), frame: Some(frame) };
++        let promised = Promised { opus_wb: self.opus_wb.clone(), frame: Some(frame) };
 +        self.canvases.entry(id).or_default().last = None;
 +        let Some(texture) = texture else { return };
 +        if texture.configuration.size.is_empty() {
@@ -933,11 +933,11 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +        let Canvas { buffers, .. } = self.canvases.entry(id).or_default();
 +        // (Those of another size or device: the ones the painter still has go later.)
 +        for buffer in buffers.extract_if(.., |buffer| buffer.free && buffer.kind != kind) {
-+            let_go(&self.global, &self.own, &self.opus_br, buffer);
++            let_go(&self.global, &self.own, &self.opus_wb, buffer);
 +        }
 +        let mut fits = buffers.iter().position(|buffer| buffer.free && buffer.kind == kind);
 +        if fits.is_none() && buffers.len() >= MOST {
-+            // (Opus BR gives them back long before that. A picture half drawn is better than
++            // (opus-wb gives them back long before that. A picture half drawn is better than
 +            // none.)
 +            fits = buffers.iter().position(|buffer| buffer.kind == kind);
 +        }
@@ -971,7 +971,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -        if let Some(stale_presentation) = stale_presentation {
 -            stale_presentation.maybe_destroy(self);
 -        }
-+        self.opus_br.say(&ToOpusBr::Buffer(Buffer { number, canvas: id.0, width, height, bgra: kind.bgra, memory }));
++        self.opus_wb.say(&ToOpusWb::Buffer(Buffer { number, canvas: id.0, width, height, bgra: kind.bgra, memory }));
 +        self.canvases.entry(id).or_default().buffers.push(FrameBuffer { number, kind, queue_id, place: place.clone(), free: false });
 +        Ok((number, place))
      }
@@ -1412,7 +1412,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -            .global
 -            .buffer_map_async(buffer_id, 0, Some(buffer_size), map_op);
 -        self.poller.wake();
-+    /// The pixels in a buffer, for Opus BR.
++    /// The pixels in a buffer, for opus-wb.
 +    pub fn read(&mut self, question: u64, number: u64) {
 +        let pixels = self.in_buffer(number).and_then(|(_, pixels)| {
 +            let (mut map, file) = Map::new(pixels.len())?;
@@ -1420,7 +1420,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +            Ok(Handed(file))
 +        });
 +        let pixels = pixels.inspect_err(|error| warn!("A canvas could not be read: {error}"));
-+        self.opus_br.say(&ToOpusBr::Pixels(question, pixels.ok()));
++        self.opus_wb.say(&ToOpusWb::Pixels(question, pixels.ok()));
      }
 +}
 +
@@ -1456,8 +1456,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -            .remove(&context_id)
 -            .unwrap()
 -            .destroy(&self.script_sender, &self.paint_api);
-+fn let_go(global: &Global, own: &OwnIds, opus_br: &Talk<ToOpusBr>, buffer: FrameBuffer) {
-+    opus_br.say(&ToOpusBr::BufferGone(buffer.number));
++fn let_go(global: &Global, own: &OwnIds, opus_wb: &Talk<ToOpusWb>, buffer: FrameBuffer) {
++    opus_wb.say(&ToOpusWb::BufferGone(buffer.number));
 +    match buffer.place {
 +        Place::Card(texture) => {
 +            global.texture_drop(texture);
@@ -1902,18 +1902,18 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +        }
 +    }
 +}
-diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-webgpu/opus_br.rs b/servo-webgpu/opus_br.rs
---- a/servo-webgpu/opus_br.rs
-+++ b/servo-webgpu/opus_br.rs
+diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-webgpu/opus_wb.rs b/servo-webgpu/opus_wb.rs
+--- a/servo-webgpu/opus_wb.rs
++++ b/servo-webgpu/opus_wb.rs
 @@ -0,0 +1,803 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
-+//! (kweb) Opus BR's side of the graphics processes: starts one when a page process asks for it,
++//! (kweb) opus-wb's side of the graphics processes: starts one when a page process asks for it,
 +//! and takes the pictures of the page's canvases from it to the painter.
 +//!
-+//! What a graphics process says is [`ToOpusBr`] and nothing else, and it is believed only as far
++//! What a graphics process says is [`ToOpusWb`] and nothing else, and it is believed only as far
 +//! as it can be looked at: a file of memory is as long as it is said to be and stays so, and
 +//! whether a dma-buf is what it is said to be the driver looks at. Which canvas a frame is
 +//! for it knows by a number nobody can guess (`pixels::placeholder`).
@@ -1948,7 +1948,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +use crate::egl;
 +use crate::memory::Map;
 +use crate::process::Start;
-+use crate::words::{Buffer, Card, Frame, FromOpusBr, Layout, Memory, ToOpusBr, fourcc};
++use crate::words::{Buffer, Card, Frame, FromOpusWb, Layout, Memory, ToOpusWb, fourcc};
 +
 +/// So large may a picture be (wgpu's limit for a texture is half of it).
 +const MOST_PIXELS: u32 = 32768;
@@ -1998,9 +1998,9 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +    page: u64,
 +    number: u64,
 +    child: Mutex<Option<Child>>,
-+    /// The page has gone, or Opus BR is about to.
++    /// The page has gone, or opus-wb is about to.
 +    unwanted: AtomicBool,
-+    talk: OnceLock<Talk<FromOpusBr>>,
++    talk: OnceLock<Talk<FromOpusWb>>,
 +    asked: Mutex<FxHashMap<u64, mpsc::Sender<Option<Handed>>>>,
 +    /// The canvases it has sent frames for.
 +    shown_by: Mutex<FxHashMap<u64, Frame>>,
@@ -2059,14 +2059,14 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +    let (server, token) =
 +        IpcOneShotServer::<IpcSender<Start>>::new().map_err(std::io::Error::other)?;
 +    let (ours, theirs) = talk::sockets()?;
-+    let mut command: Command = kweb_bridge::this_program("opus-br-gpu");
++    let mut command: Command = kweb_bridge::this_program("opus-wb-gpu");
 +    command.args(["--graphics-process", &token]);
 +    talk::hand_to(&mut command, &theirs);
 +    command.args(AT_START.get().map(|more| more()).unwrap_or_default());
 +    let met = Arc::new(AtomicBool::new(false));
 +    let (own, has_met) = (running.clone(), met.clone());
 +    let hears = running.clone();
-+    let talk = Talk::<FromOpusBr>::over(
++    let talk = Talk::<FromOpusWb>::over(
 +        ours,
 +        &format!("graphics process {}", running.number),
 +        move |said| heard(&hears, said),
@@ -2096,7 +2096,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +    end_soon(of.running);
 +}
 +
-+/// Opus BR ends: nothing waits for what the graphics card still does.
++/// opus-wb ends: nothing waits for what the graphics card still does.
 +pub fn end_all() {
 +    let all: Vec<_> = locked(&PROCESSES).drain().flat_map(|(_, of)| of.running).collect();
 +    for running in all {
@@ -2167,27 +2167,27 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +    forget_buffers(running.number);
 +}
 +
-+fn heard(running: &Arc<Running>, said: ToOpusBr) {
++fn heard(running: &Arc<Running>, said: ToOpusWb) {
 +    match said {
-+        ToOpusBr::Buffer(buffer) => {
++        ToOpusWb::Buffer(buffer) => {
 +            let (number, size) = (buffer.number, (buffer.width, buffer.height));
 +            if let Err(why) = keep_buffer(running, buffer) {
 +                error!("A graphics process has a buffer ({number}, {size:?}) that is none: {why}");
 +            }
 +        },
-+        ToOpusBr::BufferGone(number) => buffer_gone(running.number, number),
-+        ToOpusBr::Frame(frame) => show(running, frame),
-+        ToOpusBr::CanvasGone(canvas) => {
++        ToOpusWb::BufferGone(number) => buffer_gone(running.number, number),
++        ToOpusWb::Frame(frame) => show(running, frame),
++        ToOpusWb::CanvasGone(canvas) => {
 +            locked(&running.shown_by).remove(&canvas);
 +            locked(&PICTURES).frames.remove(&(running.number, canvas));
 +        },
-+        ToOpusBr::Pixels(number, pixels) => {
++        ToOpusWb::Pixels(number, pixels) => {
 +            let asked = locked(&running.asked).remove(&number);
 +            if let Some(asked) = asked {
 +                let _ = asked.send(pixels);
 +            }
 +        },
-+        ToOpusBr::Log(level, text) => {
++        ToOpusWb::Log(level, text) => {
 +            let level = match level {
 +                1 => log::Level::Error,
 +                2 => log::Level::Warn,
@@ -2226,7 +2226,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +    ours: bool,
 +    /// The graphics process has let go of it.
 +    gone: bool,
-+    talk: Talk<FromOpusBr>,
++    talk: Talk<FromOpusWb>,
 +}
 +
 +#[derive(Default)]
@@ -2260,7 +2260,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +            if picture.ours && picture.in_use == 0 && picture.frame < newest && passed {
 +                picture.ours = false;
 +                if !picture.gone {
-+                    picture.talk.say(&FromOpusBr::Free(picture.number));
++                    picture.talk.say(&FromOpusWb::Free(picture.number));
 +                }
 +            }
 +        }
@@ -2467,7 +2467,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +            let question = NEXT.fetch_add(1, Ordering::Relaxed);
 +            let (sender, receiver) = mpsc::channel();
 +            locked(&running.asked).insert(question, sender);
-+            running.talk.get()?.say(&FromOpusBr::Read(question, number));
++            running.talk.get()?.say(&FromOpusWb::Read(question, number));
 +            let answer = receiver.recv_timeout(Duration::from_secs(5)).ok().flatten();
 +            locked(&running.asked).remove(&question);
 +            let map = Map::of_another(&answer?.0, (row * size.1 as usize) as u64).ok()?;
@@ -2637,7 +2637,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +                let Some(texture) = known.or_else(|| texture(&*self.gl, picture)) else {
 +                    warn!("The painter cannot take a picture of the graphics card: they are copied");
 +                    *locked(&CARD) = None;
-+                    picture.talk.say(&FromOpusBr::NoCard);
++                    picture.talk.say(&FromOpusWb::NoCard);
 +                    return nothing;
 +                };
 +                drawn.borrow_mut().textures.insert(id, texture);
@@ -2727,7 +2727,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +//!
 +//! (kweb) Servo has a thread of the browser's process for it. Here it is a process of its
 +//! own, one for each page process that uses WebGPU: `process` and what is under it runs
-+//! there, `opus_br` in Opus BR's.
++//! there, `opus_wb` in opus-wb's.
 +
 +mod blit;
 +mod canvas_context;
@@ -2735,7 +2735,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
  mod encoders;
 -mod poll_thread;
 +mod external;
-+pub mod opus_br;
++pub mod opus_wb;
 +mod memory;
 +mod own_ids;
 +pub mod process;
@@ -2795,7 +2795,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -    }
 -    Some((WebGPU(sender), script_recv))
 -}
-+pub use opus_br::WebGpuExternalImages;
++pub use opus_wb::WebGpuExternalImages;
 diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-webgpu/memory.rs b/servo-webgpu/memory.rs
 --- a/servo-webgpu/memory.rs
 +++ b/servo-webgpu/memory.rs
@@ -3136,8 +3136,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +//! wgpu's many `panic!`s where a page says what cannot be, would take the browser down. Here
 +//! it takes the devices of one site's pages, which are told that they are lost.
 +//!
-+//! It is started when a page asks for an adapter (`opus_br::begin`), goes into a sandbox, and
-+//! hears the page process without Opus BR in between. It ends when that does, or some time after
++//! It is started when a page asks for an adapter (`opus_wb::begin`), goes into a sandbox, and
++//! hears the page process without opus-wb in between. It ends when that does, or some time after
 +//! nothing of the pages' is left in it.
 +
 +use std::os::fd::OwnedFd;
@@ -3152,7 +3152,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +
 +use crate::watch::Watch;
 +use crate::wgpu_thread::{Heard, WGPU};
-+use crate::words::{Card, FromOpusBr, ToOpusBr};
++use crate::words::{Card, FromOpusWb, ToOpusWb};
 +
 +/// What a graphics process is given to do.
 +#[derive(Deserialize, Serialize)]
@@ -3169,39 +3169,39 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +impl GraphicsProcess {
 +    pub fn meet(token: String) -> Result<Self, String> {
 +        let (sender, receiver) = ipc_channel::ipc::channel().map_err(|error| error.to_string())?;
-+        let opus_br: IpcSender<IpcSender<Start>> =
++        let opus_wb: IpcSender<IpcSender<Start>> =
 +            IpcSender::connect(token).map_err(|error| error.to_string())?;
-+        opus_br.send(sender).map_err(|error| error.to_string())?;
++        opus_wb.send(sender).map_err(|error| error.to_string())?;
 +        Ok(Self(receiver))
 +    }
 +
-+    /// `begun` is called as soon as what is logged goes to Opus BR; `end` ends this process at
++    /// `begun` is called as soon as what is logged goes to opus-wb; `end` ends this process at
 +    /// once. It may hold `most` bytes of memory.
 +    pub fn run(self, door: OwnedFd, most: u64, begun: impl FnOnce(), end: fn(i32) -> !) {
 +        opts::initialize_options(Opts { multiprocess: true, ..Default::default() });
-+        // (As many as Opus BR's memory has room for wait here, no more: the page waits then.)
++        // (As many as opus-wb's memory has room for wait here, no more: the page waits then.)
 +        let (sender, receiver) = bounded(16);
 +        let to_all = sender.clone();
-+        let heard = move |said: FromOpusBr| {
-+            let _ = to_all.send(Heard::OpusBr(said));
++        let heard = move |said: FromOpusWb| {
++            let _ = to_all.send(Heard::OpusWb(said));
 +        };
-+        // (With Opus BR gone, this is for nobody.)
-+        let opus_br = match Talk::<ToOpusBr>::over(door, "opus-br", heard, move || end(0)) {
-+            Ok(opus_br) => opus_br,
++        // (With opus-wb gone, this is for nobody.)
++        let opus_wb = match Talk::<ToOpusWb>::over(door, "opus-wb", heard, move || end(0)) {
++            Ok(opus_wb) => opus_wb,
 +            Err(_) => end(2),
 +        };
-+        begin_log(opus_br.clone(), end);
++        begin_log(opus_wb.clone(), end);
 +        begun();
 +        let Ok(start) = self.0.recv() else { end(0) };
 +        hear_the_page(start.requests, sender, end);
-+        let to_opus_br = opus_br.clone();
++        let to_opus_wb = opus_wb.clone();
 +        let watch = Watch::start(most, move |why| {
 +            log::error!("This process ends: {why}");
-+            to_opus_br.flush();
++            to_opus_wb.flush();
 +            end(3);
 +        });
-+        WGPU::new(receiver, start.to_page, opus_br.clone(), start.card, watch.clone()).run();
-+        opus_br.flush();
++        WGPU::new(receiver, start.to_page, opus_wb.clone(), start.card, watch.clone()).run();
++        opus_wb.flush();
 +        end(if watch.is_over() { 3 } else { 0 });
 +    }
 +}
@@ -3228,10 +3228,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +        (panic.contains("non-existent resource") || panic.contains("found other resource"))
 +}
 +
-+/// What this process logs goes to Opus BR's log; a panic ends it.
-+fn begin_log(opus_br: Talk<ToOpusBr>, end: fn(i32) -> !) {
-+    struct ToOpusBrLog(Talk<ToOpusBr>);
-+    impl log::Log for ToOpusBrLog {
++/// What this process logs goes to opus-wb's log; a panic ends it.
++fn begin_log(opus_wb: Talk<ToOpusWb>, end: fn(i32) -> !) {
++    struct ToOpusWbLog(Talk<ToOpusWb>);
++    impl log::Log for ToOpusWbLog {
 +        fn enabled(&self, about: &log::Metadata) -> bool {
 +            about.level() <= log::max_level()
 +        }
@@ -3241,7 +3241,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +                return;
 +            }
 +            let text = format!("{}: {}", record.target(), record.args());
-+            self.0.say(&ToOpusBr::Log(record.level() as u8, text));
++            self.0.say(&ToOpusWb::Log(record.level() as u8, text));
 +        }
 +
 +        fn flush(&self) {
@@ -3255,18 +3255,18 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +        Ok("info") => log::LevelFilter::Info,
 +        _ => log::LevelFilter::Warn,
 +    };
-+    if log::set_boxed_logger(Box::new(ToOpusBrLog(opus_br.clone()))).is_ok() {
++    if log::set_boxed_logger(Box::new(ToOpusWbLog(opus_wb.clone()))).is_ok() {
 +        log::set_max_level(level);
 +    }
-+    let opus_br = std::sync::Mutex::new(opus_br);
++    let opus_wb = std::sync::Mutex::new(opus_wb);
 +    std::panic::set_hook(Box::new(move |panic| {
 +        let text = format!("{panic}");
 +        if is_of_no_name(&text) {
 +            return;
 +        }
-+        if let Ok(opus_br) = opus_br.lock() {
-+            opus_br.say(&ToOpusBr::Log(log::Level::Error as u8, text));
-+            opus_br.flush();
++        if let Ok(opus_wb) = opus_wb.lock() {
++            opus_wb.say(&ToOpusWb::Log(log::Level::Error as u8, text));
++            opus_wb.flush();
 +        }
 +        end(101);
 +    }));
@@ -3761,7 +3761,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -use crate::poll_thread::Poller;
 +use crate::external::{self, Imported};
 +use crate::watch::Watch;
-+use crate::words::{Card, FromOpusBr, ToOpusBr};
++use crate::words::{Card, FromOpusWb, ToOpusWb};
 +
 +/// How long this process stays with nothing of the page's in it. (A page that looks what
 +/// there is asks for an adapter some times in a row.)
@@ -3790,7 +3790,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +pub(crate) enum Heard {
 +    Page(WebGPURequest),
 +    PageGone,
-+    OpusBr(FromOpusBr),
++    OpusWb(FromOpusWb),
 +}
 +
 +struct DeviceScope {
@@ -3877,7 +3877,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -        wgpu_image_map: WebGpuExternalImageMap,
 +        receiver: Receiver<Heard>,
 +        to_page: GenericCallback<Vec<WebGPUMsg>>,
-+        opus_br: Talk<ToOpusBr>,
++        opus_wb: Talk<ToOpusWb>,
 +        card: Option<Card>,
 +        watch: Arc<Watch>,
      ) -> Self {
@@ -3937,7 +3937,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -            sender,
 -            script_sender,
 +            to_page,
-+            canvases: Canvases::new(global.clone(), opus_br, card, done.clone()),
++            canvases: Canvases::new(global.clone(), opus_wb, card, done.clone()),
              global,
 -            devices: Arc::new(Mutex::new(FxHashMap::default())),
 -            buffers: Arc::new(Mutex::new(FxHashMap::default())),
@@ -4178,9 +4178,9 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +                }
 +            },
 +            Heard::Page(request) => self.try_to_handle(request),
-+            Heard::OpusBr(FromOpusBr::Free(buffer)) => self.canvases.free(buffer),
-+            Heard::OpusBr(FromOpusBr::NoCard) => self.canvases.no_card(),
-+            Heard::OpusBr(FromOpusBr::Read(question, buffer)) => self.canvases.read(question, buffer),
++            Heard::OpusWb(FromOpusWb::Free(buffer)) => self.canvases.free(buffer),
++            Heard::OpusWb(FromOpusWb::NoCard) => self.canvases.no_card(),
++            Heard::OpusWb(FromOpusWb::Read(question, buffer)) => self.canvases.read(question, buffer),
 +        }
 +        !self.watch.holds_too_much()
 +    }
@@ -6231,8 +6231,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
-+//! (kweb) What Opus BR's process and a graphics process tell each other: all that comes out of a
-+//! graphics process to Opus BR is a [`ToOpusBr`].
++//! (kweb) What opus-wb's process and a graphics process tell each other: all that comes out of a
++//! graphics process to opus-wb is a [`ToOpusWb`].
 +
 +use kweb_bridge::Handed;
 +use pixels::placeholder::PlaceholderId;
@@ -6240,20 +6240,20 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +use servo_base::Epoch;
 +
 +#[derive(Debug, Deserialize, Serialize)]
-+pub enum ToOpusBr {
++pub enum ToOpusWb {
 +    /// Memory frames come in from now on.
 +    Buffer(Buffer),
 +    /// No frame comes in it any more.
 +    BufferGone(u64),
 +    Frame(Frame),
 +    CanvasGone(u64),
-+    /// What [`FromOpusBr::Read`] asked for: rows of four bytes a pixel, without gaps.
++    /// What [`FromOpusWb::Read`] asked for: rows of four bytes a pixel, without gaps.
 +    Pixels(u64, Option<Handed>),
 +    Log(u8, String),
 +}
 +
 +#[derive(Debug, Deserialize, Serialize)]
-+pub enum FromOpusBr {
++pub enum FromOpusWb {
 +    /// The buffer is not looked at any more.
 +    Free(u64),
 +    /// The painter could not take a buffer of the graphics card: pixels from now on.

@@ -1,7 +1,7 @@
-//! A wire of its own between Opus BR and another helper process than those pages run in: each
+//! A wire of its own between opus-wb and another helper process than those pages run in: each
 //! side says one kind of thing and hears one, and neither can say anything else. (The
 //! graphics process of a page process, servo-webgpu, is such a helper: what draws with the
-//! graphics card for a page is no page process to Opus BR, and may not say what those may.)
+//! graphics card for a page is no page process to opus-wb, and may not say what those may.)
 
 use std::marker::PhantomData;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
@@ -57,7 +57,7 @@ impl<Say: Serialize> Talk<Say> {
     }
 }
 
-/// Opus BR's end and that of the process to be started.
+/// opus-wb's end and that of the process to be started.
 pub fn sockets() -> std::io::Result<(OwnedFd, OwnedFd)> {
     wire::pair()
 }
@@ -86,11 +86,11 @@ mod tests {
         let (ours, theirs) = sockets().unwrap();
         let (told, hears) = mpsc::channel();
         let (over, is_over) = mpsc::channel();
-        let opus_br =
+        let opus_wb =
             Talk::<u32>::over(ours, "helper", move |said: (String, Option<Handed>)| told.send(said).unwrap(), move || over.send(()).unwrap()).unwrap();
         let (told_too, hears_too) = mpsc::channel();
-        let helper = Talk::<(String, Option<Handed>)>::over(theirs, "opus-br", move |said: u32| told_too.send(said).unwrap(), || {}).unwrap();
-        opus_br.say(&7);
+        let helper = Talk::<(String, Option<Handed>)>::over(theirs, "opus-wb", move |said: u32| told_too.send(said).unwrap(), || {}).unwrap();
+        opus_wb.say(&7);
         assert_eq!(hears_too.recv_timeout(Duration::from_secs(5)).unwrap(), 7);
         let (one, _other) = sockets().unwrap();
         helper.say(&("a socket".to_owned(), Some(Handed(one))));
@@ -105,9 +105,9 @@ mod tests {
     fn nonsense_is_not_heard() {
         let (ours, theirs) = sockets().unwrap();
         let (told, hears) = mpsc::channel::<Vec<String>>();
-        let _opus_br = Talk::<u32>::over(ours, "helper", move |said| told.send(said).unwrap(), || {}).unwrap();
+        let _opus_wb = Talk::<u32>::over(ours, "helper", move |said| told.send(said).unwrap(), || {}).unwrap();
         // (Says numbers where words are expected.)
-        let helper = Talk::<u64>::over(theirs, "opus-br", |_: u32| {}, || {}).unwrap();
+        let helper = Talk::<u64>::over(theirs, "opus-wb", |_: u32| {}, || {}).unwrap();
         helper.say(&u64::MAX);
         assert!(hears.recv_timeout(Duration::from_millis(300)).is_err());
     }

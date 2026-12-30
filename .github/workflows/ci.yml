@@ -1,8 +1,8 @@
-# Opus BR's tests, on every push to develop, review and main and every pull request: the Rust tests of the
+# opus-wb's tests, on every push to develop, review and main and every pull request: the Rust tests of the
 # whole workspace (kweb and its patched Servo crates included) and the JavaScript tests,
 # the development guide's test command.
 #
-# And the layout of Opus BR's own Rust code: rustfmt's, by rustfmt.toml (the user's choice,
+# And the layout of opus-wb's own Rust code: rustfmt's, by rustfmt.toml (the user's choice,
 # 2026-12-17). Not here yet: `cargo clippy -D warnings`, as the code has clippy's warnings.
 #
 # What runs here is named by what it is: each action
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     container:
-      # The system Opus BR is tested on (the image as it
+      # The system opus-wb is tested on (the image as it
       # was on 2026-11-24, brought to what the repository has by the first step).
       image: opensuse/tumbleweed@sha256:f26ddcca0da4c43ceb68118dff95ded51cde50effadbf95a8f94536920abe47d
     env:
@@ -51,11 +51,11 @@ jobs:
           zypper --non-interactive refresh
           zypper --non-interactive dup --allow-downgrade --no-recommends
 
-      # What Opus BR is built with, the two Qt libraries Opus BR
+      # What opus-wb is built with, the two Qt libraries opus-wb
       # links that no -devel package brings,
       # what kweb's tests paint pages with (Mesa's software renderer, llvmpipe, through
       # EGL, and a font), and Node for the JavaScript tests.
-      - name: Install what Opus BR is built with
+      - name: Install what opus-wb is built with
         run: |
           zypper --non-interactive install --no-recommends \
             git tar gzip file binutils gawk findutils sed which \
@@ -73,7 +73,7 @@ jobs:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # kweb's Servo crates with Opus BR's patches, pdf.js, and parakeet.cpp with ggml (README: Building).
+      # kweb's Servo crates with opus-wb's patches, pdf.js, and parakeet.cpp with ggml (README: Building).
       - name: Prepare kweb's Servo crates
         run: crates/kweb/servo-patches/prepare.sh
 
@@ -81,16 +81,16 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace --locked
 
-      # That Opus BR is built and starts: its libraries are found and it answers. (Pages,
+      # That opus-wb is built and starts: its libraries are found and it answers. (Pages,
       # profiles and the engines starting are the local regression suite's, which needs
-      # a display: target/opus-br-test.)
-      - name: Opus BR starts
+      # a display: target/opus-wb-test.)
+      - name: opus-wb starts
         run: |
-          cargo build -p opus-br --locked
-          target/debug/opus-br --version
+          cargo build -p opus-wb --locked
+          target/debug/opus-wb --version
 
       - name: JavaScript tests
-        run: node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
+        run: node --test crates/opus-wb-core/src/webext/js/*.test.js crates/opus-wb/qml/*.test.js crates/opus-wb/plugins/*/*.test.js
 
   format:
     name: Layout (rustfmt)
@@ -99,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # rustfmt itself on Opus BR's files, not `cargo fmt`: that needs the workspace, and so
+      # rustfmt itself on opus-wb's files, not `cargo fmt`: that needs the workspace, and so
       # kweb's Servo crates, prepared. (The runner's Rust has rustfmt.)
       - name: Check the layout
         run: rustfmt --check --edition 2021 $(git ls-files 'crates/*.rs')

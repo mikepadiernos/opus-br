@@ -1,12 +1,12 @@
 # Scope and objectives
 
-Opus BR is the web browser of the Plasma Opus suite: a browser that belongs on
+`opus-wb` is the web browser of the Plasma Opus suite: a browser that belongs on
 the Plasma desktop and runs Firefox extensions.
 
 > [!NOTE]
 >
 > This page gives the direction. The
-> [issue tracker](https://github.com/mikepadiernos/opus-br/issues) has the
+> [issue tracker](https://github.com/mikepadiernos/opus-wb/issues) has the
 > status of the work.
 
 ## In scope
@@ -30,10 +30,10 @@ the Plasma desktop and runs Firefox extensions.
 
 ## Origin and credits
 
-Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15 by
+`opus-wb` is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15 by
 [n4n0GH](https://github.com/n4n0GH) and the Kite contributors, who wrote the
 browser and its engine, kweb. Kite itself is modelled on
 [Falkon](https://invent.kde.org/network/falkon).
 
-Opus BR has been developed independently since. Its problems belong in its own
-[issue tracker](https://github.com/mikepadiernos/opus-br/issues), not in Kite's.
+`opus-wb` has been developed independently since. Its problems belong in its own
+[issue tracker](https://github.com/mikepadiernos/opus-wb/issues), not in Kite's.

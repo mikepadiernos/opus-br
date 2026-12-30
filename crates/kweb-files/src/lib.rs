@@ -1,6 +1,6 @@
 //! What sites keep on disk (their private file systems, their caches, what a CDM keeps for
 //! them), by functions that are called as those of `std::fs`. A page process cannot open such a
-//! file: Opus BR's process does it, if the file is one of the site whose pages the process has
+//! file: opus-wb's process does it, if the file is one of the site whose pages the process has
 //! ([`set_check`]), and hands it over open.
 
 use std::fs::File;
@@ -69,7 +69,7 @@ static FILES: Question<(PathBuf, Do), Answer> = Question::with_slow("a file of a
         Do::Rename(to) | Do::Copy(to) => Some(to),
         _ => None,
     };
-    // (Nobody else than a page process has to be asked about: Opus BR itself may.)
+    // (Nobody else than a page process has to be asked about: opus-wb itself may.)
     if let Some((_, whose)) = kweb_bridge::caller() {
         if ![Some(&path), other].into_iter().flatten().all(|path| is_of(path, &whose)) {
             log(&whose);
@@ -86,7 +86,7 @@ pub fn known(known: &mut Known) {
 type Check = fn(&Path, &Whose) -> bool;
 static CHECK: OnceLock<Check> = OnceLock::new();
 
-/// In Opus BR's process: says whether a path is of something the pages of a process may have. The
+/// In opus-wb's process: says whether a path is of something the pages of a process may have. The
 /// path is absolute, and there is no `..` in it.
 pub fn set_check(check: Check) {
     let _ = CHECK.set(check);

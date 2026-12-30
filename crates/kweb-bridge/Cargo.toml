@@ -6,7 +6,7 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 license.workspace = true
-description = "What Opus BR's process and kweb's page processes tell each other"
+description = "What opus-wb's process and kweb's page processes tell each other"
 
 [dependencies]
 log = "0.4"

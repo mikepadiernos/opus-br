@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Moves the Widevine release that Opus BR offers to download (crates/opus-br-core/src/widevine.rs)
+"""Moves the Widevine release that opus-wb offers to download (crates/opus-wb-core/src/widevine.rs)
 to the one Firefox's release branch lists:
 
     packaging/update-widevine.py [Firefox's widevinecdm.json, if it is on the disk]
@@ -7,8 +7,8 @@ to the one Firefox's release branch lists:
 Firefox ships a list of its own for each version of the module (toolkit/content/gmp-sources/
 widevinecdm.json): Google's addresses, the size, the SHA-512. They go into widevine.json. The
 file itself is then downloaded once, into memory, and checked, and Google's licence in it goes
-into widevine-license.txt, which Opus BR shows before it downloads anything. Nothing of the module
-is kept: it may not come with Opus BR. Run it before a release: Google's servers stop
+into widevine-license.txt, which opus-wb shows before it downloads anything. Nothing of the module
+is kept: it may not come with opus-wb. Run it before a release: Google's servers stop
 knowing old versions, and sites stop taking them.
 """
 import hashlib
@@ -22,7 +22,7 @@ from pathlib import Path
 LIST = "https://raw.githubusercontent.com/mozilla-firefox/firefox/release/toolkit/content/gmp-sources/widevinecdm.json"
 # Firefox's names for the processors, and Rust's (std::env::consts::ARCH), with the folder in the file.
 PLATFORMS = {"Linux_x86_64-gcc3": ("x86_64", "linux_x64"), "Linux_aarch64-gcc3": ("aarch64", "linux_arm64")}
-source = Path(__file__).resolve().parent.parent / "crates/opus-br-core/src"
+source = Path(__file__).resolve().parent.parent / "crates/opus-wb-core/src"
 
 if len(sys.argv) > 1:
     listed = json.loads(Path(sys.argv[1]).read_text())
@@ -53,7 +53,7 @@ for name, (arch, folder) in PLATFORMS.items():
     licence = archive.read("LICENSE").decode()
     release[arch] = entry
 if licence is None:
-    sys.exit("no platform of Opus BR's in the list")
+    sys.exit("no platform of opus-wb's in the list")
 
 for path, text in ((source / "widevine.json", json.dumps(release, indent=2) + "\n"), (source / "widevine-license.txt", licence)):
     if path.exists() and path.read_text() == text:

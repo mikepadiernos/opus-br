@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and installs Plasma Opus Browser (opus-br) from this checkout. Each run
+# Builds and installs Plasma Opus Web Browser (opus-wb) from this checkout. Each run
 # rebuilds only what changed, and --uninstall removes exactly what was installed.
 #
 #   ./install.sh                 build and install for the current user (~/.local)
@@ -13,9 +13,9 @@
 set -euo pipefail
 
 SRC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-BUILD_DIR="${OPUS_BR_BUILD_DIR:-${CARGO_TARGET_DIR:-$SRC_DIR/target}}"
-APP_ID=io.github.mikepadiernos.opus-br
-APP_NAME="Plasma Opus Browser"
+BUILD_DIR="${OPUS_WB_BUILD_DIR:-${CARGO_TARGET_DIR:-$SRC_DIR/target}}"
+APP_ID=io.github.mikepadiernos.opus-wb
+APP_NAME="Plasma Opus Web Browser"
 DESKTOP_ID="$APP_ID.desktop"
 MIME_TYPES=(x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml)
 QT_MIN_VERSION=6.9
@@ -83,7 +83,7 @@ Other:
   -h, --help         show this help
 
 Environment:
-  OPUS_BR_BUILD_DIR  build output to use instead of ./target
+  OPUS_WB_BUILD_DIR  build output to use instead of ./target
   QMAKE              the qmake of the Qt to build with (default: the system's)
   NO_COLOR           turn off colored output
 
@@ -165,13 +165,13 @@ BUILD_DIR="$(realpath -m -- "$BUILD_DIR")"
     die "the install prefix cannot contain newlines, quotes, backslashes, backticks, dollar or percent signs"
 
 LOG_DIR="$BUILD_DIR/install-logs"
-# Not under share/: ~/.local/share/opus-br is the browser's data folder.
-MANIFEST="$prefix/lib/opus-br/install-manifest.txt"
+# Not under share/: ~/.local/share/opus-wb is the browser's data folder.
+MANIFEST="$prefix/lib/opus-wb/install-manifest.txt"
 
 # Every file an install writes. Nothing else is ever overwritten or removed
 # under the prefix.
 installed_files() {
-    printf '%s\n' "$prefix/bin/opus-br" \
+    printf '%s\n' "$prefix/bin/opus-wb" \
         "$prefix/share/applications/$DESKTOP_ID" \
         "$prefix/share/icons/hicolor/scalable/apps/$APP_ID.svg" \
         "$prefix/share/metainfo/$APP_ID.metainfo.xml" \
@@ -389,7 +389,7 @@ default_jobs() {
 }
 
 build() {
-    local log="$LOG_DIR/build.log" args=(build -p opus-br --locked --target-dir "$BUILD_DIR")
+    local log="$LOG_DIR/build.log" args=(build -p opus-wb --locked --target-dir "$BUILD_DIR")
     [[ "$profile" == debug ]] || args+=(--release)
     [[ -n "$jobs" ]] || jobs="$(default_jobs)"
     if [[ -t 1 ]]; then
@@ -411,7 +411,7 @@ build() {
 # ---------------------------------------------------------------------------
 
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-DEFAULTS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/opus-br/previous-defaults"
+DEFAULTS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/opus-wb/previous-defaults"
 
 refresh_desktop() {
     local applications="$prefix/share/applications"
@@ -470,7 +470,7 @@ restore_default_browser() {
 remove_user_integrations() {
     local file
     for file in "$DATA_HOME/dbus-1/services/$APP_ID".push*.service; do
-        if [[ ! -f "$file" ]] || ! grep -Fq -- "'$prefix/bin/opus-br'" "$file"; then
+        if [[ ! -f "$file" ]] || ! grep -Fq -- "'$prefix/bin/opus-wb'" "$file"; then
             continue
         fi
         rm -f -- "$file"
@@ -484,15 +484,15 @@ remove_user_integrations() {
     fi
 }
 
-# Whether an opus-br other than this install's is on PATH, such as a package's.
+# Whether an opus-wb other than this install's is on PATH, such as a package's.
 other_install() {
     local found
-    found="$(type -P opus-br || true)"
-    [[ -n "$found" && "$(realpath -m -- "$found")" != "$prefix/bin/opus-br" ]]
+    found="$(type -P opus-wb || true)"
+    [[ -n "$found" && "$(realpath -m -- "$found")" != "$prefix/bin/opus-wb" ]]
 }
 
 running_note() {
-    if command -v pgrep >/dev/null && pgrep -u "$(id -u)" -x opus-br >/dev/null 2>&1; then
+    if command -v pgrep >/dev/null && pgrep -u "$(id -u)" -x opus-wb >/dev/null 2>&1; then
         note "${YELLOW}$APP_NAME is running; restart it to use this version.${RESET}"
     fi
 }
@@ -520,7 +520,7 @@ put_file() {
 }
 
 install_files() {
-    local stage exec_path="$prefix/bin/opus-br"
+    local stage exec_path="$prefix/bin/opus-wb"
     check_untracked
     stage="$(mktemp -d)"
     # shellcheck disable=SC2064
@@ -528,7 +528,7 @@ install_files() {
     [[ "$exec_path" != *[^A-Za-z0-9/._+-]* ]] || exec_path="\"$exec_path\""
     # The full path: the desktop's PATH may not have the prefix.
     while IFS= read -r line; do
-        [[ "$line" != Exec=opus-br* ]] || line="Exec=$exec_path${line#Exec=opus-br}"
+        [[ "$line" != Exec=opus-wb* ]] || line="Exec=$exec_path${line#Exec=opus-wb}"
         printf '%s\n' "$line"
     done <"$SRC_DIR/data/$DESKTOP_ID" >"$stage/$DESKTOP_ID"
     installed_files >"$stage/manifest"
@@ -536,18 +536,18 @@ install_files() {
     say "Installing to $prefix"
     # The list first: what an interrupted install leaves can then be removed.
     put_file 644 "$stage/manifest" "$MANIFEST"
-    put_file 755 "$BUILD_DIR/$profile/opus-br" "$prefix/bin/opus-br"
+    put_file 755 "$BUILD_DIR/$profile/opus-wb" "$prefix/bin/opus-wb"
     put_file 644 "$stage/$DESKTOP_ID" "$prefix/share/applications/$DESKTOP_ID"
     put_file 644 "$SRC_DIR/data/$APP_ID.svg" "$prefix/share/icons/hicolor/scalable/apps/$APP_ID.svg"
     put_file 644 "$SRC_DIR/data/$APP_ID.metainfo.xml" "$prefix/share/metainfo/$APP_ID.metainfo.xml"
-    "$prefix/bin/opus-br" --version >/dev/null || die "the installed browser does not start: $prefix/bin/opus-br"
+    "$prefix/bin/opus-wb" --version >/dev/null || die "the installed browser does not start: $prefix/bin/opus-wb"
 }
 
 uninstall() {
     local file other removed=0
     if [[ ! -f "$MANIFEST" ]]; then
         for other in "$HOME/.local" /usr/local; do
-            [[ "$other" == "$prefix" || ! -f "$other/lib/opus-br/install-manifest.txt" ]] ||
+            [[ "$other" == "$prefix" || ! -f "$other/lib/opus-wb/install-manifest.txt" ]] ||
                 note "There is an install under $other: ./install.sh --uninstall --prefix $other"
         done
         die "nothing to uninstall under $prefix"
@@ -568,10 +568,10 @@ uninstall() {
     refresh_desktop
     running_note
     note "$removed files removed"
-    printf '\n%s%s is uninstalled.%s Your profiles in %s are kept.\n' "$GREEN$BOLD" "$APP_NAME" "$RESET" "$DATA_HOME/opus-br"
+    printf '\n%s%s is uninstalled.%s Your profiles in %s are kept.\n' "$GREEN$BOLD" "$APP_NAME" "$RESET" "$DATA_HOME/opus-wb"
 }
 
-install_opus_br() {
+install_opus_wb() {
     ((!install_deps)) || install_packages
     say "Checking the build dependencies"
     check_dependencies
@@ -582,7 +582,7 @@ install_opus_br() {
     prepare_sources
     build
     if [[ "$mode" == build-only ]]; then
-        note "Built $BUILD_DIR/$profile/opus-br"
+        note "Built $BUILD_DIR/$profile/opus-wb"
         return 0
     fi
     install_files
@@ -590,7 +590,7 @@ install_opus_br() {
     ((!make_default)) || set_default_browser
 
     printf '\n%s%s %s is installed under %s%s\n' "$GREEN$BOLD" "$APP_NAME" "$(app_version)" "$prefix" "$RESET"
-    note "Start it from the application menu, or with $prefix/bin/opus-br"
+    note "Start it from the application menu, or with $prefix/bin/opus-wb"
     case ":$PATH:" in
         *":$prefix/bin:"*) ;;
         *) note "$prefix/bin is not on PATH; the menu entry works regardless." ;;
@@ -602,5 +602,5 @@ install_opus_br() {
 case "$mode" in
     deps) print_deps ;;
     uninstall) uninstall ;;
-    *) install_opus_br ;;
+    *) install_opus_wb ;;
 esac

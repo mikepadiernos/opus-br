@@ -1,9 +1,9 @@
 //! What pages play. A page process has no way to the sound server (whoever has one can also
-//! hear what the microphone hears): what is to be heard goes to Opus BR's process, ready mixed and
+//! hear what the microphone hears): what is to be heard goes to opus-wb's process, ready mixed and
 //! at the volume the page plays it, and is played there.
 //!
 //! In a page process the end of a player's pipeline is `kwebsoundsink` ([`sink`]), a sink like
-//! any of GStreamer's, with a clock that goes by what is heard. It writes to a socket Opus BR's
+//! any of GStreamer's, with a clock that goes by what is heard. It writes to a socket opus-wb's
 //! process gives it, piece by piece; each is answered, once there is room, with the time it will
 //! be heard until ([`play`]). Without page processes the pipeline ends at the sound server.
 
@@ -63,7 +63,7 @@ pub fn known(known: &mut Known) {
     known.heard.push(&PLAY);
 }
 
-/// What goes from the page to Opus BR's process: a letter, and a length for `SAMPLES`.
+/// What goes from the page to opus-wb's process: a letter, and a length for `SAMPLES`.
 pub(crate) const SAMPLES: u8 = b's';
 pub(crate) const PAUSE: u8 = b'p';
 pub(crate) const RESUME: u8 = b'r';

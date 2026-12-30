@@ -11,7 +11,7 @@
 - [x] Profile picker
 
 
-## Setting Opus BR apart
+## Setting `opus-wb` apart
 
 - [x] Tree-style nested tabs
 - [x] Named sessions

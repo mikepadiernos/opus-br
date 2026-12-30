@@ -34,7 +34,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +//! buffer is bound: whether that is all right.
 +//!
 +//! Script checks what a page asks of WebGL. But a page process that has been taken over can
-+//! send what it likes, and OpenGL reads (or writes) as far as the sizes say: in Opus BR's memory.
++//! send what it likes, and OpenGL reads (or writes) as far as the sizes say: in opus-wb's memory.
 +
 +use glow as gl;
 +use rustc_hash::{FxHashMap, FxHashSet};
@@ -439,7 +439,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +/// makes a context descriptor: for a hardware adapter `DRI_PRIME=1`, which stays set.
 +/// The contexts made here are not touched by that (their display is open already), but
 +/// whatever opens a display later is: in a browser that starts a second engine late
-+/// (Opus BR's QtWebEngine, for its own pages), that engine then drew on the machine's
++/// (opus-wb's QtWebEngine, for its own pages), that engine then drew on the machine's
 +/// other graphics card, and its pages came out as garbled blocks in the window (seen
 +/// on a desktop with a Radeon card and the processor's own; a page with WebGL shown
 +/// first was all it took).
@@ -503,7 +503,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +                    }
 +                },
 +                recv(page_receiver) -> message => {
-+                    // (No page process will say anything any more; Opus BR may.)
++                    // (No page process will say anything any more; opus-wb may.)
 +                    let Ok(FromPageProcess { process, way, message }) = message else {
 +                        page_receiver = crossbeam_channel::never();
 +                        continue;
@@ -857,7 +857,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 +
 +        // (kweb) The renderer writes here before it takes a surface, so this is held until the
 +        // surfaces are gone: it was let go of at once, and a surface taken in between had no
-+        // swap chain to go back to (a panic, which ended all pages of Opus BR).
++        // swap chain to go back to (a panic, which ended all pages of opus-wb).
 +        let busy_webgl_context_map = self.busy_webgl_context_map.clone();
 +        let mut busy_webgl_context_map = busy_webgl_context_map.write();
 +        match busy_webgl_context_map.entry(context_id) {
@@ -1088,7 +1088,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-web
 -                    gl::MAP_READ_BIT,
 -                );
 +                // (kweb) Nothing is mapped if there is no such buffer, or not so much in it. A
-+                // page process that asked for it all the same ended Opus BR, or was given what is
++                // page process that asked for it all the same ended opus-wb, or was given what is
 +                // behind the buffer in memory: of a length of more than 32 bits the lower ones
 +                // were asked of OpenGL, and all of it read.
 +                let ptr = match (i32::try_from(offset), i32::try_from(length)) {

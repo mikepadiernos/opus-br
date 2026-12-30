@@ -14,7 +14,7 @@
 //!   any to the user.
 //! - [`bus`]: the distributor.
 //! - [`mailbox`], [`keeper`]: what it says, on its way to the profile it is for, also while
-//!   Opus BR is closed.
+//!   opus-wb is closed.
 //! - [`service`]: all of that for the profile that is open.
 //!
 //! Nothing in here knows of Servo or Qt.

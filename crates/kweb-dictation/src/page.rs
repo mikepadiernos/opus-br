@@ -14,7 +14,7 @@ static WAITING: LazyLock<Mutex<HashMap<u64, Waits>>> = LazyLock::new(Default::de
 /// For which of these languages (as BCP 47 has them) there is what.
 pub fn available(languages: Vec<String>) -> Vec<Available> {
     let count = languages.len();
-    // (What Opus BR wouldn't take is none.)
+    // (What opus-wb wouldn't take is none.)
     let all = if crate::are_some(&languages) { crate::AVAILABLE.ask(languages).unwrap_or_default() } else { vec![] };
     if all.len() == count {
         all

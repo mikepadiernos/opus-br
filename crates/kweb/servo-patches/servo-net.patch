@@ -1641,7 +1641,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 -            }
 +            // (kweb) Gone, not only expired: an expired cookie is still written to the jar
 +            // on disk, value and all, until something reads that site's cookies again,
-+            // and these are cookies the user asked to be rid of (a site's "until Opus BR
++            // and these are cookies the user asked to be rid of (a site's "until opus-wb
 +            // closes", or cleared in Settings).
 +            self.cookies_map.remove(site);
 +        }
@@ -1806,7 +1806,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +                        .filter(|_| c.persistent)
 +                        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
 +                        .map_or(0.0, |d| d.as_secs_f64()),
-+                    // (As the WebExtension API names them, as Opus BR shows QtWebEngine's.)
++                    // (As the WebExtension API names them, as opus-wb shows QtWebEngine's.)
 +                    same_site: match c.cookie.same_site() {
 +                        Some(cookie::SameSite::Strict) => "strict",
 +                        Some(cookie::SameSite::None) => "no_restriction",
@@ -2275,7 +2275,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
 +//! (kweb) Looking up names: the system's resolver, or DNS over HTTPS (RFC 8484) when the
-+//! embedder asks for it (`net_traits::site_rules::set_dns_over_https`; Opus BR's "DNS over HTTPS"
++//! embedder asks for it (`net_traits::site_rules::set_dns_over_https`; opus-wb's "DNS over HTTPS"
 +//! setting, as QtWebEngine's pages have it). "Auto" asks the server first and the system when the
 +//! server fails or knows no such name (as Firefox's "first" mode, so names only the home network
 +//! knows, such as a router's, still work); "secure" asks only the server. `localhost` stays the
@@ -2695,7 +2695,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
          response = Response::network_error(error);
      }
  
-+    // kweb, for tracing (KWEB_NET_ERRORS set, never by Opus BR): every request that ends in
++    // kweb, for tracing (KWEB_NET_ERRORS set, never by opus-wb): every request that ends in
 +    // a network error, and why, on standard error; one refused before it was sent, by a
 +    // Content Security Policy say, is in no network log.
 +    static NET_ERRORS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -7643,7 +7643,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +            // a redirect the embedder was shown the address the chain began with. Its
 +            // filter then judged every step by the first (a blocker never saw where a
 +            // redirect led), and an answer that rewrites the address (below) put the
-+            // first one, rewritten, in the redirect's place: an http link that Opus BR
++            // first one, rewritten, in the redirect's place: an http link that opus-wb
 +            // upgrades and the site then redirects (http://youtu.be/…) went round until
 +            // the limit of redirects and showed nothing.
 +            url: {
@@ -8369,8 +8369,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
 +//! kweb: the cookie jar and the HTTP-auth cache sealed on disk, with a key the embedder
-+//! gives (Opus BR keeps it in KDE Wallet). Same format as Opus BR's own sealed files
-+//! (opus-br-core `sealed.rs`): `OPUSSEAL1\n`, a 24-byte nonce, XChaCha20-Poly1305
++//! gives (opus-wb keeps it in KDE Wallet). Same format as opus-wb's own sealed files
++//! (opus-wb-core `sealed.rs`): `OPUSSEAL1\n`, a 24-byte nonce, XChaCha20-Poly1305
 +//! ciphertext of the JSON, the file's name as associated data. Kept beside the plain
 +//! file as `<name>.sealed`.
 +//!
@@ -9025,7 +9025,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +//! was typed went into the page's address, where the page could read it, and was forgotten
 +//! with it, so that the pictures of the page were refused.
 +//!
-+//! What the user signed in with is kept for the origin until Opus BR ends, and is sent along
++//! What the user signed in with is kept for the origin until opus-wb ends, and is sent along
 +//! from then on; it is not written to disk.
 +
 +use std::collections::HashMap;
@@ -9161,7 +9161,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-net
 +    way: Way,
 +}
 +
-+/// The challenge Opus BR can answer, the strongest of them; none if it knows no such way.
++/// The challenge opus-wb can answer, the strongest of them; none if it knows no such way.
 +pub fn answerable(challenges: &[Challenge]) -> Option<&Challenge> {
 +    let strength = |challenge: &Challenge| match &*challenge.scheme {
 +        "basic" => Some(0),

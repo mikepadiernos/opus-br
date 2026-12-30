@@ -5,7 +5,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-url
      }
  }
  
-+/// (kweb) Where Opus BR keeps its copy of a start page of the user's own: `opus://startpage/home/`,
++/// (kweb) Where opus-wb keeps its copy of a start page of the user's own: `opus://startpage/home/`,
 +/// `opus://startpage/newtab/`.
 +const START_PAGE: (&str, &str) = ("opus", "startpage");
 +
@@ -14,8 +14,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-url
          if url.scheme() == "file" {
              return Self::new_opaque_for_file();
          }
-+        // (kweb) Opus BR's own pages have no origin, a new one each time. But one that the user
-+        // wrote and Opus BR keeps a copy of has: it may store things, and load its own files.
++        // (kweb) opus-wb's own pages have no origin, a new one each time. But one that the user
++        // wrote and opus-wb keeps a copy of has: it may store things, and load its own files.
 +        if (url.scheme(), url.host_str()) == (START_PAGE.0, Some(START_PAGE.1)) {
 +            let host = Host::Domain(START_PAGE.1.to_owned());
 +            return ImmutableOrigin::Tuple(START_PAGE.0.to_owned(), host, 0);
@@ -72,7 +72,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-url
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
-+//! (kweb) The origin of a start page of the user's own that Opus BR keeps.
++//! (kweb) The origin of a start page of the user's own that opus-wb keeps.
 +
 +use servo_url::ServoUrl;
 +
@@ -110,7 +110,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-url
 +    ] {
 +        assert_ne!(home, at(other).origin(), "{other}");
 +    }
-+    // Opus BR's other pages: a new one each time, that is nobody's.
++    // opus-wb's other pages: a new one each time, that is nobody's.
 +    assert!(!at("opus:start").origin().is_tuple());
 +    assert_ne!(at("opus:start").origin(), at("opus:start").origin());
 +}

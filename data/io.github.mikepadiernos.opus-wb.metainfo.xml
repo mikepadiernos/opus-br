@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component type="desktop-application">
+  <id>io.github.mikepadiernos.opus-wb</id>
+  <name>Plasma Opus Web Browser</name>
+  <summary>KDE web browser with Firefox extension support</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.mikepadiernos">
+    <name>Mike Padiernos</name>
+  </developer>
+  <description>
+    <p>Plasma Opus Web Browser (opus-wb) is a web browser for the Plasma desktop, modelled on Falkon and written in Rust. It runs Firefox extensions, installed straight from addons.mozilla.org.</p>
+    <p>It blocks ads and trackers itself, keeps passwords in KWallet, fills forms, has a reader view, container tabs, and private windows that leave nothing behind. Plugins add Vim keys, mouse gestures, picture-in-picture, and integration with Plasma: media controls, KRunner, KDE Connect and the panel's download progress.</p>
+    <p>opus-wb is based on Kite, the KDE web browser by n4n0GH and the Kite contributors, and is developed independently of it.</p>
+  </description>
+  <url type="homepage">https://github.com/mikepadiernos/opus-wb</url>
+  <url type="bugtracker">https://github.com/mikepadiernos/opus-wb/issues</url>
+  <url type="vcs-browser">https://github.com/mikepadiernos/opus-wb</url>
+  <launchable type="desktop-id">io.github.mikepadiernos.opus-wb.desktop</launchable>
+  <categories>
+    <category>Network</category>
+    <category>WebBrowser</category>
+  </categories>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Plasma Opus Web Browser on Plasma, showing its empty start page</caption>
+      <image>https://raw.githubusercontent.com/mikepadiernos/opus-wb/main/.readme/startpage.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>opus-wb</binary>
+    <mediatype>text/html</mediatype>
+    <mediatype>application/xhtml+xml</mediatype>
+    <mediatype>x-scheme-handler/http</mediatype>
+    <mediatype>x-scheme-handler/https</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-30" type="development">
+      <description>
+        <p>The first version of Plasma Opus Web Browser, based on Kite 1.1.15.</p>
+      </description>
+    </release>
+  </releases>
+</component>
