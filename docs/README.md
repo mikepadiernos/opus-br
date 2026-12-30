@@ -26,7 +26,8 @@ docs/
 ```
 
 The root of `docs/` holds this index and the documents about the project as a
-whole.
+whole, named in capitals. Every other document has a lowercase name and is in
+the folder for its purpose, where a `README.md` is the folder's index.
 
 ## Guides
 
@@ -49,15 +50,16 @@ whole.
 
 - [Scope and origin](philosophy/scope.md): what Opus BR is for, and the credit
   to Kite.
+- [Roadmap](ROADMAP.md): what is planned, and what is done.
 - [Caveats](CAVEATS.md): limitations of the project.
 - [Issues](https://github.com/mikepadiernos/opus-br/issues): the status of the
   work.
-- [Security](../SECURITY.md): reporting a problem.
+- [Security](SECURITY.md): reporting a problem.
 
 ## Development
 
 - [Development guide](development/README.md): building, testing, and packaging.
-  [Contributing](../CONTRIBUTING.md) has the checks and conventions.
+  [Contributing](CONTRIBUTING.md) has the checks and conventions.
 - [In plain words](development/in-plain-words.md): the short version of these
   pages, for readers who do not write Rust, QML, or C++ every day.
 - [Architecture](development/architecture.md): the core components, how Rust,
@@ -80,5 +82,5 @@ useful as the code moves. If you rename something they mention, update them too.
 
 - [What kweb supports](parity/kweb-status.md): the kinds of `<input>` and every
   CSS property. `parity/kweb-status/make.py` writes it; do not edit it by hand.
-- [Feature comparison](../FEATURE_COMPARISON.md): Opus BR beside Chrome and
+- [Feature comparison](parity/feature-comparison.md): Opus BR beside Chrome and
   Firefox.

@@ -1,6 +1,6 @@
 # Building and developing Opus BR
 
-The checks a change has to pass and the conventions are in [CONTRIBUTING.md](../../CONTRIBUTING.md).
+The checks a change has to pass and the conventions are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Building
 

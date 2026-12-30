@@ -29,12 +29,12 @@ first steps.
 - [Suite integrations](docs/integrations/README.md): `opus-fm`, `opus-mc`, and
   Plasma Opus Kandies
 - [Development guide](docs/development/README.md) and
-  [contributing](CONTRIBUTING.md)
+  [contributing](docs/CONTRIBUTING.md)
 - [All documentation](docs/README.md)
 
 Report problems in the
 [issue tracker](https://github.com/mikepadiernos/opus-br/issues), and security
-problems as [SECURITY.md](SECURITY.md) says.
+problems as the [security page](docs/SECURITY.md) says.
 
 ## Credits and license
 
