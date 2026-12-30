@@ -31,7 +31,7 @@ NOTES = {
     "page-break-after": (PART, "As `break-after`."),
     "page-break-before": (PART, "As `break-before`."),
     "page-break-inside": (PART, "As `break-inside`."),
-    "appearance": (OK, "`none` leaves a control to the page; `auto` draws it as the desktop does (Opus BR's style sheet for controls)."),
+    "appearance": (OK, "`none` leaves a control to the page; `auto` draws it as the desktop does (Kite's style sheet for controls)."),
     "accent-color": (OK, "Check boxes, radio buttons, sliders and progress bars."),
     "touch-action": (PART, "See docs/kweb-engine/kweb.md (touch input)."),
 }
@@ -74,7 +74,7 @@ INPUTS = [
     ("checkbox, radio", OK, "With `indeterminate`, groups, `required`."),
     ("color", OK, "The desktop's colour dialog. Colours with alpha or in display-p3 (`alpha`, `colorspace`) are taken as values; the dialog picks sRGB without alpha."),
     ("date, time, datetime-local, month, week", OK, "Shown in the desktop's own date and time formats, in parts that are typed, stepped with the arrow keys and cleared one by one; a calendar or clock opens with the button, with Space, and with `showPicker()`. `min` and `max` limit the calendar."),
-    ("file", PART, "Opus BR's file dialog, one file or several, `accept`. Not a folder (`webkitdirectory`)."),
+    ("file", PART, "Kite's file dialog, one file or several, `accept`. Not a folder (`webkitdirectory`)."),
     ("submit, reset, button", OK, "Enter in a field sends its form."),
     ("image", PART, "Sends the form with the place of the click. Without a picture it shows nothing, where its `alt` text belongs."),
     ("hidden", OK, ""),
@@ -83,7 +83,7 @@ OTHER = [
     ("`list` with `<datalist>`", PART, "`input.list` is there; suggestions are not shown under the field."),
     ("`popovertarget`, `popovertargetaction`", OK, "Since 2026-12-16, with the popover API. `popover=\"hint\"` is read as \"manual\", as in Firefox."),
     ("`:default` on a form's default button", NO, "Matches boxes that start out ticked only."),
-    ("`autocomplete`", PART, "Read as the standard has it; kweb fills nothing in (Opus BR's own form fill does not reach kweb's pages yet)."),
+    ("`autocomplete`", PART, "Read as the standard has it; kweb fills nothing in (Kite's own form fill does not reach kweb's pages yet)."),
     ("`showPicker()`", OK, "For colour, file, date and time inputs, after something the user did."),
     ("`<select multiple>`, `<select size>`", PART, "Shown as a drop-down list that takes several, not as a list box in the page."),
 ]
@@ -110,7 +110,7 @@ out = []
 w = out.append
 w("# What kweb supports")
 w("")
-w("kweb is Opus BR's own engine (docs/kweb-engine/kweb.md). This page lists which CSS properties and which kinds")
+w("kweb is Kite's web engine (docs/kweb-engine/kweb.md). This page lists which CSS properties and which kinds")
 w("of `<input>` it has. It is written by `kweb-status/make.py`; change that, not this file.")
 w("")
 w("- ✅ **Supported**: kweb takes it, and nothing is known to be missing.")
@@ -145,7 +145,7 @@ w("## CSS properties")
 w("")
 w(f"{len(counted)} properties: {counted.count(OK)} supported, {counted.count(PART)} partial, {counted.count(NO)} not supported.")
 w("")
-w("The list is every property that kweb or Chromium (QtWebEngine, Opus BR's other engine) knows, as the")
+w("The list is every property that kweb or Chromium (QtWebEngine, Kite's other engine) knows, as the")
 w("engines themselves report them. A property kweb knows is listed as supported unless something is")
 w("known to be missing: it has not each been tested on its own. Tested, feature by feature, kweb has 69 %")
 w("of browserscore.dev (docs/kweb-engine/kweb.md).")

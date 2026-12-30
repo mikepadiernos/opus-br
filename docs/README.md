@@ -7,8 +7,8 @@ For people who use Opus BR, and for those who develop it. New here? Begin with
 > [!NOTE]
 >
 > Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15, and most of
-> the developer pages were written for it. Their dated notes and version numbers
-> are about Kite, though they now say Opus BR.
+> the developer pages were written for it. Their dated notes are about Kite,
+> though most now say Opus BR; a version number in them is Kite's.
 
 [Organization](#organization) | [Guides](#guides) |
 [Integrations](#integrations) | [Project](#project) |
@@ -81,8 +81,9 @@ useful as the code moves. If you rename something they mention, update them too.
 
 ## kweb
 
-- [kweb](kweb-engine/kweb.md): the experimental engine built on Servo, how it is
-  put together, and what is missing against QtWebEngine.
+- [kweb](kweb-engine/kweb.md): Kite's experimental engine built on Servo, which
+  Opus BR uses beside QtWebEngine: how it is put together, and what is missing
+  against QtWebEngine.
 - [What kweb supports](kweb-engine/kweb-status.md): the kinds of `<input>` and
   every CSS property. `kweb-status/make.py`, at the repository's root, writes
   it; do not edit it by hand.

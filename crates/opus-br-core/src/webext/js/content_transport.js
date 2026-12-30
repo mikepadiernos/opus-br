@@ -24,7 +24,7 @@
   const rawFetch = globalThis.fetch.bind(globalThis);
   // The top frame's origin tells Opus BR which tab this frame is in.
   const topOrigin = inFrame && location.ancestorOrigins && location.ancestorOrigins.length ? location.ancestorOrigins[location.ancestorOrigins.length - 1] : '';
-  // A page shown by kweb (Opus BR's own engine) has neither: there a script's world has a
+  // A page shown by kweb (Kite's web engine) has neither: there a script's world has a
   // line to Opus BR of its own, `__kwebPost`, which the page can neither call nor listen
   // to, and Opus BR answers by calling `__opusBrDown` in this world (KwebPage.qml).
   const kwebPost = typeof globalThis.__kwebPost === 'function' ? globalThis.__kwebPost : null;

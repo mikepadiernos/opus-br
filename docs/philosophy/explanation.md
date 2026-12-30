@@ -142,7 +142,7 @@ Full version: [parental-controls.md](../development/parental-controls.md).
 
 Measured in November 2026, on one machine, against Falkon (same engine as Opus BR) and Firefox:
 
-| | Opus BR 0.10.3 | Falkon | Firefox |
+| | Kite 0.10.3 | Falkon | Firefox |
 |---|---:|---:|---:|
 | From start to a shown page | 0.68 s | 0.64 s | 1.07 s |
 | Memory with five sites open | 843 MiB | 785 MiB | 1297 MiB |

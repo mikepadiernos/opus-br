@@ -5,7 +5,7 @@ The checks a change has to pass and the conventions are in [CONTRIBUTING.md](../
 ## Building
 
 Requirements: Rust (rustup), Qt ≥ 6.9 with QtWebEngine (Core + Quick runtime), Kirigami (KF6),
-qqc2-desktop-style. QtWebEngineQuick *development* headers are optional. For kweb (Opus BR's own engine,
+qqc2-desktop-style. QtWebEngineQuick *development* headers are optional. For kweb (Kite's web engine,
 built by default): clang, cmake, Python, gperf and GStreamer's development files.
 
 ```sh

@@ -24,7 +24,7 @@ notes say what was fixed once it is out. Tell us if you'd like to be credited.
 
 Opus BR's own parts: its address bar and interface, the extension platform (WebExtensions
 APIs, native messaging), the content blocker, passwords and form data, profiles and
-parental controls, downloads, and kweb (Opus BR's own engine on Servo, with Opus BR's
+parental controls, downloads, and kweb (Kite's web engine on Servo, with Opus BR's
 patches).
 
 Faults in QtWebEngine (Chromium), Servo, SpiderMonkey, GStreamer or other libraries are

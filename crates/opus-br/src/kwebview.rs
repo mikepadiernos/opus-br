@@ -1,4 +1,4 @@
-//! kweb, Opus BR's own web engine (`crates/kweb`), as cpp/kwebview.cpp sees it: a C ABI
+//! kweb, Kite's web engine (`crates/kweb`), as cpp/kwebview.cpp sees it: a C ABI
 //! over one engine and its views. The engine starts with the first view.
 //!
 //! A view's events come as a JSON list (`kweb_view_events`); its pictures as plain
@@ -727,7 +727,7 @@ static LEFT_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 /// Whether the engine was told to wind down and had not when the wait for it ended:
 /// its threads still run. Opus BR then ends with `_exit()` (`main`): `exit()` runs the
 /// destructors of what those threads use, and the JavaScript engine aborts when a lock
-/// that threads wait on is destroyed (Opus BR 1.0.2 crashed so at exit, 2026-12-09, a
+/// that threads wait on is destroyed (Kite 1.0.2 crashed so at exit, 2026-12-09, a
 /// shared worker having kept the engine from shutting down).
 pub fn engine_left_running() -> bool {
     LEFT_RUNNING.load(std::sync::atomic::Ordering::Relaxed)

@@ -20,7 +20,7 @@
 Name:           opus-br
 Version:        0.1.0
 Release:        0
-Summary:        Web browser for KDE Plasma with its own engine (kweb) beside QtWebEngine
+Summary:        Web browser for KDE Plasma with Kite's engine (kweb) beside QtWebEngine
 License:        GPL-3.0-or-later
 URL:            https://github.com/mikepadiernos/opus-br
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/opus-br-%{version}.tar.gz
@@ -109,7 +109,7 @@ Suggests:       yt-dlp
 
 %description
 Opus BR is a web browser for KDE Plasma, in Rust and Qt Quick with Kirigami. Pages are shown by
-QtWebEngine or by kweb, Opus BR's own engine built on Servo, chosen per tab. It has tree-style
+QtWebEngine or by kweb, Kite's web engine built on Servo, chosen per tab. It has tree-style
 tabs, a content blocker of its own, Firefox WebExtensions, plugins (Vim keys, mouse
 gestures, Plasma Integration and more), containers, profiles with parental controls, and
 developer tools for kweb pages.

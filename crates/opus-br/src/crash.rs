@@ -488,7 +488,7 @@ extern "C" fn on_signal(sig: libc::c_int, info: *mut libc::siginfo_t, context: *
         // caught. kweb's JavaScript engine runs WebAssembly so: what a page's module
         // must not do (reach `unreachable`, divide by zero, read outside its memory) is
         // left to the processor to refuse, and the engine's handler turns that into the
-        // exception the page gets. Opus BR 1.0.0 to 1.0.3 ended here all the same, with a
+        // exception the page gets. Kite 1.0.0 to 1.0.3 ended here all the same, with a
         // crash report, whenever a page's WebAssembly trapped. The report written above
         // is taken back, and the next fault is looked at anew.
         if at != 0 && resumes_at(context) != at {

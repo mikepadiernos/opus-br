@@ -11,7 +11,7 @@ What Opus BR can do, how its parts behave, and what is known not to work. Most o
   wheel scrolling, drag to reorder, links/images/text dropped on the bar open in new tabs.
   A tab opened from a link goes beside the tab it came from, and closing it goes back there;
   the tabs are Opus BR's own or drawn by the application style (Settings → Tabs).
-* **kweb, Opus BR's own web engine (experimental, off by default):** built in Rust on
+* **kweb, Kite's web engine (experimental, off by default):** built in Rust on
   [Servo](https://servo.org), beside QtWebEngine. Turned on in Settings → Web Engine, or for one tab
   from the command palette ("Switch this tab's engine"); the address bar shows which engine has the
   page. Each site's pages run in a sandboxed process of their own. It takes Opus BR's settings, content

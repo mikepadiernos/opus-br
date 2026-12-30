@@ -1,6 +1,6 @@
 # What kweb supports
 
-kweb is Opus BR's own engine (docs/kweb-engine/kweb.md). This page lists which CSS properties and which kinds
+kweb is Kite's web engine (docs/kweb-engine/kweb.md). This page lists which CSS properties and which kinds
 of `<input>` it has. It is written by `kweb-status/make.py`; change that, not this file.
 
 - ✅ **Supported**: kweb takes it, and nothing is known to be missing.
@@ -24,7 +24,7 @@ takes all of it away. (Settings → Web Engine: "Draw buttons, fields and check 
 | checkbox, radio | ✅ Supported | With `indeterminate`, groups, `required`. |
 | color | ✅ Supported | The desktop's colour dialog. Colours with alpha or in display-p3 (`alpha`, `colorspace`) are taken as values; the dialog picks sRGB without alpha. |
 | date, time, datetime-local, month, week | ✅ Supported | Shown in the desktop's own date and time formats, in parts that are typed, stepped with the arrow keys and cleared one by one; a calendar or clock opens with the button, with Space, and with `showPicker()`. `min` and `max` limit the calendar. |
-| file | ⚠ Partial | Opus BR's file dialog, one file or several, `accept`. Not a folder (`webkitdirectory`). |
+| file | ⚠ Partial | Kite's file dialog, one file or several, `accept`. Not a folder (`webkitdirectory`). |
 | submit, reset, button | ✅ Supported | Enter in a field sends its form. |
 | image | ⚠ Partial | Sends the form with the place of the click. Without a picture it shows nothing, where its `alt` text belongs. |
 | hidden | ✅ Supported |  |
@@ -36,7 +36,7 @@ takes all of it away. (Settings → Web Engine: "Draw buttons, fields and check 
 | `list` with `<datalist>` | ⚠ Partial | `input.list` is there; suggestions are not shown under the field. |
 | `popovertarget`, `popovertargetaction` | ✅ Supported | Since 2026-12-16, with the popover API. `popover="hint"` is read as "manual", as in Firefox. |
 | `:default` on a form's default button | ❌ Not supported | Matches boxes that start out ticked only. |
-| `autocomplete` | ⚠ Partial | Read as the standard has it; kweb fills nothing in (Opus BR's own form fill does not reach kweb's pages yet). |
+| `autocomplete` | ⚠ Partial | Read as the standard has it; kweb fills nothing in (Kite's own form fill does not reach kweb's pages yet). |
 | `showPicker()` | ✅ Supported | For colour, file, date and time inputs, after something the user did. |
 | `<select multiple>`, `<select size>` | ⚠ Partial | Shown as a drop-down list that takes several, not as a list box in the page. |
 
@@ -49,7 +49,7 @@ rows above and `webkitdirectory`.
 
 503 properties: 471 supported, 8 partial, 24 not supported.
 
-The list is every property that kweb or Chromium (QtWebEngine, Opus BR's other engine) knows, as the
+The list is every property that kweb or Chromium (QtWebEngine, Kite's other engine) knows, as the
 engines themselves report them. A property kweb knows is listed as supported unless something is
 known to be missing: it has not each been tested on its own. Tested, feature by feature, kweb has 69 %
 of browserscore.dev (docs/kweb-engine/kweb.md).
@@ -581,7 +581,7 @@ You can take it that a shorthand is supported where its longhands are, and the o
 
 | Property | Status | |
 |---|---|---|
-| `appearance` | ✅ Supported | `none` leaves a control to the page; `auto` draws it as the desktop does (Opus BR's style sheet for controls). |
+| `appearance` | ✅ Supported | `none` leaves a control to the page; `auto` draws it as the desktop does (Kite's style sheet for controls). |
 | `caret-animation` | ✅ Supported |  |
 | `caret-color` | ✅ Supported |  |
 | `cursor` | ✅ Supported |  |

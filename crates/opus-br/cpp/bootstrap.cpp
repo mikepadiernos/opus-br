@@ -394,7 +394,7 @@ private:
     bool m_rescaling = false;
     // Is a page (WebEngineView) the topmost item under this point?
     static bool overWebView(QQuickWindow *win, QPointF scenePos) { return viewAt(win, scenePos); }
-    // (`pagesOfKweb`: also a page shown by kweb, Opus BR's own engine: for mouse gestures.
+    // (`pagesOfKweb`: also a page shown by kweb, Kite's web engine: for mouse gestures.
     // What makes up for something of QtWebEngine's asks without.)
     static QQuickItem *viewAt(QQuickWindow *win, QPointF scenePos, bool pagesOfKweb = false)
     {

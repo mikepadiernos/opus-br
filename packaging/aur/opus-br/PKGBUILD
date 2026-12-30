@@ -5,7 +5,7 @@
 pkgname=opus-br
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="A web browser for KDE Plasma, with its own engine (kweb) beside QtWebEngine"
+pkgdesc="A web browser for KDE Plasma, with Kite's engine (kweb) beside QtWebEngine"
 arch=(x86_64)
 url="https://github.com/mikepadiernos/opus-br"
 license=(GPL-3.0-or-later)

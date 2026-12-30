@@ -12,7 +12,7 @@ ship changes every four weeks, so check the newest versions before relying on a 
 
 | Feature | Opus BR | Chrome | Firefox | Notes |
 |---|---|---|---|---|
-| Rendering engine | QtWebEngine (Chromium 140); kweb (Servo, experimental, opt-in) | Blink (latest Chromium) | Gecko | Opus BR's QtWebEngine trails Chrome by several releases. kweb is Opus BR's own engine in Rust on Servo, per tab, off by default. |
+| Rendering engine | QtWebEngine (Chromium 140); kweb (Servo, experimental, opt-in) | Blink (latest Chromium) | Gecko | Opus BR's QtWebEngine trails Chrome by several releases. kweb is Kite's web engine in Rust on Servo, per tab, off by default. |
 | Operating systems | Linux | Windows, macOS, Linux, ChromeOS | Windows, macOS, Linux | |
 | Mobile apps | ❌ | ✅ | ✅ | |
 | Open source | ✅ | ⚠️ | ✅ | Chromium is open source; Chrome adds closed parts. |

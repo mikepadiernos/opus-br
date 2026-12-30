@@ -1,4 +1,4 @@
-// A page shown by kweb, Opus BR's own web engine (crates/kweb), as a Qt Quick item.
+// A page shown by kweb, Kite's web engine (crates/kweb), as a Qt Quick item.
 //
 // The engine runs on its own thread and paints a page into a picture. This item shows
 // the newest picture, passes on what the user does (pointer, wheel, keys) and reports

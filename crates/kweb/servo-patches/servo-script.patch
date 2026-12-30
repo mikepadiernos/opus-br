@@ -36334,7 +36334,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
      ) -> DomRoot<Animation> {
 +        // (kweb) Kept for the collector: a timeline and an effect are made before the
 +        // keyframes are read, and making them may collect the nursery, which moves the
-+        // object (Opus BR 1.1.5 ended so on Reddit, whose loading shimmer animates).
++        // object (Kite 1.1.5 ended so on Reddit, whose loading shimmer animates).
 +        rooted!(&in(cx) let keyframes = keyframes);
          let window = self.owner_window();
  
@@ -60827,7 +60827,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 -        IDBTransaction::new_with_serial(
 +    ) -> Fallible<DomRoot<IDBTransaction>> {
 +        // (kweb) The backend may have no such database (any more): an exception for the
-+        // page. Upstream panicked here, which ended the page's thread: Opus BR 1.0.5, a
++        // page. Upstream panicked here, which ended the page's thread: Kite 1.0.5, a
 +        // database deleted while a connection to it was open, and that connection used.
 +        let Some(serial_number) =
 +            IDBTransaction::create_transaction(global, connection, mode, durability, scope)
@@ -126318,7 +126318,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// waits in its event loop for as long as somebody could send to it, which the list
 +/// itself can. Its JavaScript runtime stayed with it, and the engine waits for every
 +/// runtime before it shuts down (`JSEngineSetup`): an embedder that gave up waiting
-+/// ended the process under the engine's threads (Opus BR 1.0.2, with a page of GitHub
++/// ended the process under the engine's threads (Kite 1.0.2, with a page of GitHub
 +/// open, whose socket worker is a shared one: a crash at every exit).
 +pub(crate) fn exit_all_shared_workers() {
 +    // (For tests of an embedder that must end with the engine still running.)

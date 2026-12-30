@@ -37,7 +37,7 @@ backtrace = "0.3"
 libc = "0.2"
 
 [features]
-# kweb, Opus BR's own web engine (crates/kweb), beside QtWebEngine. Without it
+# kweb, Kite's web engine (crates/kweb), beside QtWebEngine. Without it
 # (--no-default-features) Opus BR builds as before, with QtWebEngine alone.
 default = ["kweb"]
 kweb = ["dep:kweb"]

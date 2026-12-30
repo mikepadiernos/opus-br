@@ -2547,7 +2547,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-med
 +
 +/// (kweb) Graphs built, played and taken apart at random, beside a model that keeps every node for
 +/// good and works each one out from what it hears: what is heard must be the same, and nothing may
-+/// fall over. (In Opus BR 1.1.10 a source playing into an analyser that led nowhere, let go of by the
++/// fall over. (In Kite 1.1.10 a source playing into an analyser that led nowhere, let go of by the
 +/// page, ended the thread, and with it all sound of the page's process: found among what sounds,
 +/// dropped as nobody hears it, and asked something right after.)
 +#[cfg(test)]

@@ -321,14 +321,14 @@ QQC2.TextField {
             TapHandler { onTapped: field.tab.resetZoom() }
         }
         QQC2.Label {
-            // The page is shown by Opus BR's own engine instead of QtWebEngine. A click switches back.
+            // The page is shown by kweb, Kite's web engine, instead of QtWebEngine. A click switches back.
             visible: !!field.tab && field.tab.shownByKweb
             text: "kweb"
             font: Kirigami.Theme.smallFont
             color: Kirigami.Theme.positiveTextColor
             TapHandler { onTapped: field.tab.switchEngine() }
             HoverHandler { id: kwebHover }
-            QQC2.ToolTip.text: "Shown by kweb, Opus BR's own engine (experimental). Click to show this tab with QtWebEngine."
+            QQC2.ToolTip.text: "Shown by kweb, Kite's web engine (experimental). Click to show this tab with QtWebEngine."
             QQC2.ToolTip.visible: kwebHover.hovered
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }

@@ -567,7 +567,7 @@ Item {
     }
 
     // ---- kweb ----
-    // Opus BR's own web engine (crates/kweb, on Servo), beside QtWebEngine. A tab is shown
+    // kweb, Kite's web engine (crates/kweb, on Servo), beside QtWebEngine. A tab is shown
     // by one of them at a time: by kweb if the tab is to be ("engine.kweb", or switched
     // by hand) and the address is a web page's. Opus BR's own pages, extensions' pages and
     // other files than a start page of the user's own stay with QtWebEngine.

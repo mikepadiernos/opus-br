@@ -1908,7 +1908,7 @@ kweb_av1_parse_create_subframe (GstBaseParseFrame * frame,
  * GstBaseParse takes skipped bytes or finished frames from one call to handle_frame, not
  * both: it asserts so, and the assertion ends the program. av1parse skipped the whole
  * buffer when an OBU after a frame it had pushed could not be parsed (a damaged temporal
- * unit cut into frames for a decoder that takes frames, vaav1dec: Opus BR 1.1.2 ended so
+ * unit cut into frames for a decoder that takes frames, vaav1dec: Kite 1.1.2 ended so
  * on a video, 2026-12-17). The rest goes as a frame that is dropped, which is what
  * skipping it would have done. */
 static void

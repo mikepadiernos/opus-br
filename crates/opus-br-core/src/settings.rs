@@ -181,7 +181,7 @@ pub fn defaults() -> Map<String, Value> {
         "downloads.askWhereToSave": false,
         // Where Save Page As was last pointed ("": the downloads folder) and the kind of
         // file picked there: "complete" | "html" | "mhtml". Save page (Ctrl+S) saves that kind.
-        // Show web pages with kweb, Opus BR's own engine (experimental), instead of
+        // Show web pages with kweb, Kite's web engine (experimental), instead of
         // QtWebEngine. A tab can be switched either way by hand.
         "engine.kweb": false,
         // Whether that was switched on for a child's profile (state.rs), which is done once.

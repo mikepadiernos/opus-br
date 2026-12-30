@@ -7,7 +7,7 @@ import org.kde.kirigami as Kirigami
 import io.github.mikepadiernos.opusbr
 import "postscreen.js" as Post
 
-// A tab's page when kweb shows it (Opus BR's own engine: crates/kweb, cpp/kwebview.h)
+// A tab's page when kweb shows it (Kite's web engine: crates/kweb, cpp/kwebview.h)
 // instead of QtWebEngine. WebTab makes one when the tab is to be shown by kweb and
 // hands it out as the tab's `view`, so it answers to what the interface asks of a
 // WebEngineView. What kweb can't do yet says so instead of failing quietly.

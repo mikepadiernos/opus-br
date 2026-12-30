@@ -448,7 +448,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-sto
 +use super::encoding;
 +
 +/// `PRAGMA user_version` of a database whose `index_data` has all that is in its stores: 0 in
-+/// those of Opus BR 1.1.14 and older.
++/// those of Kite 1.1.14 and older.
 +const COMPLETE: i64 = 1;
 +
 +/// Where records are looked for: in a store by their own keys, or in an index of it.
