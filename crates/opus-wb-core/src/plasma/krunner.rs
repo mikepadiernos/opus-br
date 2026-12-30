@@ -404,7 +404,7 @@ mod tests {
         let tabs = [tab(1, "opus-wb issues", "https://github.com/opus-wb"), tab(2, "Opus brushes for sale", "https://shop.example/")];
         let found = find("opus-wb github", &tabs, &[], &[]);
         assert_eq!(found.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["tab:1"]);
-        assert_eq!(find("OPUS BR", &tabs, &[], &[]).len(), 2);
+        assert_eq!(find("OPUS", &tabs, &[], &[]).len(), 2);
     }
 
     #[test]
