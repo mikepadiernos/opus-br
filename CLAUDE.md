@@ -51,7 +51,6 @@ The parts of `scripts/check.sh`, for a smaller check:
 
 ```bash
 rustfmt --check --edition 2021 $(git ls-files 'crates/*.rs')
-python3 flatpak/update-cargo-sources.py --check
 cargo test --workspace --locked
 node --test crates/opus-br-core/src/webext/js/*.test.js \
   crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
@@ -67,7 +66,6 @@ Homebrew's, set `QMAKE=/usr/bin/qmake6`.
 - Every `unsafe` block has a `// SAFETY:` comment saying why it holds.
 - Write files that hold secrets with `opus_br_core::util::write_private` and
   other kept files with `write_atomic`.
-- After `Cargo.lock` changes, run `flatpak/update-cargo-sources.py`.
 - A change to Servo gets a row in `crates/kweb/servo-patches/README.md`.
 - Issue references are not zero-padded: `GH12`.
 - Documents are in `docs/`: names in capitals (`CAVEATS.md`) at its root,
@@ -79,8 +77,6 @@ Homebrew's, set `QMAKE=/usr/bin/qmake6`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `develop`, `review`, and `main`, on
-pull requests, and weekly for advisories. Its jobs are
-`Rust and JavaScript tests`, `Layout (rustfmt)`, and `Advisories (cargo audit)`.
-Publishing a release runs `appimage.yml` and `flatpak.yml`; the latter needs the
-secret `FLATPAK_GPG_PRIVATE_KEY` and GitHub Pages, which are not set up yet.
+`.github/workflows/ci.yml` runs on pushes to `develop`, `review`, and `main`,
+and on pull requests. Its jobs are `Rust and JavaScript tests` and
+`Layout (rustfmt)`. There is no release workflow.

@@ -48,8 +48,7 @@ interface and the state that belongs to it, such as which tabs a window has.
 | `crates/opus-br/icons/` | Opus BR's own icons, used as a fallback icon theme, and a link to the application icon: compiled in, it's the window's icon when none is installed |
 | `crates/opus-br/build.rs` | Compiles the QML module and resources, including every plugin file |
 | `data/` | Desktop file, application icon and AppStream metainfo |
-| `packaging/appimage/` | `build-appimage.sh`, and `install-appimage.sh`, which installs or updates an AppImage for the user |
-| `flatpak/` | The Flatpak manifest, the crate list it builds offline from (`update-cargo-sources.py` remakes it), and `make-site.sh`, which turns a build into the repository users update from; `.github/workflows/flatpak.yml` runs both on a release |
+| `packaging/` | Drafts of the AUR and openSUSE packages, and the scripts that update the content blocker's resources and Widevine's address |
 
 ## Start-up
 
@@ -262,7 +261,7 @@ Effects from other threads go through `apply_effects_async`.
 `runtime.connectNative` produces `Effect::Native(NativeOp::Connect)`. `native_hosts.rs` finds and
 starts the host with `webext/native.rs`, whose threads hand messages to
 `Runtime::native_message` and `native_closed`. Hosts get none of Opus BR's open files, and none of the
-AppImage's environment.
+environment of an AppImage.
 
 ### Saving a session
 
@@ -333,7 +332,6 @@ may come after Opus BR has gone. Tests never reach the real wallet: `OPUS_BR_TES
 | Blocking third-party cookies also denies those frames all storage | Chromium has one check for both, and Qt's cookie filter can't tell them apart. `src/js/third_party_storage.js` gives such frames `localStorage` and `sessionStorage` in memory only, so embedded players don't crash. IndexedDB and the Cache API stay refused |
 | A redirect from the request interceptor never finishes on a page a service worker answers for | The tab stays blank. So page loads are decided first, in `WebTab.onNavigationRequested` through `ffi::page_load_redirect`, which rejects them and loads the new address. The interceptor keeps redirecting only what can't be loaded again, like form posts. Either way the tab says which one it is (`tabId` for extensions' `webRequest` listeners): a request doesn't |
 | A page's Trusted Types policy binds content scripts too | QtWebEngine doesn't leave its script worlds out of `require-trusted-types-for 'script'` as Firefox and Chrome do, so `script.src = runtime.getURL(…)` and `innerHTML = …` throw on YouTube and the like. `js/trusted_types.js` lets an extension's own files through as script addresses, by a policy made in that world when first needed. Other strings stay refused, as does everything on a page that lists its policies (`trusted-types …`) |
-| The AppImage only has the KDE plugins it was given | `build-appimage.sh` lists them, as it doesn't use the system's. Without `kio_file`, KDE's file dialog stays empty, and the scanner can't see what's only loaded at runtime |
 | Only a shown tab may hold a certificate warning open | Chromium holds the site's other requests meanwhile (`WebTab.shownInPane`) |
 | `web.url` is the page a tab is going to, not the one it shows | For a load Opus BR starts itself (a typed address, an address it cleaned of tracking parameters, an extension's `tabs.update`), it changes before the new page is there, while the old one still runs and still talks to Opus BR. A page can have Opus BR start such a load. So "which site is this" for anything a page asks for or is handed (saved logins and addresses, permissions kept per site, where an extension may run its script) goes by the loaded document: `WebTab.shownUrl()`, `ExtCall.documentOf(view)`, `Main.showsCheckedPage`. What is handed to a page says whose it is (`origin`), and the page's script checks that (`forms.js`) |
 | What the web channel shows a page, the page can also write | Properties of a published object are the page's to set, and a property holding an object hands over that object. So `ExtBridge.channel`, the published one, has signals and functions and no property but a read-only `viewKind`; the view's key, tab and window are on `ExtBridge` itself, which the channel doesn't reach. A view registers `bridge.channel`, never `bridge` |

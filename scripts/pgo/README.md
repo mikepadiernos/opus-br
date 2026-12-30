@@ -9,10 +9,9 @@ the one change that made every part of kweb faster at once (`docs/kweb-engine/kw
     PGO_STEP=train scripts/pgo.sh    # one step only: gen, train or use
     PGO_PACKAGE=1 scripts/pgo.sh     # Opus BR alone, and the counting build deleted in between (disk space)
 
-The releases are built with it: the Flatpak's manifest runs it in its build sandbox, without the network
-(Speedometer is one of its sources), and the AppImage's workflow has `build-appimage.sh --pgo`. A training page
+It is optional, and nothing runs it by itself. A training page
 that does not end well is drawn again, twice at most; then the build fails, as it does when Opus BR turns out not to
-have been built with the profile. So a release is never one without, unnoticed.
+have been built with the profile. So a build is never one without, unnoticed.
 
 It needs `llvm-profdata` of an LLVM no older than rustc's (LLVM's tools, or `rustup component add
 llvm-tools`), `python3`, and once the network, for Speedometer.

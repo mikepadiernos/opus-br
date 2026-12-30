@@ -2,7 +2,7 @@
 # spec file for package opus-br
 #
 # Opus BR built from its source on the Open Build Service (draft: packaging/opensuse/README.md).
-# As the Flatpak's build does it: cargo works offline from vendored crates (Source1, made by
+# cargo works offline from vendored crates (Source1, made by
 # make-sources.sh), and prepare.sh makes kweb's patched Servo crates from their published
 # .crate files (in Source1 too), pdf.js from its zip (Source2) and parakeet.cpp from Source5
 # and Source6. SpiderMonkey is Servo's
@@ -28,7 +28,7 @@ Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/opus-br-%{version}.
 Source1:        opus-br-%{version}-vendor.tar.zst
 # The pdf.js release kweb shows PDF documents with (crates/kweb/pdfjs/pdfjs.txt).
 Source2:        https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.438-dist.zip
-# Servo's build of SpiderMonkey for mozjs_sys (flatpak/kweb-sources.json).
+# Servo's build of SpiderMonkey for the mozjs_sys of Cargo.lock.
 Source3:        https://github.com/servo/mozjs/releases/download/mozjs-sys-v153.9.0-1/libmozjs-x86_64-unknown-linux-gnu.tar.gz
 # Servo, SpiderMonkey and WebRender in one link: about 10 GB of disk and 16 GB of memory.
 Source4:        _constraints

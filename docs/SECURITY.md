@@ -13,7 +13,7 @@ reporting). Only the maintainer sees the report.
 
 What helps:
 
-- the Opus BR version (in its About box) and how it was installed (Flatpak, AppImage, built),
+- the Opus BR version (in its About box) and how it was installed (built, or from a package),
 - which engine shows the page (QtWebEngine, or kweb),
 - what an attacker can do, and the steps or a small page that show it.
 
