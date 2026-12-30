@@ -57,7 +57,10 @@ its own.
 ## Proposed, in order
 
 [#6](https://github.com/mikepadiernos/opus-br/issues/6) is the parent of this
-work.
+work. The roadmap has all of it, with later ideas:
+[M08](../ROADMAP.md#m08-opus-fm) for `opus-fm`, [M09](../ROADMAP.md#m09-opus-mc)
+for `opus-mc`, and [M10](../ROADMAP.md#m10-opus-kandies) for Plasma Opus
+Kandies. These come first:
 
 1. [Leave out attachments from pages' mail links](opus-mc.md#proposed)
    ([#7](https://github.com/mikepadiernos/opus-br/issues/7))
