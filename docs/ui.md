@@ -218,4 +218,4 @@ plus the actions of plugins that are on. `BrowserWindow.runAction(id)` runs them
 [Common changes](architecture.md#common-changes).
 
 Pages that aren't QML, such as `opus:start`, `opus:reader` and `opus:certificate`, are generated in
-Rust. See [An opus: page](architecture.md#a-opus-br-page).
+Rust. See [An opus: page](architecture.md#an-opus-page).

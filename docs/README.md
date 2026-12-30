@@ -14,7 +14,9 @@ it. Dated notes and version numbers from before 2026-12-30 are about Kite, thoug
 | [kweb-status.md](kweb-status.md) | What kweb supports: the kinds of `<input>` and every CSS property, each as supported, partial or not (written by `kweb-status/make.py`) |
 | [performance.md](performance.md) | Kite measured against Falkon and Firefox (November 2026): startup, memory, idle CPU, Speedometer, and what the measuring changed in Kite |
 
-What Opus BR can do, and how to build and package it, is in the [main README](../README.md).
+What Opus BR can do, and how to build and package it, is in the [user guide](guides/user-guide.md) and the
+[development guide](development/README.md). The project itself: its [scope](philosophy/scope.md) and
+[caveats](CAVEATS.md).
 How it compares with other browsers is in [FEATURE_COMPARISON.md](../FEATURE_COMPARISON.md).
 
 These pages name files and functions rather than line numbers, so they stay useful as the code

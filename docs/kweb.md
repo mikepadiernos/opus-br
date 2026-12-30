@@ -1219,7 +1219,7 @@ Checked with the drivers in `target/opus-br-test/kwebt` (Xvfb) and with `shot`:
   a Google account. Signed out, a video stops with an error 20 to 60 seconds in, when
   YouTube's check of the browser refuses its token and sends no more of the stream.
   Signing in (in the kweb tab, or with "Copy QtWebEngine's cookies to kweb" when
-  QtWebEngine is signed in) is what makes YouTube trust the visitor; the README says so
+  QtWebEngine is signed in) is what makes YouTube trust the visitor; the user guide says so
   under the known limitations.
 - YouTube's subtitles stayed empty in kweb (2026-12-17): the player's `timedtext`
   request carries a proof-of-origin token minted by BotGuard, and YouTube answered it
