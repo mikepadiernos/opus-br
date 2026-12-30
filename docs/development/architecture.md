@@ -39,7 +39,7 @@ interface and the state that belongs to it, such as which tabs a window has.
 | `crates/opus-br-core/src/webext/` | The WebExtension platform |
 | `crates/opus-br-core/src/webext/js/` | The `browser.*` API and the scripts injected into pages |
 | `crates/opus-br-core/examples/` | Developer tools: `amo-install`, `dnr-check`, `kwallet-check` |
-| `crates/opus-br-bus/` | How Opus BR connects to the D-Bus buses (with zbus), shared by `opus-br-core`, `kweb-capture` and `kweb-push`: in a Flatpak also through `xdg-dbus-proxy` before 0.1.6, which zbus no longer minds by itself; and how the desktop's portals are asked |
+| `crates/opus-br-bus/` | How Opus BR connects to the D-Bus buses (with zbus), shared by `opus-br-core`, `kweb-capture` and `kweb-push`; and how the desktop's portals are asked |
 | `crates/opus-br/src/` | The QML singletons and the C ABI |
 | `crates/opus-br/src/js/` | Page scripts: fingerprint protection, wake lock, Web MIDI, scrollbars, Google sign-in identity, what the Page Info window asks a page |
 | `crates/opus-br/cpp/` | The C++ layer |
@@ -96,7 +96,7 @@ are a `OpusBrBuf`, released with `opus_br_buf_free`.
 |---|---|
 | `cpp/bootstrap.cpp` | Start-up, the application-wide input filter `OpusBrInputFilter` (Alt menu bar, mouse gestures), favicon tracking |
 | `cpp/glue.cpp` | `OpusBrSchemeHandler` (`opus:`, `moz-extension:`), `OpusBrInterceptor` (every request), cookie store hooks, DNS over HTTPS, the certificate lookup for `opus:certificate` |
-| `cpp/print.cpp` | Qt's print dialog, then CUPS through `lp` or `lpr` |
+| `cpp/print.cpp` | Qt's print dialog, then CUPS through `lp` |
 | `cpp/profiles.cpp` | The profile picker (cards, and the dialog that crops a profile's picture), and the dialog asking for the parent password |
 | `cpp/pointerlock.cpp` | Pointer lock for pages on Wayland: the compositor locks the pointer and reports its moves (pointer-constraints, relative-pointer), which `js/pointerlock.js` hands to the page |
 | `cpp/activation.cpp` | An xdg-activation token for a window Opus BR asks another program to show (Show in Folder) |
@@ -146,13 +146,13 @@ instead (`qml/ExtBridge.qml`).
 | `plugins` | Parses and checks plugin manifests; installs, lists and removes plugin files |
 | `translate` | Offline translation for the Translate plugin: Firefox's models, run by the `fxtranslate` engine. Only the list of models and the models a user picks are downloaded, each checked against its hash ([plugins.md](plugins.md)) |
 | `plasma/` | The Plasma Integration plugin's side of the desktop: downloads in the panel's progress (`jobs`), KDE Connect (`kdeconnect`), KRunner finding open tabs (`krunner`), media controls (`mpris`, with `players` choosing which page's media the desktop controls) |
-| `desktopcolors`, `privatecolors` | The desktop's colours inside a Flatpak when they change while Opus BR runs (the sandbox keeps the `kdeglobals` it started with); the purple of private windows, and the colour scheme that gives their titlebar the same |
+| `privatecolors` | The purple of private windows, and the colour scheme that gives their titlebar the same |
 | `midi` | MIDI devices for Web MIDI, through ALSA's sequencer, loaded when needed |
 | `instance` | One Opus BR to a profile: what's started on an open profile hands its URLs to the Opus BR that has it, and ends |
 | `kwin`, `screensaver` | KWin scripting (picture-in-picture staying on top); screen inhibition |
 | `crashlog` | The log file and crash reports in `logs/<profile>/`; scrambling addresses (all of them once a private window has opened, see `opus-br/src/crash.rs`) |
 | `zmachine` | A Z-machine, version 3, and the story it runs, Zork I (`resources/zork1/`, MIT): the game behind the prompt of a crashed or failed tab's screen |
-| `filemanager` | Show in Folder: asking the file manager (`org.freedesktop.FileManager1`, which the Flatpak may talk to), or the portal from inside a sandbox that doesn't allow that, to open a file's folder with the file selected. With the portal, the connection is kept until the request has ended: xdg-desktop-portal stops answering if the caller leaves while the file manager is still starting. The activation token for its window on Wayland comes from `cpp/activation.cpp` |
+| `filemanager` | Show in Folder: asking the file manager (`org.freedesktop.FileManager1`), or the portal if none answers, to open a file's folder with the file selected. With the portal, the connection is kept until the request has ended: xdg-desktop-portal stops answering if the caller leaves while the file manager is still starting. The activation token for its window on Wayland comes from `cpp/activation.cpp` |
 | `net` | Opus BR's own requests (lists, suggestions, add-ons, what extensions fetch through Opus BR): whose certificates they accept, how long they wait, and the way out they take. `Route` is that way, from "privacy.proxy": one answer for Chromium's switches, Opus BR's own client, the certificate lookup and yt-dlp. A proxy that is asked for and can't be used is no way out at all, never the direct one |
 | `util` | Small helpers: timestamps as Falkon stores them, atomic file writes, a URL's host, safe names for files others named, and the names of QtWebEngine's spelling dictionaries (`resolve_spell_languages`; kweb's are `crates/kweb-spelling`) |
 | `external` | Starting outside programs with Opus BR's environment and files kept from them: native messaging hosts and an external download manager (arguments split like a shell's, never run through one) |
@@ -260,8 +260,7 @@ Effects from other threads go through `apply_effects_async`.
 
 `runtime.connectNative` produces `Effect::Native(NativeOp::Connect)`. `native_hosts.rs` finds and
 starts the host with `webext/native.rs`, whose threads hand messages to
-`Runtime::native_message` and `native_closed`. Hosts get none of Opus BR's open files, and none of the
-environment of an AppImage.
+`Runtime::native_message` and `native_closed`. Hosts get none of Opus BR's open files.
 
 ### Saving a session
 

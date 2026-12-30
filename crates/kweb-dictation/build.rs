@@ -161,7 +161,7 @@ fn closed(compiler: &cc::Build, objects: &[PathBuf]) -> PathBuf {
 /// Marks that section of an object file as ordinary data. It is of the kind of what was put in
 /// it, a table of what is to run before `main`. LLVM's linker takes one section of this kind for
 /// the program's, whatever it is called, and which one goes by the order of the files: Opus BR's own
-/// table was passed over in the Flatpak, and it started without its windows (2026-12-27).
+/// table was passed over in one build, and it started without its windows (2026-12-27).
 /// (GNU's objcopy can't change the kind.)
 fn ordinary(object: &Path, name: &str) {
     const DATA: u32 = 1; // SHT_PROGBITS

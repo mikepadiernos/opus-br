@@ -237,22 +237,13 @@ fn tail_of(path: &Path, most: u64) -> Option<String> {
 
 fn about_opus_br() -> String {
     let build = if cfg!(debug_assertions) { "debug build" } else { "release build" };
-    let from = if Path::new("/.flatpak-info").exists() {
-        ", Flatpak"
-    } else if std::env::var_os("APPIMAGE").is_some() {
-        ", AppImage"
-    } else {
-        ""
-    };
-    format!("{} ({build}{from})", env!("CARGO_PKG_VERSION"))
+    format!("{} ({build})", env!("CARGO_PKG_VERSION"))
 }
 
 fn about_system(given: &Value) -> Vec<(&'static str, String)> {
-    // (In the Flatpak the system's own is at another place.)
-    let os = ["/run/host/os-release", "/etc/os-release"].iter().find_map(|file| {
-        let text = std::fs::read_to_string(file).ok()?;
-        text.lines().find_map(|line| line.strip_prefix("PRETTY_NAME=")).map(|name| name.trim_matches('"').to_owned())
-    });
+    let os = std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|text| text.lines().find_map(|line| line.strip_prefix("PRETTY_NAME=")).map(|name| name.trim_matches('"').to_owned()));
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").map(|v| v.trim().to_owned()).unwrap_or_default();
     let env = |name: &str| std::env::var(name).unwrap_or_default();
     let desktop = [env("XDG_CURRENT_DESKTOP"), env("KDE_SESSION_VERSION")].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" ");

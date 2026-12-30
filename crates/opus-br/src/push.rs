@@ -54,8 +54,7 @@ pub fn keep_messages_if_asked() {
     if args.next().is_none_or(|first| first != keeper::ARGUMENT) {
         return;
     }
-    // (Without a folder: this installation's own, for a service file that comes with it.)
-    let base = args.next().map(std::path::PathBuf::from).or_else(|| base_dir().ok());
+    let base = args.next().map(std::path::PathBuf::from);
     let kept = base.is_some_and(|base| keeper::keep(&base));
     std::process::exit(if kept { 0 } else { 1 });
 }
@@ -166,9 +165,8 @@ pub fn status() -> Value {
     json!({"desktop": desktop, "trouble": trouble, "settings": settings_program().is_some(), "sites": sites})
 }
 
-/// (From a Flatpak it can't be started.)
 fn settings_program() -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH").filter(|_| !Path::new("/.flatpak-info").exists())?;
+    let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).map(|folder| folder.join("systemsettings")).find(|program| program.is_file())
 }
 

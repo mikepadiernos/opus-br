@@ -1255,13 +1255,6 @@ pub fn set_device_salt(salt: [u8; 32]) {
     page_process::DEVICE_SALT.set(salt);
 }
 
-/// How a camera is reached where its device can't be, in a sandbox ([`kweb_capture::CameraDoor`]).
-/// Once.
-pub fn set_camera_door(door: CameraDoor) {
-    kweb_capture::set_camera_door(door);
-}
-pub use kweb_capture::CameraDoor;
-
 /// Counts an address as visited: links to it are painted as visited links (`:visited`).
 /// The engine does this itself for every page it loads; this is for what the browser
 /// knows from elsewhere, its history. Can be called at any time, from any thread, also

@@ -4,7 +4,7 @@ import io.github.mikepadiernos.opusbr
 
 // A "save as" question. Main.askSaveAs makes one for each question, and it removes
 // itself once answered. Made anew each time, as one asked again goes wrong where
-// dialogs come from the desktop portal (in the Flatpak): it then proposes the file
+// dialogs come from the desktop portal: it then proposes the file
 // picked the time before, whatever name it was given since.
 FileDialog {
     id: dlg

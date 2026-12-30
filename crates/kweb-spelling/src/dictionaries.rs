@@ -26,8 +26,7 @@ fn folders() -> Vec<PathBuf> {
 }
 
 /// The dictionaries there are, by the name of their language as the files have it ("en_US"),
-/// each with its file. (Links that lead nowhere are none: a Flatpak's runtime has those of all
-/// languages, and the files of the ones that the system is set to.)
+/// each with its file. (Links that lead nowhere are none.)
 pub fn installed() -> BTreeMap<String, PathBuf> {
     in_folders(&folders())
 }
