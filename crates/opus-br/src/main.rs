@@ -187,7 +187,7 @@ Options:
   --                     What follows are URLs or files, even if they start with -
 
 Environment:
-  OPUS_BR_DATA_DIR          Base directory for profiles
+  OPUS_BR_DATA_DIR       Base directory for profiles
   RUST_LOG               Log filter (default: warn,console::page=error). Web page
                          consoles log to console::page, extension pages to
                          console::extension, Qt to qt::<category>; e.g.
