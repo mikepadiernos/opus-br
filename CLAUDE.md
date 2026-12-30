@@ -68,6 +68,10 @@ Homebrew's, set `QMAKE=/usr/bin/qmake6`.
   other kept files with `write_atomic`.
 - A change to Servo gets a row in `crates/kweb/servo-patches/README.md`.
 - Issue references are not zero-padded: `GH12`.
+- Documents are in `docs/`: names in capitals (`CAVEATS.md`) at its root,
+  lowercase names in the folder for their purpose, where only the index is
+  `README.md`. The repository root has only `README.md`, `CLAUDE.md`, and
+  `AGENTS.md`.
 - Documents taken over from Kite keep their layout and line length. Do not
   reformat them as a side effect; the shared Markdown rules apply to new ones.
 
