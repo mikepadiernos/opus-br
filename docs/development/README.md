@@ -1,6 +1,6 @@
 # Building and developing Opus BR
 
-The checks a change has to pass and the conventions are in [CONTRIBUTING.md](../../CONTRIBUTING.md).
+The checks a change has to pass and the conventions are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Building
 
@@ -9,7 +9,7 @@ qqc2-desktop-style. QtWebEngineQuick *development* headers are optional. For kwe
 built by default): clang, cmake, Python, gperf and GStreamer's development files.
 
 ```sh
-crates/kweb/servo-patches/prepare.sh      # once: kweb's Servo crates, pdf.js, parakeet.cpp (docs/kweb.md, Building)
+crates/kweb/servo-patches/prepare.sh      # once: kweb's Servo crates, pdf.js, parakeet.cpp (docs/kweb-engine/kweb.md, Building)
 cargo build --release
 ./target/release/opus-br [URL...]            # --profile NAME, --private, --debug
 cargo test --workspace && node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
@@ -113,7 +113,7 @@ checks `Cargo.lock` against RustSec's advisories (also weekly, as advisories com
 Developer documentation is in [docs/](../README.md): the architecture in detail, where each part
 of the interface is defined, and how to write and install native plugins, with an example. For a
 short version that doesn't expect you to know Rust or QML, start with
-[Opus BR in plain words](../in-plain-words.md).
+[Opus BR in plain words](../philosophy/explanation.md).
 
 ```
 crates/opus-br-core   pure Rust, unit-tested, no Qt

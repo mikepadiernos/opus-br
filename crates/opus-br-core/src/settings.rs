@@ -197,7 +197,7 @@ pub fn defaults() -> Map<String, Value> {
         "engine.kwebOwnNameOnYouTube": true,
         // Extensions' content scripts in the pages kweb shows. A choice of its own: kweb
         // keeps such scripts in a world apart from the page, but not behind a wall as
-        // QtWebEngine does (docs/kweb.md).
+        // QtWebEngine does (docs/kweb-engine/kweb.md).
         "engine.kwebExtensions": true,
         // How many pages back (and forward) a kweb tab keeps alive, for an instant Back;
         // the others load again. Each keeps all of its memory (Servo's own default, 20,

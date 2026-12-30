@@ -1,29 +1,87 @@
 # Opus BR documentation
 
-Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15, and most of these pages were written for
-it. Their dated notes and version numbers are about Kite, though they now say Opus BR.
+For people who use Opus BR, and for those who develop it. New here? Begin with
+[getting started](guides/getting-started.md), or with the
+[development guide](development/README.md) to build and change it.
 
-**Using it:** [getting started](guides/getting-started.md), the [user guide](guides/user-guide.md), and how it
-[compares with other browsers](../FEATURE_COMPARISON.md).
+> [!NOTE]
+>
+> Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15, and most of
+> the developer pages were written for it. Their dated notes and version numbers
+> are about Kite, though they now say Opus BR.
 
-**With the suite:** [integrations](integrations/README.md) with [opus-fm](integrations/opus-fm.md),
-[opus-mc](integrations/opus-mc.md) and [Plasma Opus Kandies](integrations/plasma-opus-kandies.md).
+[Organization](#organization) | [Guides](#guides) |
+[Integrations](#integrations) | [Project](#project) |
+[Development](#development) | [kweb](#kweb)
 
-**The project:** its [scope and origin](philosophy/scope.md) and its [caveats](CAVEATS.md).
+## Organization
 
-**Developing it:** the [development guide](development/README.md) covers building and packaging, and these
-pages the rest:
+```text
+docs/
+  development/    Building, architecture, interface, plugins, performance
+  guides/         Using the browser
+  integrations/   Working with the rest of the Plasma Opus suite
+  kweb-engine/    The experimental engine kweb, and what it supports
+  philosophy/     Scope, principles, origin, and an explanation in plain words
+```
 
-| Read this | For |
-|---|---|
-| [in-plain-words.md](in-plain-words.md) | The short version of all of these, for readers who don't write Rust, QML or C++ every day: what the parts are, what happens when, and the words the code uses |
-| [architecture.md](architecture.md) | The core components, how Rust, C++ and QML are glued together, and how the main things flow through them |
-| [ui.md](ui.md) | Which file defines which window, menu, dialog and settings page |
-| [parental-controls.md](parental-controls.md) | Child profiles: the parent password, the lists of blocked sites, safe search, what a child's profile may do, and what none of it holds against |
-| [plugins.md](plugins.md) | The native plugin system: writing, handing out and installing plugins, with a complete example |
-| [kweb.md](kweb.md) | kweb, Opus BR's own web engine on Servo (experimental, off by default): how it is put together, what works, what is missing against QtWebEngine, and what extensions and plugins need from it |
-| [kweb-status.md](kweb-status.md) | What kweb supports: the kinds of `<input>` and every CSS property, each as supported, partial or not (written by `kweb-status/make.py`) |
-| [performance.md](performance.md) | Kite measured against Falkon and Firefox (November 2026): startup, memory, idle CPU, Speedometer, and what the measuring changed in Kite |
+The root of `docs/` holds this index and the documents about the project as a
+whole, named in capitals. Every other document has a lowercase name and is in
+the folder for its purpose, where a `README.md` is the folder's index.
 
-These pages name files and functions rather than line numbers, so they stay useful as the code
-moves. If you rename something they mention, update them too.
+## Guides
+
+- [Getting started](guides/getting-started.md): requirements, building, and the
+  first launch.
+- [User guide](guides/user-guide.md): every feature, the settings, and the known
+  limitations.
+
+## Integrations
+
+- [Overview](integrations/README.md): setting up the suite, and what is
+  proposed.
+- [opus-fm](integrations/opus-fm.md): files, downloads, and folders.
+- [opus-mc](integrations/opus-mc.md): mail, calendar, contacts, news, notes, and
+  tasks.
+- [Plasma Opus Kandies](integrations/plasma-opus-kandies.md): themes, icons, and
+  panel parts.
+
+## Project
+
+- [Scope and origin](philosophy/scope.md): what Opus BR is for, and the credit
+  to Kite.
+- [To do](TODO.md): what is left to do, and what is done.
+- [In plain words](philosophy/explanation.md): how Opus BR works, for readers
+  who do not write Rust, QML, or C++ every day.
+- [Feature comparison](FEATURE_COMPARISON.md): Opus BR beside Chrome and
+  Firefox.
+- [Caveats](CAVEATS.md): limitations of the project.
+- [Issues](https://github.com/mikepadiernos/opus-br/issues): the status of the
+  work.
+- [Security](SECURITY.md): reporting a problem.
+
+## Development
+
+- [Development guide](development/README.md): building, testing, and packaging.
+  [Contributing](CONTRIBUTING.md) has the checks and conventions.
+- [Architecture](development/architecture.md): the core components, how Rust,
+  C++, and QML are joined, and how the main things flow through them.
+- [Interface](development/ui.md): which file defines which window, menu, dialog,
+  and settings page.
+- [Parental controls](development/parental-controls.md): child profiles, and
+  what they do and do not hold against.
+- [Plugins](development/plugins.md): writing, handing out, and installing native
+  plugins, with a complete example.
+- [Performance](development/performance.md): Kite measured against Falkon and
+  Firefox in November 2026.
+
+These pages name files and functions rather than line numbers, so they stay
+useful as the code moves. If you rename something they mention, update them too.
+
+## kweb
+
+- [kweb](kweb-engine/kweb.md): the experimental engine built on Servo, how it is
+  put together, and what is missing against QtWebEngine.
+- [What kweb supports](kweb-engine/kweb-status.md): the kinds of `<input>` and
+  every CSS property. `kweb-status/make.py`, at the repository's root, writes
+  it; do not edit it by hand.
