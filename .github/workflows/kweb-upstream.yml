@@ -1,0 +1,43 @@
+# kweb is Kite's web engine. Each week, this reports what Kite has done to kweb since
+# the commit kweb was last brought up to (kweb-upstream/kite-commit), in one open issue,
+# "kweb in Kite since the last sync" (docs/kweb-engine/upstream.md).
+#
+# It reads Kite and writes only that issue. Kite's commit messages go into the issue's
+# text through files, escaped by kweb-upstream/report.py; none is put into a command.
+
+name: kweb upstream
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: kweb-upstream
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    name: kweb in Kite
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Fetch Kite
+        run: |
+          git remote add upstream https://github.com/n4n0GH/Kite.git
+          git fetch --quiet --tags upstream master
+
+      - name: Write the report
+        run: kweb-upstream/report.py --head upstream/master --out "$RUNNER_TEMP/report.md" --summary "$RUNNER_TEMP/summary.txt"
+
+      - name: Update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: kweb-upstream/publish.py "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/summary.txt"
