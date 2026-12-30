@@ -1,4 +1,4 @@
-# Building and developing Opus BR
+# Building and developing `opus-wb`
 
 The checks a change has to pass and the conventions are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -11,8 +11,8 @@ built by default): clang, cmake, Python, gperf and GStreamer's development files
 ```sh
 crates/kweb/servo-patches/prepare.sh      # once: kweb's Servo crates, pdf.js, parakeet.cpp (docs/kweb-engine/kweb.md, Building)
 cargo build --release
-./target/release/opus-br [URL...]            # --profile NAME, --private, --debug
-cargo test --workspace && node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
+./target/release/opus-wb [URL...]            # --profile NAME, --private, --debug
+cargo test --workspace && node --test crates/opus-wb-core/src/webext/js/*.test.js crates/opus-wb/qml/*.test.js crates/opus-wb/plugins/*/*.test.js
 ```
 
 `./install.sh` does the same and installs the build; see
@@ -22,24 +22,24 @@ build, with stand-ins for Cargo, Qt and the desktop's tools.
 Developer tools:
 
 ```sh
-cargo run -p opus-br-core --example amo-install -- darkreader          # install an add-on headlessly
-cargo run -p opus-br-core --example dnr-check -- <ext-dir> <url>       # evaluate DNR rulesets
+cargo run -p opus-wb-core --example amo-install -- darkreader          # install an add-on headlessly
+cargo run -p opus-wb-core --example dnr-check -- <ext-dir> <url>       # evaluate DNR rulesets
 ```
 
 ### Continuous integration
 
 Every push to `develop`, `review` or `main` and every pull request runs `.github/workflows/ci.yml`: the test command above in
-an openSUSE Tumbleweed container, and rustfmt on Opus BR's Rust code (`rustfmt.toml`).
+an openSUSE Tumbleweed container, and rustfmt on `opus-wb`'s Rust code (`rustfmt.toml`).
 
 ## Architecture
 
 Developer documentation is in [docs/](../README.md): the architecture in detail, where each part
 of the interface is defined, and how to write and install native plugins, with an example. For a
 short version that doesn't expect you to know Rust or QML, start with
-[Opus BR in plain words](../philosophy/explanation.md).
+[`opus-wb` in plain words](../philosophy/explanation.md).
 
 ```
-crates/opus-br-core   pure Rust, unit-tested, no Qt
+crates/opus-wb-core   pure Rust, unit-tested, no Qt
   history, bookmarks (Falkon bookmarks.json format), browsedata.db (Falkon schema),
   sessions, search engines + location-bar logic, site settings, downloads, settings,
   adblock (Brave's engine, EasyList/EasyPrivacy, cached compiled engine),
@@ -49,14 +49,14 @@ crates/opus-br-core   pure Rust, unit-tested, no Qt
   webext/  amo (AMO API client, sha256-verified downloads), xpi, registry,
            manifest (MV2+MV3), i18n, match patterns, storage, dnr,
            runtime (the WebExtension API backend), scripts + js/ (browser.* API)
-crates/opus-br-bus    the way to the D-Bus buses
-crates/opus-br        the application
+crates/opus-wb-bus    the way to the D-Bus buses
+crates/opus-wb        the application
   src/  cxx-qt QML singletons `Browser` and `Extensions`, C ABI for the glue
-  cpp/  thin C++: QtWebEngine init, moz-extension:/opus-br: scheme handlers,
+  cpp/  thin C++: QtWebEngine init, moz-extension:/opus-wb: scheme handlers,
         request interceptor, cookie store hooks and filter, DNS over HTTPS,
         input filter (menu bar on Alt, drags over the window, scrollbar reveal)
   src/js/  page scripts (Screen Wake Lock and Web MIDI shims, scrollbar styling, fingerprint protection)
-  icons/   Opus BR's own icons (a fallback icon theme in the resources)
+  icons/   opus-wb's own icons (a fallback icon theme in the resources)
   qml/  UI: windows, tabs and tab groups, split view, location bar, menus, library,
         downloads, preferences, extensions window (Kirigami / Breeze)
 ```
@@ -64,7 +64,7 @@ crates/opus-br        the application
 ### How WebExtensions work
 
 QtWebEngine's built-in Chromium extension support only covers a handful of APIs
-(no `tabs`, `windows`, `menus`, `browserAction`, …), so Opus BR implements the
+(no `tabs`, `windows`, `menus`, `browserAction`, …), so `opus-wb` implements the
 platform itself, with Firefox semantics:
 
 * Extensions are served from `moz-extension://<random-uuid>/`; HTML pages get the

@@ -239,7 +239,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-sto
          Uuid,
          // The Storage proxy map.
          StorageProxyMap,
-+        // (kweb) The number of the process that asks, which its gate writes here (0 is Opus BR's own).
++        // (kweb) The number of the process that asks, which its gate writes here (0 is opus-wb's own).
 +        u64,
      ),
  

@@ -4,7 +4,7 @@
     python3 kweb-status/make.py
 
 The CSS part is made from what the engines say of themselves: kweb.json and chromium.json
-are the property names each knows (target/opus-br-test/site/csslist.html, run in a tab of
+are the property names each knows (target/opus-wb-test/site/csslist.html, run in a tab of
 each engine: every property of a computed style and every name of a style declaration).
 A property kweb knows is listed as supported unless NOTES says what is missing; one that
 only Chromium knows is listed as not supported. NOTES and INPUTS are kept by hand, from
@@ -120,7 +120,7 @@ w("")
 w("## Form controls")
 w("")
 w("Where a page does not style them, kweb draws form controls as the desktop does (Breeze), in the")
-w("desktop's accent colour: `crates/opus-br/src/css/kweb-controls.css`, a style sheet of the user agent's,")
+w("desktop's accent colour: `crates/opus-wb/src/css/kweb-controls.css`, a style sheet of the user agent's,")
 w("so whatever a page's own style sheet says of a control wins, a reset's included, and `appearance: none`")
 w("takes all of it away. (Settings → Web Engine: \"Draw buttons, fields and check boxes as the desktop does\".)")
 w("")
@@ -137,7 +137,7 @@ w("|---|---|---|")
 for kind, status, text in OTHER: w(f"| {kind} | {status} | {text} |")
 w("")
 w("By script, the kinds of input do what the HTML Standard says in 359 of 363 checks")
-w("(`target/opus-br-test/site/inputs1.html`: the type, what a value is cleaned to, values as numbers and")
+w("(`target/opus-wb-test/site/inputs1.html`: the type, what a value is cleaned to, values as numbers and")
 w("dates, steps, validity, selection, what a form sends, the pseudo-classes); the four are the last three")
 w("rows above and `webkitdirectory`.")
 w("")

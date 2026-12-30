@@ -1,14 +1,14 @@
-# Opus BR documentation
+# `opus-wb` documentation
 
-For people who use Opus BR, and for those who develop it. New here? Begin with
+For people who use `opus-wb`, and for those who develop it. New here? Begin with
 [getting started](guides/getting-started.md), or with the
 [development guide](development/README.md) to build and change it.
 
 > [!NOTE]
 >
-> Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15, and most of
-> the developer pages were written for it. Their dated notes are about Kite,
-> though most now say Opus BR; a version number in them is Kite's.
+> `opus-wb` is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15, and most
+> of the developer pages were written for it. Their dated notes are about Kite,
+> though most now say `opus-wb`; a version number in them is Kite's.
 
 [Organization](#organization) | [Guides](#guides) |
 [Integrations](#integrations) | [Project](#project) |
@@ -48,16 +48,16 @@ the folder for its purpose, where a `README.md` is the folder's index.
 
 ## Project
 
-- [Scope and origin](philosophy/scope.md): what Opus BR is for, and the credit
+- [Scope and origin](philosophy/scope.md): what `opus-wb` is for, and the credit
   to Kite.
 - [Roadmap](ROADMAP.md): what is planned, in milestones.
 - [To do](TODO.md): the list taken over from Kite, mostly done.
-- [In plain words](philosophy/explanation.md): how Opus BR works, for readers
+- [In plain words](philosophy/explanation.md): how `opus-wb` works, for readers
   who do not write Rust, QML, or C++ every day.
-- [Feature comparison](philosophy/comparison.md): Opus BR beside Chrome and
+- [Feature comparison](philosophy/comparison.md): `opus-wb` beside Chrome and
   Firefox.
 - [Caveats](CAVEATS.md): limitations of the project.
-- [Issues](https://github.com/mikepadiernos/opus-br/issues): the status of the
+- [Issues](https://github.com/mikepadiernos/opus-wb/issues): the status of the
   work.
 - [Security](SECURITY.md): reporting a problem.
 
@@ -82,7 +82,7 @@ useful as the code moves. If you rename something they mention, update them too.
 ## kweb
 
 - [kweb](kweb-engine/kweb.md): Kite's experimental engine built on Servo, which
-  Opus BR uses beside QtWebEngine: how it is put together, and what is missing
+  `opus-wb` uses beside QtWebEngine: how it is put together, and what is missing
   against QtWebEngine.
 - [What kweb supports](kweb-engine/kweb-status.md): the kinds of `<input>` and
   every CSS property. `kweb-status/make.py`, at the repository's root, writes

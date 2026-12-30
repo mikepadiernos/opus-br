@@ -10,7 +10,7 @@ of `<input>` it has. It is written by `kweb-status/make.py`; change that, not th
 ## Form controls
 
 Where a page does not style them, kweb draws form controls as the desktop does (Breeze), in the
-desktop's accent colour: `crates/opus-br/src/css/kweb-controls.css`, a style sheet of the user agent's,
+desktop's accent colour: `crates/opus-wb/src/css/kweb-controls.css`, a style sheet of the user agent's,
 so whatever a page's own style sheet says of a control wins, a reset's included, and `appearance: none`
 takes all of it away. (Settings → Web Engine: "Draw buttons, fields and check boxes as the desktop does".)
 
@@ -41,7 +41,7 @@ takes all of it away. (Settings → Web Engine: "Draw buttons, fields and check 
 | `<select multiple>`, `<select size>` | ⚠ Partial | Shown as a drop-down list that takes several, not as a list box in the page. |
 
 By script, the kinds of input do what the HTML Standard says in 359 of 363 checks
-(`target/opus-br-test/site/inputs1.html`: the type, what a value is cleaned to, values as numbers and
+(`target/opus-wb-test/site/inputs1.html`: the type, what a value is cleaned to, values as numbers and
 dates, steps, validity, selection, what a form sends, the pseudo-classes); the four are the last three
 rows above and `webkitdirectory`.
 

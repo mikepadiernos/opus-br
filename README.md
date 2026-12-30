@@ -1,15 +1,15 @@
-# Plasma Opus Browser
+# Plasma Opus Web Browser
 
-Plasma Opus Browser (`opus-br`, or Opus BR) is a web browser for KDE Plasma that
-runs Firefox extensions. It is the browser of the Plasma Opus suite, beside the
-file manager [`opus-fm`](https://github.com/mikepadiernos/opus-fm) and the mail
+Plasma Opus Web Browser (`opus-wb`) is a web browser for KDE Plasma that runs
+Firefox extensions. It is the browser of the Plasma Opus suite, beside the file
+manager [`opus-fm`](https://github.com/mikepadiernos/opus-fm) and the mail
 client [`opus-mc`](https://github.com/mikepadiernos/opus-mc).
 
 ![The empty start page on Plasma, pictured in Kite](.readme/startpage.png)
 
 > [!NOTE]
 >
-> There is no release yet. Build Opus BR from source.
+> There is no release yet. Build `opus-wb` from source.
 
 ## Start
 
@@ -32,12 +32,12 @@ installer's options, and the first steps.
 - [All documentation](docs/README.md)
 
 Report problems in the
-[issue tracker](https://github.com/mikepadiernos/opus-br/issues), and security
+[issue tracker](https://github.com/mikepadiernos/opus-wb/issues), and security
 problems as the [security page](docs/SECURITY.md) says.
 
 ## Credits and license
 
-Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) by
+`opus-wb` is based on [Kite](https://github.com/n4n0GH/Kite) by
 [n4n0GH](https://github.com/n4n0GH) and the Kite contributors, with many thanks.
 It is [developed independently](docs/philosophy/scope.md#origin-and-credits), so
 please report its problems here, not to Kite.

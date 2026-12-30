@@ -2417,7 +2417,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-med
 +    }
 +
 +    /// What a node does by itself. One that is gone has ended: nothing here may fall over a place
-+    /// that is empty by now, as this is the one thread for all sound of the page's process. (Opus BR
++    /// that is empty by now, as this is the one thread for all sound of the page's process. (opus-wb
 +    /// 1.1.10 fell over one: see the tests.)
 +    fn activity(&self, ix: NodeIndex<DefaultIx>) -> Activity {
 +        (self.graph.node_weight(ix))

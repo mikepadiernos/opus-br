@@ -2,8 +2,8 @@
 //! <https://unifiedpush.org/developers/spec/dbus/>). KDE's is `kunifiedpush-distributor`;
 //! which push service it uses is set up in System Settings.
 //!
-//! Opus BR asks it for an address for each subscription, named by a token, and it calls Opus BR
-//! with what is sent there. For that Opus BR has a name on the bus ([`Address::name`]). The
+//! opus-wb asks it for an address for each subscription, named by a token, and it calls opus-wb
+//! with what is sent there. For that opus-wb has a name on the bus ([`Address::name`]). The
 //! distributor starts what a D-Bus service file says for that name when nobody has it
 //! ([`crate::keeper`]), and, when it starts itself, drops the subscriptions of names that no
 //! service file is there for: without one all addresses change with every login.
@@ -28,23 +28,23 @@ const DISTRIBUTOR_INTERFACE: &str = "org.unifiedpush.Distributor2";
 const CONNECTOR_PATH: &str = "/org/unifiedpush/Connector";
 const BUS: &str = "org.freedesktop.DBus";
 /// The program's name on the desktop.
-const APP: &str = "io.github.mikepadiernos.opus-br";
+const APP: &str = "io.github.mikepadiernos.opus-wb";
 /// A distributor that waits for the network answers when it is back; a page doesn't.
 const PATIENCE: Duration = Duration::from_secs(20);
 
 type Words = HashMap<String, OwnedVariant>;
 
-/// Where Opus BR is reached.
+/// Where opus-wb is reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
     pub name: String,
-    /// The program that keeps the mail while no Opus BR runs, with its arguments.
+    /// The program that keeps the mail while no opus-wb runs, with its arguments.
     pub keeper: Vec<String>,
 }
 
 impl Address {
-    /// `base` holds the profiles: an Opus BR with other profiles is another one to the
-    /// distributor. `program` is how to start Opus BR again.
+    /// `base` holds the profiles: an opus-wb with other profiles is another one to the
+    /// distributor. `program` is how to start opus-wb again.
     pub fn of(base: &Path, program: &Path) -> Address {
         // (As it is on the disk, or the same folder would be two.)
         let base = base.canonicalize().unwrap_or_else(|_| base.to_owned());
@@ -83,7 +83,7 @@ impl std::fmt::Display for Trouble {
     }
 }
 
-/// Opus BR as the distributor calls it.
+/// opus-wb as the distributor calls it.
 struct Connector {
     office: PostOffice,
     /// Hears the tokens nobody knows, and "" each time something came.
@@ -150,8 +150,8 @@ impl Connector {
 /// How the name is asked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Claim {
-    /// A running Opus BR: before a keeper; behind another Opus BR, until that one ends.
-    OpusBr,
+    /// A running opus-wb: before a keeper; behind another opus-wb, until that one ends.
+    OpusWb,
     /// The keeper: only if nobody else has it, and for as long as nobody else wants it.
     Keeper,
 }
@@ -166,14 +166,14 @@ impl Bus {
     /// whenever something came.
     pub(crate) fn connect(name: &str, claim: Claim, office: PostOffice, came: Sender<String>) -> zbus::Result<Bus> {
         let flags = match claim {
-            Claim::OpusBr => RequestNameFlags::REPLACE_EXISTING,
+            Claim::OpusWb => RequestNameFlags::REPLACE_EXISTING,
             Claim::Keeper => RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::DO_NOT_QUEUE,
         };
         block_on(async {
             let serving = |builder: zbus::connection::Builder<'static>| {
                 builder.method_timeout(PATIENCE).serve_at(CONNECTOR_PATH, Connector { office: office.clone(), came: came.clone() })
             };
-            let connection = opus_br_bus::connect(opus_br_bus::Bus::Session, serving).await?;
+            let connection = opus_wb_bus::connect(opus_wb_bus::Bus::Session, serving).await?;
             connection.request_name_with_flags(name.to_owned(), flags).await?;
             Ok(Bus { connection })
         })
@@ -208,7 +208,7 @@ impl Bus {
     }
 
     /// Asks for an address for `token`, which comes as a call ([`What::Endpoint`]), possibly
-    /// before this returns; also if it has one already. `name` is where Opus BR is called.
+    /// before this returns; also if it has one already. `name` is where opus-wb is called.
     pub(crate) fn register(&self, name: &str, token: &str, description: &str, server_key: Option<&[u8]>) -> Result<(), Trouble> {
         let distributor = self.distributor().ok_or(Trouble::NoDistributor)?;
         let mut words = HashMap::from([("service", Variant::from(name)), ("token", Variant::from(token)), ("description", Variant::from(description))]);
@@ -254,14 +254,14 @@ impl Bus {
         Ok(())
     }
 
-    /// Has the desktop start the keeper when something comes and no Opus BR runs. `data_home`:
+    /// Has the desktop start the keeper when something comes and no opus-wb runs. `data_home`:
     /// where the user's service files are.
     pub(crate) fn install_keeper(&self, address: &Address, data_home: Option<PathBuf>) {
         let startable = |bus: &Bus| -> bool { bus.call::<Vec<String>>("ListActivatableNames", &()).is_ok_and(|names| names.contains(&address.name)) };
         let Some(folder) = data_home.map(|home| home.join("dbus-1/services")) else { return };
         let file = folder.join(format!("{}.service", address.name));
         let Some(wanted) = service_file(&address.name, &address.keeper) else {
-            return log::warn!("push: Opus BR can't be started for messages from where it is");
+            return log::warn!("push: opus-wb can't be started for messages from where it is");
         };
         if std::fs::read_to_string(&file).is_ok_and(|there| there == wanted) && startable(self) {
             return;
@@ -300,7 +300,7 @@ fn service_file(name: &str, command: &[String]) -> Option<String> {
     // kind, for want of the backslash.)
     let quoted: Vec<String> = command.iter().map(|word| format!("'{}'", word.replace('\'', r#"'"'"'"#))).collect();
     Some(format!(
-        "# Written by Opus BR, for push messages that come while it is closed: they are kept until it is started.\n[D-BUS Service]\nName={name}\nExec={}\n",
+        "# Written by opus-wb, for push messages that come while it is closed: they are kept until it is started.\n[D-BUS Service]\nName={name}\nExec={}\n",
         quoted.join(" ")
     ))
 }
@@ -326,7 +326,7 @@ pub enum Desktop {
 
 /// Looks. (Takes a moment: not on the interface's thread.)
 pub fn desktop() -> Desktop {
-    match block_on(opus_br_bus::connect(opus_br_bus::Bus::Session, |builder| builder.method_timeout(Duration::from_secs(3)))) {
+    match block_on(opus_wb_bus::connect(opus_wb_bus::Bus::Session, |builder| builder.method_timeout(Duration::from_secs(3)))) {
         Ok(connection) => Bus { connection }.distributor().map_or(Desktop::NoDistributor, Desktop::Distributor),
         Err(_) => Desktop::NoBus,
     }
@@ -354,7 +354,7 @@ mod tests {
     #[test]
     fn a_name_for_each_folder_of_profiles() {
         let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let name = |folder: &Path| Address::of(folder, Path::new("/usr/bin/opus-br")).name;
+        let name = |folder: &Path| Address::of(folder, Path::new("/usr/bin/opus-wb")).name;
         assert_eq!(name(one.path()), name(&one.path().join(".")));
         assert_ne!(name(one.path()), name(two.path()));
         assert!(zbus::names::WellKnownName::try_from(name(one.path())).is_ok());
@@ -362,10 +362,10 @@ mod tests {
 
     #[test]
     fn service_files_are_quoted() {
-        let file = service_file("a.b", &names(&["/home/it's me/opus-br", "--x", "/a b"])).unwrap();
-        assert!(file.contains("\nExec='/home/it'\"'\"'s me/opus-br' '--x' '/a b'\n"), "{file}");
+        let file = service_file("a.b", &names(&["/home/it's me/opus-wb", "--x", "/a b"])).unwrap();
+        assert!(file.contains("\nExec='/home/it'\"'\"'s me/opus-wb' '--x' '/a b'\n"), "{file}");
         for word in ["/a\nExec=/b", "/a\\b", "/a\rb"] {
-            assert_eq!(service_file("a.b", &names(&["/opus-br", word])), None, "{word:?}");
+            assert_eq!(service_file("a.b", &names(&["/opus-wb", word])), None, "{word:?}");
         }
     }
 }

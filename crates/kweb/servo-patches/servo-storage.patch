@@ -933,7 +933,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-sto
 +
 +//! (kweb) What a page's transaction writes is one transaction of SQLite's, so that all of it is
 +//! undone if it is aborted (<https://w3c.github.io/IndexedDB/#abort-a-transaction>). Upstream each
-+//! request was one of its own, and stayed. SQLite lets one write at a time: so does Opus BR, as
++//! request was one of its own, and stayed. SQLite lets one write at a time: so does opus-wb, as
 +//! Firefox does, also if two have no store in common.
 +
 +use std::collections::{HashSet, VecDeque};
@@ -1001,7 +1001,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-sto
 +        .map_or(0, |log| log.len())
 +}
 +
-+/// How much of the disk is free for Opus BR, if that is known.
++/// How much of the disk is free for opus-wb, if that is known.
 +fn free_space(connection: &Connection) -> Option<u64> {
 +    let path = CString::new(connection.path()?).ok()?;
 +    let mut disk = std::mem::MaybeUninit::<libc::statvfs>::zeroed();

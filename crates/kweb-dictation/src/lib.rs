@@ -6,7 +6,7 @@
 //! - The **page's** ([`page`]) has the sound, from a track that the page may hear anyway (the
 //!   microphone's by `getUserMedia`, with the user's permission), and gets the words. Nothing
 //!   here gives a page any sound.
-//! - **Opus BR's** ([`opus_br`]) decides: whether the page may begin, with which model, and whether a
+//! - **opus-wb's** ([`opus_wb`]) decides: whether the page may begin, with which model, and whether a
 //!   model that isn't there may be downloaded (the user is asked). It passes the sound on.
 //! - The **recognition process** ([`process`]) turns sound into words, with parakeet.cpp
 //!   ([`engine`]), in a sandbox that lets it open no file at all: it is handed the model, open.
@@ -21,7 +21,7 @@ pub mod engine;
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub mod forge;
-pub mod opus_br;
+pub mod opus_wb;
 pub mod page;
 pub mod process;
 
@@ -107,7 +107,7 @@ pub struct Said {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Failure {
-    /// Somebody else is listened to: one at a time, in all of Opus BR.
+    /// Somebody else is listened to: one at a time, in all of opus-wb.
     Concurrent,
     /// There is nobody who could listen: it is switched off, or broken.
     NotAllowed,
@@ -131,7 +131,7 @@ fn is_their_own(view: u64, id: u64) -> bool {
 
 /// For which of these languages there is what.
 static AVAILABLE: Question<Vec<String>, Vec<Available>> =
-    Question::with("speech for languages", |languages: Vec<String>| opus_br::available(&languages)).only(|languages| are_some(languages));
+    Question::with("speech for languages", |languages: Vec<String>| opus_wb::available(&languages)).only(|languages| are_some(languages));
 
 #[derive(Serialize, Deserialize)]
 struct Install {
@@ -141,9 +141,9 @@ struct Install {
 }
 
 /// Models are to be there for these languages. Answered with [`INSTALLED`].
-static INSTALL: Word<Install> = Word::with("speech models", opus_br::install).only(|asked| is_their_own(asked.view, asked.id) && are_some(&asked.languages));
+static INSTALL: Word<Install> = Word::with("speech models", opus_wb::install).only(|asked| is_their_own(asked.view, asked.id) && are_some(&asked.languages));
 /// Nobody waits for that answer any more.
-static WITHDRAWN: Word<u64> = Word::with("speech models no more", opus_br::withdraw).only(|id| kweb_bridge::is_callers(*id));
+static WITHDRAWN: Word<u64> = Word::with("speech models no more", opus_wb::withdraw).only(|id| kweb_bridge::is_callers(*id));
 static INSTALLED: Order<(u64, Installed)> = Order::new("speech models are there", |(id, how)| page::installed(id, how));
 
 #[derive(Serialize, Deserialize)]
@@ -154,14 +154,14 @@ struct Begin {
 }
 
 static BEGIN: Word<Begin> =
-    Word::with("listen to speech", opus_br::begin).only(|asked| is_their_own(asked.view, asked.id) && are_some(std::slice::from_ref(&asked.language)));
+    Word::with("listen to speech", opus_wb::begin).only(|asked| is_their_own(asked.view, asked.id) && are_some(std::slice::from_ref(&asked.language)));
 /// Samples, as bytes of 32-bit numbers from -1 to 1, the lowest byte first.
 static SOUND: Word<(u64, Bytes)> =
-    Word::with("speech", |(id, sound)| opus_br::hear(id, sound)).only(|(id, sound)| kweb_bridge::is_callers(*id) && sound.0.len() <= 4 * MOST_AT_ONCE);
+    Word::with("speech", |(id, sound)| opus_wb::hear(id, sound)).only(|(id, sound)| kweb_bridge::is_callers(*id) && sound.0.len() <= 4 * MOST_AT_ONCE);
 /// No more is to come, and what was said last is waited for.
-static STOP: Word<u64> = Word::with("speech ends", opus_br::stop).only(|id| kweb_bridge::is_callers(*id));
+static STOP: Word<u64> = Word::with("speech ends", opus_wb::stop).only(|id| kweb_bridge::is_callers(*id));
 /// Nothing is waited for any more.
-static FORGET: Word<u64> = Word::with("speech is not for anybody", opus_br::forget).only(|id| kweb_bridge::is_callers(*id));
+static FORGET: Word<u64> = Word::with("speech is not for anybody", opus_wb::forget).only(|id| kweb_bridge::is_callers(*id));
 static TOLD: Order<(u64, Told)> = Order::new("speech was heard", |(id, told)| page::told(id, told));
 
 pub fn known(known: &mut Known) {

@@ -1,7 +1,7 @@
 # Native plugins
 
-Plugins are optional features that run as part of Opus BR. Mouse Gestures, Vim Keys,
-Picture-in-Picture, Plasma Integration, Reader View, Video Download and Translate are plugins that ship with Opus BR, in `crates/opus-br/plugins/`. Anyone can write one and
+Plugins are optional features that run as part of `opus-wb`. Mouse Gestures, Vim Keys,
+Picture-in-Picture, Plasma Integration, Reader View, Video Download and Translate are plugins that ship with `opus-wb`, in `crates/opus-wb/plugins/`. Anyone can write one and
 hand it out as a file, and users install it with **Settings → Plugins & Extensions → Install Plugin
 from File…**. Users switch plugins on and off there. The toolbar's extensions panel lists those that are on, with a button to their settings.
 
@@ -10,11 +10,11 @@ from File…**. Users switch plugins on and off there. The toolbar's extensions 
 | | Native plugin | WebExtension |
 |---|---|---|
 | Installed | Compiled in, or from a file | From addons.mozilla.org or a file |
-| Can use | Anything in Opus BR, including QML and internal functions | The `browser.*` API |
-| Runs in | Opus BR's process, **fully trusted** | Isolated pages and worlds, limited by its permissions |
+| Can use | Anything in `opus-wb`, including QML and internal functions | The `browser.*` API |
+| Runs in | `opus-wb`'s process, **fully trusted** | Isolated pages and worlds, limited by its permissions |
 | Compatibility | None promised, internals can change | A stable API |
 
-Prefer a WebExtension when one can do the job. A plugin is for what needs Opus BR itself, such as its
+Prefer a WebExtension when one can do the job. A plugin is for what needs `opus-wb` itself, such as its
 windows and shortcuts.
 
 ## Security
@@ -23,7 +23,7 @@ windows and shortcuts.
 change every page, including in private windows. There's no sandbox and no signing, and no review of
 what's installed. Installing one is like installing a program, and the install dialog says so.
 
-Opus BR only makes sure that nothing of a plugin runs before the user agrees:
+`opus-wb` only makes sure that nothing of a plugin runs before the user agrees:
 
 | Rule | Why |
 |---|---|
@@ -32,16 +32,16 @@ Opus BR only makes sure that nothing of a plugin runs before the user agrees:
 | Its name, description, version and action names can't contain `<` or control characters | Qt labels render what looks like markup, and an image in there would load just by showing it |
 | `icon` has to be an icon theme's name | An address would be fetched just by listing it |
 | An archive can't write outside its folder, or create links | Unpacking stays in the plugin's folder |
-| It can't take the id of a plugin that ships with Opus BR | It can't pass for one |
+| It can't take the id of a plugin that ships with `opus-wb` | It can't pass for one |
 
-Opus BR offers no way for a plugin to run an arbitrary program (that would be a way to run anything as you).
-Where a plugin needs an external tool, Opus BR adds a runner locked to that one tool and builds its
+`opus-wb` offers no way for a plugin to run an arbitrary program (that would be a way to run anything as you).
+Where a plugin needs an external tool, `opus-wb` adds a runner locked to that one tool and builds its
 arguments itself, so the capability stays bounded (see **Running a program**).
 
 ## What a plugin is made of
 
 ```
-crates/opus-br/plugins/<id>/
+crates/opus-wb/plugins/<id>/
     plugin.json        the manifest, required
     SomeWindow.qml     optional: runs once per browser window while it's on
     SomeSettings.qml   optional: its page in Settings
@@ -78,27 +78,27 @@ Paths have the form `plugins/<id>/…`, and must be inside the plugin's folder.
 | Field | Meaning |
 |---|---|
 | `files` | One or more files, joined in order into one script |
-| `worldId` | Which world it runs in. Use `1`, Opus BR's own. `0` is the page's own, for what only exists there, like `navigator.mediaSession`: the page can reach it, so it gets neither `OPUS_BR_PLUGIN_SETTINGS` nor `opusBrPluginSend` |
+| `worldId` | Which world it runs in. Use `1`, `opus-wb`'s own. `0` is the page's own, for what only exists there, like `navigator.mediaSession`: the page can reach it, so it gets neither `OPUS_WB_PLUGIN_SETTINGS` nor `opusWbPluginSend` |
 | `runsOnSubFrames` | Whether it also runs in frames |
-| `injectionPoint` | **Opus BR's own numbering**: `0` as the document is created, `1` when it's ready, anything else later. Not the numbering of Qt's enum |
+| `injectionPoint` | **`opus-wb`'s own numbering**: `0` as the document is created, `1` when it's ready, anything else later. Not the numbering of Qt's enum |
 | `engines` | Optional: the engines whose pages get it, of `"qtwebengine"` and `"kweb"`. Both if left out. A script that stands in for something one engine lacks belongs to that engine only: in the page's own world, a changed `navigator` or prototype is something bot checks look for |
 
-`opus_br_core::plugins` checks all of this when the manifest loads, and a test makes it fail the test
+`opus_wb_core::plugins` checks all of this when the manifest loads, and a test makes it fail the test
 run if it's wrong.
 
 ## What each part gets
 
 ### The app item
 
-For what isn't any one window's. Opus BR creates it once while the plugin is on, and destroys it when the
+For what isn't any one window's. `opus-wb` creates it once while the plugin is on, and destroys it when the
 plugin is turned off. It's given `app` and `plugin`, as the window item is below. `app` tells it about
 downloads with `downloadBegan(id, download, inPrivate)`, `downloadProgress(id, download)`,
 `downloadPausedChanged(id, download)` and `downloadEnded(id, download, state)`. To tell the user about a
-download itself, instead of Opus BR's notification, it puts the id in `app.claimedDownloads` when it begins.
+download itself, instead of `opus-wb`'s notification, it puts the id in `app.claimedDownloads` when it begins.
 
 ### The window item
 
-Opus BR creates it once per browser window while the plugin is on, and destroys it when the plugin is
+`opus-wb` creates it once per browser window while the plugin is on, and destroys it when the plugin is
 turned off, so `Component.onDestruction` is where to tidy up. It has no size and sits in no layout, so
 it can't cover the page. Anything it shows, it has to put up itself. It's given three properties:
 
@@ -132,7 +132,7 @@ loading. What it shows over a tab's page goes in `tab.pageArea`.
 
 ### Downloads of its own
 
-What a plugin saves with a way of its own can be one of Opus BR's downloads: in the downloads panel, the
+What a plugin saves with a way of its own can be one of `opus-wb`'s downloads: in the downloads panel, the
 Library and Plasma's job list, with pause, cancel and "Try again", going on when its tab is closed. The
 app item calls `app.addDownload(plugin, properties, inPrivate)`, with `url`, `downloadDirectory`,
 `downloadFileName`, `mimeType` and `how` (what the plugin needs to know to go on with it in a later run; it's
@@ -143,7 +143,7 @@ kept in the list), and gets a `PluginDownload` back:
 | `progress(received, total, estimate)` | How far it is, in bytes. `estimate`: the total is only about right |
 | `note` | What to show in place of the sizes ("Starting…"); empty again once they tell |
 | `complete(path, size)` | The file is there. Its name may differ from the one it began with |
-| `fail(why, again)` | It broke off, and why, for the user. `again`: Opus BR may try again by itself (a lost connection) |
+| `fail(why, again)` | It broke off, and why, for the user. `again`: `opus-wb` may try again by itself (a lost connection) |
 
 And the app item needs these functions, which are given the `PluginDownload`:
 
@@ -167,8 +167,8 @@ It's given `app` and `plugin`, and is shown under the **Configure** button:
 They're stored as `plugins.<id>.<key>`, and whether it's on as `plugins.<id>.enabled`, with everything
 else in the settings file. To react to a change, connect to `Browser.settingChanged`.
 
-The page sits in the same column as Opus BR's own Settings pages. To look like them, it can be built from
-the same pieces, all in `io.github.mikepadiernos.opusbr`:
+The page sits in the same column as `opus-wb`'s own Settings pages. To look like them, it can be built from
+the same pieces, all in `io.github.mikepadiernos.opuswb`:
 
 | Type | Is |
 |---|---|
@@ -181,7 +181,7 @@ the same pieces, all in `io.github.mikepadiernos.opusbr`:
 
 ### The site settings section
 
-Shown in each site's page of **Settings → Site Settings** while the plugin is on, after Opus BR's own
+Shown in each site's page of **Settings → Site Settings** while the plugin is on, after `opus-wb`'s own
 sections. It's given `app`, `plugin` and `host`, and the page talks to it as to its own fields:
 
 | It has | The page |
@@ -190,8 +190,8 @@ sections. It's given `app`, `plugin` and `host`, and the page talks to it as to 
 | `changed` | Reads it, with its own fields', to enable **Apply** and **Cancel** |
 | `save(host)` | Calls it on **Apply**, before it tells the windows that the site changed |
 
-Opus BR's own custom CSS and JavaScript are built this way (`plugins/site-code/`), stored with
-`Browser.setSiteText(host, "css" | "js", text)`, which knows only Opus BR's own site texts. A plugin's own
+`opus-wb`'s own custom CSS and JavaScript are built this way (`plugins/site-code/`), stored with
+`Browser.setSiteText(host, "css" | "js", text)`, which knows only `opus-wb`'s own site texts. A plugin's own
 data for a site goes in its settings, keyed by `host` (`app.setPluginSetting`).
 
 ### Running a program
@@ -199,24 +199,24 @@ data for a site goes in its settings, keyed by `host` (`app.setPluginSetting`).
 Plugins can't. There's no general way to start a program, on purpose: a plugin is fully trusted
 (see **Security**), so a "run any program" door would be a way to run anything as you, which the rest of
 a plugin's reach (reading pages, settings, the network) does not add up to. When a plugin needs a
-specific tool, Opus BR adds a runner locked to that tool, and nothing else.
+specific tool, `opus-wb` adds a runner locked to that tool, and nothing else.
 
-The one so far is `YtDownloader` (in `io.github.mikepadiernos.opusbr`), for the Video Download plugin. It runs only
-`yt-dlp`, found on `PATH` (never a path a plugin names), and Opus BR builds every argument: a plugin asks it
-to save a URL at a quality into a folder, Opus BR checks the URL is a YouTube video or a post on X (Twitter)
+The one so far is `YtDownloader` (in `io.github.mikepadiernos.opuswb`), for the Video Download plugin. It runs only
+`yt-dlp`, found on `PATH` (never a path a plugin names), and `opus-wb` builds every argument: a plugin asks it
+to save a URL at a quality into a folder, `opus-wb` checks the URL is a YouTube video or a post on X (Twitter)
 and rebuilds it, checks the quality against a fixed list, and runs yt-dlp with arguments it wrote, and
 without any configuration file (`--ignore-config`: yt-dlp reads one from the folder it saves to, and such a
 file can name a program to run; the user's own yt-dlp configuration is left out with it). For a post on X,
 yt-dlp may use only its parts for X (`--use-extractors`): it follows the link in a post that has no video,
 and the post's author could name any address there, one in the user's own network included. So the most a
 plugin can make it do is save a video from these two sites; it can't be turned into a way to run something
-else. Adding a tool means adding a runner like it in Rust (`crates/opus-br/src/ytdlp.rs`), not a general one.
+else. Adding a tool means adding a runner like it in Rust (`crates/opus-wb/src/ytdlp.rs`), not a general one.
 
-`Translator` (in `io.github.mikepadiernos.opusbr`, `crates/opus-br/src/translator.rs`) is the same idea for the Translate
+`Translator` (in `io.github.mikepadiernos.opuswb`, `crates/opus-wb/src/translator.rs`) is the same idea for the Translate
 plugin, though it starts no program: it translates text between two languages on the computer
-(`opus_br_core::translate`, Firefox's models run by the `fxtranslate` engine), lists and removes the models
+(`opus_wb_core::translate`, Firefox's models run by the `fxtranslate` engine), lists and removes the models
 on disk, and downloads the models Mozilla's list names for a pair of languages, from where the list
-says, checked against its hashes, into Opus BR's own folder for them. A plugin can't make it fetch an
+says, checked against its hashes, into `opus-wb`'s own folder for them. A plugin can't make it fetch an
 address or write a file of its choosing.
 
 ### Page scripts
@@ -225,12 +225,12 @@ Each one gets two things that nothing else has:
 
 | Name | What it is |
 |---|---|
-| `OPUS_BR_PLUGIN_SETTINGS` | The plugin's settings **as they were when the page loaded** |
-| `opusBrPluginSend(message)` | Sends any JSON-compatible value to the window |
+| `OPUS_WB_PLUGIN_SETTINGS` | The plugin's settings **as they were when the page loaded** |
+| `opusWbPluginSend(message)` | Sends any JSON-compatible value to the window |
 
 The script is wrapped in a function, so its variables are private. To be callable from QML, it has to
-put something on `globalThis`. World `1` is shared with Opus BR's other scripts, so use a name that won't
-clash, starting with `__opus_br`.
+put something on `globalThis`. World `1` is shared with `opus-wb`'s other scripts, so use a name that won't
+clash, starting with `__opus_wb`.
 
 Scripts apply to pages loaded **after** the plugin is switched on or a setting changes. Tabs already
 open need a reload, unless the plugin handles them itself (Vim Keys does).
@@ -239,7 +239,7 @@ open need a reload, unless the plugin handles them itself (Vim Keys does).
 
 | Direction | How |
 |---|---|
-| Page script to window | `opusBrPluginSend(m)`, which arrives as `win.pluginMessage(tab, {plugin, m})`. Every plugin's window item hears every message, so **check `message.plugin`** first |
+| Page script to window | `opusWbPluginSend(m)`, which arrives as `win.pluginMessage(tab, {plugin, m})`. Every plugin's window item hears every message, so **check `message.plugin`** first |
 | Window to page script | `tab.runInMainFrame(code)`, or `tab.runInFrames(code, (frame, result, top) => …)` for all frames with their results (`top`: the answer is the top frame's); it returns how many frames it asked |
 
 **Page content is untrusted.** The page can't forge the messages, but what your script reads from it
@@ -250,35 +250,35 @@ can be anything, and it can imitate whatever a world `0` script tells yours thro
 Zip the plugin's folder, or what's in it:
 
 ```sh
-cd crates/opus-br/plugins/word-count && zip -r ../../../../word-count.zip .
+cd crates/opus-wb/plugins/word-count && zip -r ../../../../word-count.zip .
 ```
 
 The result is what users pick in **Install Plugin from File…**. It's unpacked to
-`~/.local/share/opus-br/plugins/<id>/`, shared by all profiles, and stays off until the user turns it on.
+`~/.local/share/opus-wb/plugins/<id>/`, shared by all profiles, and stays off until the user turns it on.
 Whether it's on, and its settings, are per profile.
 
 The plugin's folder needs nothing else. Keep the paths in `plugin.json` the same
-(`plugins/<id>/…`), and sibling files and `.js` imports work as usual. It can `import io.github.mikepadiernos.opusbr` for
+(`plugins/<id>/…`), and sibling files and `.js` imports work as usual. It can `import io.github.mikepadiernos.opuswb` for
 the singletons. Add a `version` to the manifest, since the dialog shows it.
 
 **To update it,** install a newer file with the same `id`. Its files are replaced and its settings
-stay. The new version runs after restarting Opus BR, because Qt keeps what it has loaded.
+stay. The new version runs after restarting `opus-wb`, because Qt keeps what it has loaded.
 
 **To remove it,** use its **Remove…** button. That deletes it for all profiles, and its settings in the
 current profile.
 
-**If a plugin causes trouble,** start Opus BR with `opus-br --no-plugins`. No plugin runs in that session,
+**If a plugin causes trouble,** start `opus-wb` with `opus-wb --no-plugins`. No plugin runs in that session,
 shipped or installed, and what's stored about them doesn't change. They stay listed in Settings, where the
 ones you installed can be removed. One with invalid QML only logs an error. One with a broken manifest is
 skipped, with the reason in the log.
 
-**Opus BR makes no compatibility promise.** A plugin uses Opus BR's internals, so a new version of Opus BR can
+**`opus-wb` makes no compatibility promise.** A plugin uses `opus-wb`'s internals, so a new version of `opus-wb` can
 break it. Test yours against each release.
 
-## Shipping a plugin with Opus BR
+## Shipping a plugin with `opus-wb`
 
-Only for plugins that are part of Opus BR itself. Its files are compiled in, so two lists in
-`crates/opus-br/src/browser.rs` have to know it:
+Only for plugins that are part of `opus-wb` itself. Its files are compiled in, so two lists in
+`crates/opus-wb/src/browser.rs` have to know it:
 
 | List | Add |
 |---|---|
@@ -286,8 +286,8 @@ Only for plugins that are part of Opus BR itself. Its files are compiled in, so 
 | `PLUGIN_FILES` | Each page script file. Only if it has any |
 
 The test `plugins_are_valid_and_complete` fails if you forget either, or if a named file doesn't exist.
-QML files are picked up by `build.rs` by themselves. **Their names must be unique across all of Opus BR**,
-so start them with the plugin's name. (An installed plugin's files aren't part of Opus BR's QML module, so
+QML files are picked up by `build.rs` by themselves. **Their names must be unique across all of `opus-wb`**,
+so start them with the plugin's name. (An installed plugin's files aren't part of `opus-wb`'s QML module, so
 this only applies here.)
 
 ## Example: Word Count
@@ -328,11 +328,11 @@ Make a folder called `word-count` with these four files.
 **`plugins/word-count/page.js`** does the counting, because only a script in the page can read it.
 
 ```js
-globalThis.__opusBrWordCount = () => {
+globalThis.__opusWbWordCount = () => {
     const text = document.body ? document.body.innerText : ""
     const words = text.split(/\s+/).filter(w => w).length
-    const minutes = Math.ceil(words / OPUS_BR_PLUGIN_SETTINGS.wordsPerMinute)
-    opusBrPluginSend({cmd: "counted", words: words, minutes: minutes})
+    const minutes = Math.ceil(words / OPUS_WB_PLUGIN_SETTINGS.wordsPerMinute)
+    opusWbPluginSend({cmd: "counted", words: words, minutes: minutes})
 }
 ```
 
@@ -350,7 +350,7 @@ Item {
 
     function runAction(id) {
         if (id === "word-count.show" && win.currentTab)
-            win.currentTab.runInMainFrame("globalThis.__opusBrWordCount && __opusBrWordCount()")
+            win.currentTab.runInMainFrame("globalThis.__opusWbWordCount && __opusWbWordCount()")
     }
     Connections {
         target: root.win
@@ -371,7 +371,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import io.github.mikepadiernos.opusbr
+import io.github.mikepadiernos.opuswb
 
 // Settings → Plugins & Extensions → Word Count.
 ColumnLayout {
@@ -407,8 +407,8 @@ cd word-count && zip -r ../word-count.zip .
 3. Reload the page you want to count, since open pages don't have the script yet.
 4. Press **Ctrl+Shift+L**. A message at the bottom of the window shows the count.
 
-To ship it with Opus BR instead, put the folder in `crates/opus-br/plugins/` and add these lines to
-`crates/opus-br/src/browser.rs`, as described in [Shipping a plugin with Opus BR](#shipping-a-plugin-with-opus-br).
+To ship it with `opus-wb` instead, put the folder in `crates/opus-wb/plugins/` and add these lines to
+`crates/opus-wb/src/browser.rs`, as described in [Shipping a plugin with `opus-wb`](#shipping-a-plugin-with-opus-wb).
 This one goes in `builtin_plugins()`:
 
 ```rust
@@ -421,7 +421,7 @@ And this one in `PLUGIN_FILES`:
     ("plugins/word-count/page.js", include_str!("../plugins/word-count/page.js")),
 ```
 
-Then check it with `cargo test -p opus-br plugins_are_valid_and_complete`.
+Then check it with `cargo test -p opus-wb plugins_are_valid_and_complete`.
 
 There's nothing else to wire up. Because of what it declares, the plugin also has:
 - a row in the toolbar's extensions panel while it's on, with a button to its settings
@@ -438,11 +438,11 @@ The existing plugins are the best reference:
 | `plugins/pip/` | A small window item, a separate window shared by the whole browser, and page scripts reporting what they find, one for each engine |
 | `plugins/gestures/` | The window item using a hook in `bootstrap.cpp`, tested logic in `strokes.js`, and a large settings page |
 | `plugins/vim-keys/` | Frames, updating already open tabs, its own `VimBar.qml`, and a page script built from several files |
-| `plugins/plasma-integration/` | A page script in the page's own world beside one in Opus BR's, context menu items, and talking to the desktop (`opus_br_core::plasma`) |
-| `plugins/youtube-download/` | An address bar button with a popup (`locationButtons`), work shared by all windows in its app item (`app.pluginAppItem`), downloads of its own in Opus BR's list (`app.addDownload`), and a tool-locked runner (`YtDownloader`, `crates/opus-br/src/ytdlp.rs`) instead of a general one |
+| `plugins/plasma-integration/` | A page script in the page's own world beside one in `opus-wb`'s, context menu items, and talking to the desktop (`opus_wb_core::plasma`) |
+| `plugins/youtube-download/` | An address bar button with a popup (`locationButtons`), work shared by all windows in its app item (`app.pluginAppItem`), downloads of its own in `opus-wb`'s list (`app.addDownload`), and a tool-locked runner (`YtDownloader`, `crates/opus-wb/src/ytdlp.rs`) instead of a general one |
 | `plugins/translate/` | A context menu item (`contextItems`, placed by `info.position`), a panel over the page in `tab.pageArea`, an engine shared by all windows in its app item, and a bounded runner that isn't a program (`Translator`) |
-| `plugins/reader-view/` | A part in every tab (`win.tabOpened`, `tab.pageArea`), scripts run in pages only when needed (`Browser.pluginFile`), a settings page sharing its controls with the page's, and a service Opus BR keeps for it (`opus:reader`, `opus_br_core::reader`) |
+| `plugins/reader-view/` | A part in every tab (`win.tabOpened`, `tab.pageArea`), scripts run in pages only when needed (`Browser.pluginFile`), a settings page sharing its controls with the page's, and a service `opus-wb` keeps for it (`opus:reader`, `opus_wb_core::reader`) |
 
-If a plugin needs something Opus BR doesn't offer, add it to Opus BR (a hook in `BrowserWindow.qml`, say) and
-use it from the plugin. For a plugin shipped with Opus BR, put the feature's logic in the plugin's folder, so
+If a plugin needs something `opus-wb` doesn't offer, add it to `opus-wb` (a hook in `BrowserWindow.qml`, say) and
+use it from the plugin. For a plugin shipped with `opus-wb`, put the feature's logic in the plugin's folder, so
 that nothing of it runs while it's off.

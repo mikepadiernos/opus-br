@@ -411,7 +411,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +}
 +
 +pub type CaptureSink = Box<dyn Fn(WebViewId, Word) + Send + Sync>;
-+static TOLD_OPUS_BR: kweb_bridge::Word<(WebViewId, Word)> = kweb_bridge::Word::new("capture")
++static TOLD_OPUS_WB: kweb_bridge::Word<(WebViewId, Word)> = kweb_bridge::Word::new("capture")
 +    .only(|(webview, word)| match word {
 +        Word::Ask { id, .. } => {
 +            net_traits::theirs::caller_has_view_now(*webview) && kweb_bridge::is_callers(*id)
@@ -419,7 +419,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        Word::Withdrawn { id } => kweb_bridge::is_callers(*id),
 +        Word::Has { .. } => net_traits::theirs::caller_has_view(*webview),
 +    });
-+/// In Opus BR's process: what pages have asked for and the user has not answered yet.
++/// In opus-wb's process: what pages have asked for and the user has not answered yet.
 +static ASKING: Mutex<Vec<(u64, bool, bool)>> = Mutex::new(Vec::new());
 +
 +/// What each process with pages of a view in it says they have (camera, microphone).
@@ -462,7 +462,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +            tell(webview, Word::Has { camera, microphone });
 +        }
 +    }
-+    TOLD_OPUS_BR.hear(|(webview, word)| match word {
++    TOLD_OPUS_WB.hear(|(webview, word)| match word {
 +        Word::Ask { id, camera, microphone } => {
 +            // (What a page process may open is what the user lets it: see `answer`.)
 +            lock(&ASKING).push((id, camera, microphone));
@@ -500,7 +500,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    microphone: bool,
 +    answer: Answer,
 +) {
-+    if !TOLD_OPUS_BR.is_heard() {
++    if !TOLD_OPUS_WB.is_heard() {
 +        return answer(false);
 +    }
 +    let id = kweb_bridge::next_id();
@@ -510,7 +510,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        camera,
 +        microphone,
 +    };
-+    TOLD_OPUS_BR.tell((webview, ask));
++    TOLD_OPUS_WB.tell((webview, ask));
 +}
 +
 +/// The user's answer to `Word::Ask`.
@@ -586,7 +586,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        camera: now.0,
 +        microphone: now.1,
 +    };
-+    TOLD_OPUS_BR.tell((webview, has));
++    TOLD_OPUS_WB.tell((webview, has));
 +}
 +
 +/// Whether the document has a camera or a microphone now.
@@ -639,7 +639,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        *asked != document
 +    });
 +    for (id, webview) in withdrawn {
-+        TOLD_OPUS_BR.tell((webview, Word::Withdrawn { id }));
++        TOLD_OPUS_WB.tell((webview, Word::Withdrawn { id }));
 +    }
 +    lock(&WATCHES).retain(|(watches, _)| *watches != document);
 +    take_away(|one| one.document == document);
@@ -995,7 +995,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// place begins anew (`page_shown`).
 +pub fn refuse_dialogs(webview: WebViewId, refused: bool) {
 +    note(webview, refused);
-+    if role() == Role::OpusBr {
++    if role() == Role::OpusWb {
 +        REFUSE.give((webview, refused));
 +    }
 +}
@@ -1023,7 +1023,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    }
 +}
 +
-+/// (Opus BR asks too: a view that is refused dialogs is closed without one. And the frames of
++/// (opus-wb asks too: a view that is refused dialogs is closed without one. And the frames of
 +/// another site are in a process of their own.)
 +pub(crate) static BEGUN_ANEW: kweb_bridge::Word<WebViewId> =
 +    kweb_bridge::Word::with("dialogs anew", |webview| refuse_dialogs(webview, false))
@@ -1075,7 +1075,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    what.lock().unwrap_or_else(|e| e.into_inner())
 +}
 +
-+/// The tab, as Opus BR's process knows it.
++/// The tab, as opus-wb's process knows it.
 +pub(crate) fn view(webview: Option<WebViewId>) -> u64 {
 +    webview.map_or(0, net_traits::theirs::packed_view)
 +}
@@ -10588,7 +10588,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
  
  impl ConsoleTable {
 -    pub fn render(&self) -> String {
-+    /// (kweb) The table as data, for an embedder to lay out itself (Opus BR's console draws
++    /// (kweb) The table as data, for an embedder to lay out itself (opus-wb's console draws
 +    /// it as a table across its width): `{"group", "headers": [...], "rows": [[...]]}`.
 +    fn to_json(&self, group: &str) -> String {
 +        let (headers, grid) = self.headers_and_grid();
@@ -24126,7 +24126,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
          };
  
 +        // (kweb) A page at a time (Page Up, Page Down, the space bar) glides there, as in
-+        // the other browsers, unless Opus BR's "Smooth scrolling" is off: the page jumped by
++        // the other browsers, unless opus-wb's "Smooth scrolling" is off: the page jumped by
 +        // most of its height, and the eye lost its place. It is the script side's smooth
 +        // scroll (`Window::perform_a_scroll`); another press while it is under way goes
 +        // on from where that one is going.
@@ -25213,7 +25213,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        }
 +
 +        // (kweb) A page with MIDI devices is not kept (as Chromium: "RequestedMIDIPermission"):
-+        // Opus BR lets them go.
++        // opus-wb lets them go.
 +        if !self.window_detached() && crate::dom::midi::midiclient::page_gone(&self.window) {
 +            self.salvageable.set(false);
 +        }
@@ -25499,7 +25499,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
      pub(crate) fn notify_embedder_of_load_completion(&self) {
 -        if self.window().is_top_level() && !self.loader().aborted() {
 +        // (kweb) Only for the page itself: each document that a script made with `DOMParser`
-+        // told Opus BR, too, that the page had loaded.
++        // told opus-wb, too, that the page had loaded.
 +        if self.has_browsing_context() &&
 +            self.window().is_top_level() &&
 +            !self.loader().aborted()
@@ -28483,7 +28483,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +            .into_iter()
 +            .filter_map(|link| link.icon_candidate().map(|candidate| (link, candidate)))
 +            .unzip();
-+        // (Tabs show it 16 to 22 CSS pixels wide, the pages Opus BR makes 32.)
++        // (Tabs show it 16 to 22 CSS pixels wide, the pages opus-wb makes 32.)
 +        let wanted = (32. * self.window().device_pixel_ratio().get()).ceil() as u32;
 +        let chosen = best_icon(&candidates, wanted);
 +        *left.borrow_mut() = links
@@ -31546,7 +31546,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +
 +//! (kweb) What screen readers and other assistive technology are told of a page.
 +//!
-+//! Opus BR answers them (`crates/kweb-access`); a page sends it what there is: its elements
++//! opus-wb answers them (`crates/kweb-access`); a page sends it what there is: its elements
 +//! with their roles, names, states and places, the texts as they are shown, the focus and
 +//! what is selected. As long as nothing asks (`WANTED`), nothing of this is done.
 +//!
@@ -32494,7 +32494,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    ("slider", Role::Slider),
 +    ("spinbutton", Role::SpinButton),
 +    // (Not a status bar: what is said in one of those Orca passes over in a program of Qt's, such
-+    // as Opus BR is, where it reads out what is new in any other part that is marked as live.)
++    // as opus-wb is, where it reads out what is new in any other part that is marked as live.)
 +    ("status", Role::Section),
 +    ("strong", Role::Static),
 +    ("subscript", Role::Subscript),
@@ -32724,7 +32724,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +//! looked up again. The word that is being typed is left alone until the caret leaves it, or
 +//! nothing is typed for a second.
 +//!
-+//! Which words are known the browser's dictionaries say (Opus BR's crate `kweb-spelling`). The
++//! Which words are known the browser's dictionaries say (opus-wb's crate `kweb-spelling`). The
 +//! page hears nothing of any of it, but for a word that is replaced: that is an edit like
 +//! others, of the type "insertReplacementText".
 +
@@ -37909,7 +37909,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
 +//! (kweb) Encrypted Media Extensions: the page's objects. The key system's logic (Clear Key),
-+//! the keys and the decryption are Opus BR's `kweb-eme`; GStreamer's decryptor element is in
++//! the keys and the decryption are opus-wb's `kweb-eme`; GStreamer's decryptor element is in
 +//! `kweb-mse`.
 +
 +pub(crate) mod mediaencryptedevent;
@@ -39333,7 +39333,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
      event: Event,
      #[ignore_malloc_size_of = "Defined in rust-mozjs"]
      state: Heap<JSVal>,
-+    /// (kweb) Never so of its own: Opus BR shows no picture of a page while it goes back.
++    /// (kweb) Never so of its own: opus-wb shows no picture of a page while it goes back.
 +    has_ua_visual_transition: std::cell::Cell<bool>,
  }
  
@@ -59131,7 +59131,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +use std::sync::{LazyLock, RwLock};
 +
 +use js::context::NoGC;
-+use kweb_bridge::{Role, Setting, SharedSet, SharedSetOfOpusBr, Word, role};
++use kweb_bridge::{Role, Setting, SharedSet, SharedSetOfOpusWb, Word, role};
 +use servo_url::ServoUrl;
 +use style::invalidation::element::restyle_hints::RestyleHint;
 +use stylo_dom::ElementState;
@@ -59144,11 +59144,11 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +use crate::dom::node::{Node, NodeDamage, NodeTraits};
 +
 +/// The record. Where the pages are in processes of their own they can look an address up in it
-+/// but not read it: it is fingerprints of addresses in memory that Opus BR writes to.
++/// but not read it: it is fingerprints of addresses in memory that opus-wb writes to.
 +pub(crate) static VISITED: Setting<SharedSet> = Setting::with("visited links", |_| {
 +    OWN.write().unwrap().clear();
 +});
-+static RECORD: SharedSetOfOpusBr = SharedSetOfOpusBr::new(&VISITED);
++static RECORD: SharedSetOfOpusWb = SharedSetOfOpusWb::new(&VISITED);
 +pub(crate) static VISIT: Word<String> = Word::with("visit", |url| {
 +    RECORD.insert(&url);
 +});
@@ -65069,7 +65069,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        self.sysex
 +    }
 +
-+    /// The ports Opus BR has now (`[{id, name, type}]`): new ones come, gone ones are disconnected.
++    /// The ports opus-wb has now (`[{id, name, type}]`): new ones come, gone ones are disconnected.
 +    pub(crate) fn ports(&self, cx: &mut JSContext, ports: &serde_json::Value) {
 +        let window = DomRoot::downcast::<Window>(crate::dom::bindings::reflector::DomGlobal::global(self)).expect("a window's");
 +        let ports = ports.as_array().cloned().unwrap_or_default();
@@ -65138,11 +65138,11 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
-+//! (kweb) A window's side of Web MIDI with Opus BR (crates/opus-br/qml/WebTab.qml, "Web MIDI"): asked
-+//! through Opus BR's world as "opus-br-midi" messages (`{kind, detail}`: a request, an operation on a
-+//! port), answered by Opus BR in that world with `__kwebMidi(name, json)` (`deliver`): the answer to
-+//! a request with the ports, the ports as they change, a message that came. The protocol is Opus BR's
-+//! script's for QtWebEngine's pages (crates/opus-br/src/js/webmidi.js).
++//! (kweb) A window's side of Web MIDI with opus-wb (crates/opus-wb/qml/WebTab.qml, "Web MIDI"): asked
++//! through opus-wb's world as "opus-wb-midi" messages (`{kind, detail}`: a request, an operation on a
++//! port), answered by opus-wb in that world with `__kwebMidi(name, json)` (`deliver`): the answer to
++//! a request with the ports, the ports as they change, a message that came. The protocol is opus-wb's
++//! script's for QtWebEngine's pages (crates/opus-wb/src/js/webmidi.js).
 +
 +use std::cell::Cell;
 +use std::collections::HashMap;
@@ -65156,12 +65156,12 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +use crate::dom::promise::TracedPromise;
 +use crate::dom::window::Window;
 +
-+/// What a window has asked of Opus BR and what it has.
++/// What a window has asked of opus-wb and what it has.
 +#[derive(Default, JSTraceable, MallocSizeOf)]
 +#[cfg_attr(crown, crown::unrooted_must_root_lint::must_root)]
 +pub(crate) struct MidiClient {
 +    next: Cell<u32>,
-+    /// Requests waiting for Opus BR's answer: id, promise, whether with SysEx.
++    /// Requests waiting for opus-wb's answer: id, promise, whether with SysEx.
 +    #[ignore_malloc_size_of = "promises"]
 +    pending: DomRefCell<Vec<(u32, TracedPromise, bool)>>,
 +    accesses: DomRefCell<Vec<Dom<MIDIAccess>>>,
@@ -65169,10 +65169,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    open: DomRefCell<HashMap<String, u32>>,
 +}
 +
-+/// Says something to Opus BR (`kind` and its JSON).
++/// Says something to opus-wb (`kind` and its JSON).
 +pub(crate) fn say(window: &Window, kind: &str, detail: serde_json::Value) {
 +    let text = serde_json::json!({"kind": kind, "detail": detail.to_string()}).to_string();
-+    crate::dom::worlds::post_as_opus_br(window, "opus-br-midi", &text);
++    crate::dom::worlds::post_as_opus_wb(window, "opus-wb-midi", &text);
 +}
 +
 +impl MidiClient {
@@ -65180,7 +65180,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        let id = self.next.get().wrapping_add(1);
 +        self.next.set(id);
 +        self.pending.borrow_mut().push((id, promise, sysex));
-+        say(window, "opus-br-midi-request", serde_json::json!({"id": id, "sysex": sysex}));
++        say(window, "opus-wb-midi-request", serde_json::json!({"id": id, "sysex": sysex}));
 +    }
 +
 +    pub(crate) fn hold_open(&self, window: &Window, id: &str) {
@@ -65188,7 +65188,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        let n = open.entry(id.to_owned()).or_insert(0);
 +        *n += 1;
 +        if *n == 1 {
-+            say(window, "opus-br-midi-op", serde_json::json!({"op": "open", "id": id}));
++            say(window, "opus-wb-midi-op", serde_json::json!({"op": "open", "id": id}));
 +        }
 +    }
 +
@@ -65198,30 +65198,30 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        *n -= 1;
 +        if *n == 0 {
 +            open.remove(id);
-+            say(window, "opus-br-midi-op", serde_json::json!({"op": "close", "id": id}));
++            say(window, "opus-wb-midi-op", serde_json::json!({"op": "close", "id": id}));
 +        }
 +    }
 +}
 +
-+/// The page is unloading: Opus BR lets its devices go. Whether it had any (and so is not kept).
++/// The page is unloading: opus-wb lets its devices go. Whether it had any (and so is not kept).
 +pub(crate) fn page_gone(window: &Window) -> bool {
 +    let Some(navigator) = window.midi_navigator() else { return false };
 +    let client = navigator.midi();
 +    if client.accesses.borrow().is_empty() && client.pending.borrow().is_empty() {
 +        return false;
 +    }
-+    say(window, "opus-br-midi-op", serde_json::json!({"op": "stop"}));
++    say(window, "opus-wb-midi-op", serde_json::json!({"op": "stop"}));
 +    true
 +}
 +
-+/// Opus BR's answer or news (`__kwebMidi` in Opus BR's world of the window).
++/// opus-wb's answer or news (`__kwebMidi` in opus-wb's world of the window).
 +pub(crate) fn deliver(cx: &mut JSContext, window: &Window, name: &str, json: &str) {
 +    let Ok(said) = serde_json::from_str::<serde_json::Value>(json) else { return };
 +    // (Nothing for a page that never asked.)
 +    let Some(navigator) = window.midi_navigator() else { return };
 +    let client = navigator.midi();
 +    match name {
-+        "opus-br-midi-answer" => {
++        "opus-wb-midi-answer" => {
 +            let Some(id) = said["id"].as_u64() else { return };
 +            let found = {
 +                let mut pending = client.pending.borrow_mut();
@@ -65242,7 +65242,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +            access.ports(cx, &said["ports"]);
 +            promise.resolve_native(cx, &access);
 +        },
-+        "opus-br-midi-event" => {
++        "opus-wb-midi-event" => {
 +            let accesses: Vec<DomRoot<MIDIAccess>> = client.accesses.borrow().iter().map(|a| DomRoot::from_ref(&**a)).collect();
 +            match said["event"].as_str() {
 +                Some("ports") => {
@@ -65728,7 +65728,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +
 +impl MIDIOutputMethods<crate::DomTypeHolder> for MIDIOutput {
 +    /// <https://webaudio.github.io/web-midi-api/#dom-midioutput-send>: sent at once (a time in
-+    /// the future is not waited for: Opus BR has no queue of its own).
++    /// the future is not waited for: opus-wb has no queue of its own).
 +    fn Send(&self, cx: &mut JSContext, data: Vec<u8>, _timestamp: Finite<f64>) -> ErrorResult {
 +        if !super::midiclient::valid_messages(&data, true) {
 +            return Err(Error::Type(c"The data is not valid MIDI messages".to_owned()));
@@ -65741,7 +65741,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        }
 +        self.port.open_now(cx);
 +        let window = self.global();
-+        super::midiclient::say(window.as_window(), "opus-br-midi-op", serde_json::json!({"op": "send", "id": self.port.id(), "data": data}));
++        super::midiclient::say(window.as_window(), "opus-wb-midi-op", serde_json::json!({"op": "send", "id": self.port.id(), "data": data}));
 +        Ok(())
 +    }
 +
@@ -65911,8 +65911,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
-+//! (kweb) Web MIDI (<https://webaudio.github.io/web-midi-api/>), as Firefox has it, on Opus BR's
-+//! MIDI: the page's objects here, the questions and the devices Opus BR's, spoken to as Opus BR's script
++//! (kweb) Web MIDI (<https://webaudio.github.io/web-midi-api/>), as Firefox has it, on opus-wb's
++//! MIDI: the page's objects here, the questions and the devices opus-wb's, spoken to as opus-wb's script
 +//! for QtWebEngine's pages speaks (`client`).
 +
 +pub(crate) mod midiclient;
@@ -68625,7 +68625,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        crate::dom::eme::MediaKeySystemAccess::request(realm, key_system, configurations)
 +    }
 +
-+    /// (kweb) <https://webaudio.github.io/web-midi-api/#dom-navigator-requestmidiaccess>: Opus BR
++    /// (kweb) <https://webaudio.github.io/web-midi-api/#dom-navigator-requestmidiaccess>: opus-wb
 +    /// asks the user and has the devices (`dom::midi::client`). The page's own document only.
 +    fn RequestMIDIAccess(&self, realm: &mut js::realm::CurrentRealm, options: &crate::dom::bindings::codegen::Bindings::WebMIDIBinding::MIDIOptions) -> crate::dom::promise::RootedPromise {
 +        let promise = crate::dom::promise::Promise::new_in_realm(realm);
@@ -72744,7 +72744,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
                      Operation::Query => {
                          // (Query) Step 6.
                          Permissions::permission_query(cx, &p, &root_desc, &status);
-+                        // (kweb) MIDI with SysEx is a permission of its own (Opus BR keeps both).
++                        // (kweb) MIDI with SysEx is a permission of its own (opus-wb keeps both).
 +                        if root_desc.name == PermissionName::Midi {
 +                            use crate::dom::bindings::codegen::Bindings::PermissionStatusBinding::MidiPermissionDescriptor;
 +                            if let Ok(ConversionResult::Success(midi)) = MidiPermissionDescriptor::new(cx, permission_desc_value.handle()) {
@@ -74197,7 +74197,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +            return false;
 +        }
 +        // (kweb) Nor what the browser's own scripts and extensions' put in: a site's own
-+        // styles in Opus BR, what the content blocker hides, an extension's style sheets.
++        // styles in opus-wb, what the content blocker hides, an extension's style sheets.
 +        // With a policy against inline styles (GitHub has one) none of it took effect.
 +        if crate::dom::worlds::called_from_a_world() {
 +            return false;
@@ -76162,7 +76162,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +use crate::kept_notices::Notice;
 +use crate::push::Subscription;
 +
-+/// The event that Opus BR's side has fired at the worker (`fire` in
++/// The event that opus-wb's side has fired at the worker (`fire` in
 +/// `net_traits::service_workers::keeper`), made of the name and the data given there: a
 +/// `push`, a click on a notification. It is dispatched, and waited for, by whoever calls
 +/// this. None: there is no such event.
@@ -77634,13 +77634,13 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
      /// <https://notifications.spec.whatwg.org/#service-worker-registration>
 -    serviceworker_registration: Option<Dom<ServiceWorkerRegistration>>,
 +    ///
-+    /// (kweb) Its number (`ServiceWorkerRegistration::id`); Opus BR keeps such a notification
++    /// (kweb) Its number (`ServiceWorkerRegistration::id`); opus-wb keeps such a notification
 +    /// (`crate::kept_notices`), and there may be many objects of it.
 +    serviceworker_registration: Option<u64>,
 +    /// (kweb) Whoever waits for it to be shown (`registration.showNotification()`).
 +    #[ignore_malloc_size_of = "a number"]
 +    waits: DomRefCell<Option<TrustedPromise>>,
-+    /// (kweb) `data` for Opus BR to keep.
++    /// (kweb) `data` for opus-wb to keep.
 +    packed_data: DomRefCell<Vec<u8>>,
 +    /// (kweb) <https://notifications.spec.whatwg.org/#notification-navigation-url>
 +    navigate: Option<USVString>,
@@ -77704,7 +77704,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        Ok(notification)
 +    }
 +
-+    /// (kweb) One that is shown for a registration, as Opus BR keeps it.
++    /// (kweb) One that is shown for a registration, as opus-wb keeps it.
 +    pub(crate) fn of_kept(
 +        cx: &mut JSContext,
 +        global: &GlobalScope,
@@ -78017,7 +78017,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 -                .image
 -                .as_ref()
 -                .and_then(|image| ServoUrl::parse(image).ok()),
-+    /// (kweb) The same for one of a registration's: Opus BR keeps it, and tells the worker what
++    /// (kweb) The same for one of a registration's: opus-wb keeps it, and tells the worker what
 +    /// becomes of it.
 +    fn show_kept(&self, registration: u64) {
 +        let text = |text: &TracedDOMString| text.to_string();
@@ -85408,7 +85408,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        });
 +        if self.heard.replace(heard) != heard {
 +            let how = if heard { "a" } else { "-" };
-+            crate::dom::worlds::post_as_opus_br(&self.window, "opus-br-speech", how);
++            crate::dom::worlds::post_as_opus_wb(&self.window, "opus-wb-speech", how);
 +        }
 +    }
 +
@@ -95848,7 +95848,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +//! (kweb) The values SVG's attributes hold, as text and as numbers: what the objects of
 +//! the SVG DOM (`reflected.rs`, `lists.rs`) read from an attribute and write to it. What is
 +//! read, what counts as an error and how numbers are written is as in Firefox
-+//! (`target/opus-br-test/kwebt/svgapi.py` holds it against Firefox's answers).
++//! (`target/opus-wb-test/kwebt/svgapi.py` holds it against Firefox's answers).
 +
 +use malloc_size_of_derive::MallocSizeOf;
 +
@@ -111593,7 +111593,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
      )
  }
  
-+/// (kweb) Where an element shows the frames: by a picture of the renderer's which Opus BR's
++/// (kweb) Where an element shows the frames: by a picture of the renderer's which opus-wb's
 +/// process gives it, as it does those of an `OffscreenCanvas` (`pixels::placeholder`).
 +#[derive(Clone)]
 +struct Shown {
@@ -111721,7 +111721,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        let (descriptor, data) = placeholder::nothing();
 +        paint_api.add_image(image_key, descriptor, SerializableImageData::Raw(data), false);
 +        // (There is WebGPU only with pages in processes of their own: the frames are given to
-+        // the renderer in Opus BR's.)
++        // the renderer in opus-wb's.)
 +        let by = placeholder::register(placeholder::Element {
              image_key,
 -        }) {
@@ -112012,10 +112012,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +//!
 +//! Servo had a thread for it in its one process, which every page's requests went to by way of
 +//! the constellation, and which told the script thread what had become of a device: so workers
-+//! never heard of it. Here Opus BR starts a process with the first `requestAdapter()`
-+//! (`webgpu::opus-br`), and whoever asks for a device hears of it. When the last adapter is gone
++//! never heard of it. Here opus-wb starts a process with the first `requestAdapter()`
++//! (`webgpu::opus-wb`), and whoever asks for a device hears of it. When the last adapter is gone
 +//! for a while the process says so, and is let go of. When it ends by itself, by a fault of a
-+//! driver or since Opus BR is to have the memory, its devices are lost, as they are when a graphics
++//! driver or since opus-wb is to have the memory, its devices are lost, as they are when a graphics
 +//! card is reset, and the next `requestAdapter()` begins another.
 +
 +use std::cell::RefCell;
@@ -118701,7 +118701,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +
 +/// <https://html.spec.whatwg.org/multipage/#barprop>
 +///
-+/// (kweb) `window.locationbar`, `menubar` and the others. Opus BR's windows have their
++/// (kweb) `window.locationbar`, `menubar` and the others. opus-wb's windows have their
 +/// bars (as far as a page is told), so each says it is visible, as in a browser's
 +/// ordinary window.
 +#[dom_struct]
@@ -119784,7 +119784,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
          24
      }
 +
-+    /// (kweb) The screen's place among the desktop's screens: Opus BR does not tell it, so
++    /// (kweb) The screen's place among the desktop's screens: opus-wb does not tell it, so
 +    /// the first screen's, as Firefox says on Wayland, which does not tell it either.
 +    fn Top(&self) -> i32 {
 +        0
@@ -121753,7 +121753,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// <https://drafts.csswg.org/css-viewport-1/#the-viewport-interface>
 +///
 +/// (kweb) `window.viewport`: how a window is divided where a screen folds or is two.
-+/// A window of Opus BR is on one screen in one piece, which this says by having no
++/// A window of opus-wb is on one screen in one piece, which this says by having no
 +/// segments.
 +#[dom_struct]
 +pub(crate) struct Viewport {
@@ -122241,7 +122241,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
  }
  
 +/// (kweb) Whether a scroll that a page asks to be smooth is: the embedder's setting
-+/// (Opus BR's "Smooth scrolling"). Off, every scroll is a jump.
++/// (opus-wb's "Smooth scrolling"). Off, every scroll is a jump.
 +static SMOOTH_SCROLLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 +
 +/// (kweb) See [`SMOOTH_SCROLLING`].
@@ -126712,7 +126712,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 -                Script::Classic(script) => {
 -                    _ = self.globalscope.run_a_classic_script(
 +            // kweb, for tracing a site's workers (KWEB_WORKER_PRELUDE=<file>, never set by
-+            // Opus BR): the file is run in every worker before the worker's own script, in
++            // opus-wb): the file is run in every worker before the worker's own script, in
 +            // place of wrapping `Worker` in the page, which a page can see.
 +            if let Some(file) = std::env::var_os("KWEB_WORKER_PRELUDE") {
 +                if let Ok(source) = std::fs::read_to_string(&file) {
@@ -128827,9 +128827,9 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    true
 +}
 +
-+/// (kweb) A message for the embedder as if Opus BR's own world (1) of `window` said it, for the
-+/// engine's own parts that speak Opus BR's protocols (Web MIDI: `dom::midi::client`).
-+pub(crate) fn post_as_opus_br(window: &Window, level: &str, text: &str) {
++/// (kweb) A message for the embedder as if opus-wb's own world (1) of `window` said it, for the
++/// engine's own parts that speak opus-wb's protocols (Web MIDI: `dom::midi::client`).
++pub(crate) fn post_as_opus_wb(window: &Window, level: &str, text: &str) {
 +    let message = serde_json::json!({
 +        "world": 1,
 +        "top": window.is_top_level(),
@@ -128845,7 +128845,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    ));
 +}
 +
-+/// `__kwebMidi(name, json)` in Opus BR's world (1): Opus BR's answers and news for Web MIDI.
++/// `__kwebMidi(name, json)` in opus-wb's world (1): opus-wb's answers and news for Web MIDI.
 +#[expect(unsafe_code)]
 +unsafe extern "C" fn midi(cx: *mut RawJSContext, argc: u32, vp: *mut JSVal) -> bool {
 +    let args = unsafe { CallArgs::from_vp(vp, argc) };
@@ -128950,7 +128950,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// (to that place), `"hold"` (at `x`, `y` pixels a second until released), `"release"`
 +/// (the hold is over, and is to have gone at least `x`, `y`: the rest of that is made
 +/// up) and `"stop"`. True if the renderer was asked. For the
-+/// embedder's own scrolling keys (Opus BR's Vim keys), which stepped the page from a script
++/// embedder's own scrolling keys (opus-wb's Vim keys), which stepped the page from a script
 +/// in it, at the pace of the page's script thread.
 +#[expect(unsafe_code)]
 +unsafe extern "C" fn glide(cx: *mut RawJSContext, argc: u32, vp: *mut JSVal) -> bool {
@@ -129366,7 +129366,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        return;
 +    }
 +    let url = document.url();
-+    // (kweb: and `opus:`, where the only page is Opus BR's reader view: its own scripts.)
++    // (kweb: and `opus:`, where the only page is opus-wb's reader view: its own scripts.)
 +    if !matches!(url.scheme(), "http" | "https" | "file" | "opus") {
 +        return;
 +    }
@@ -130077,7 +130077,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        .only(|told| match told {
 +            Told::End { id, .. } | Told::Restart { id, .. } => kweb_bridge::is_callers(*id),
 +        });
-+/// (A question, for the page to wait: it gives up its navigation next, which Opus BR hears of on
++/// (A question, for the page to wait: it gives up its navigation next, which opus-wb hears of on
 +/// another way. Heard first, the process had no page in the tab any more, and was refused.)
 +pub(crate) static START: Question<Start, ()> =
 +    Question::with("a download begins", |Start { id, webview_id, url, file_name, mime, total }: Start| {
@@ -130132,7 +130132,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// The embedder calls a download off: what is still on its way is not fetched.
 +pub fn cancel_download(id: u64) {
 +    cancel_here(id);
-+    if role() == Role::OpusBr {
++    if role() == Role::OpusWb {
 +        CANCEL.give_to_owner_of(id, id);
 +    }
 +}
@@ -135194,7 +135194,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// (kweb) Says a line of what kept the script thread busy: to the standard error stream
 +/// with `KWEB_LONG_TASKS=1`, and to the file `kweb-tree-log.<process id>` in
 +/// `$XDG_RUNTIME_DIR` for as long as that file is there (the layout's log of its trees and
-+/// reflows, which `target/opus-br-test/perf/live.sh` makes for a recording of a running
++/// reflows, which `target/opus-wb-test/perf/live.sh` makes for a recording of a running
 +/// browser). The kind of task and how long it took, nothing of the page.
 +fn long_task_log(line: impl FnOnce() -> String) {
 +    use std::sync::LazyLock;
@@ -136196,9 +136196,9 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
 +//! (kweb) Fingerprint protection, for the sites the embedder names
-+//! (`net_traits::site_rules::set_fingerprint_sites`; Opus BR's "fingerprint protection", turned on per
-+//! site). Readings that differ between computers are blurred or made generic, as Opus BR's script does
-+//! in QtWebEngine's pages (crates/opus-br/src/js/fingerprint.js), but here no function of the page's is
++//! (`net_traits::site_rules::set_fingerprint_sites`; opus-wb's "fingerprint protection", turned on per
++//! site). Readings that differ between computers are blurred or made generic, as opus-wb's script does
++//! in QtWebEngine's pages (crates/opus-wb/src/js/fingerprint.js), but here no function of the page's is
 +//! replaced, which checks for tampering would see:
 +//!   - pictures read from canvases (`getImageData`, `toDataURL`, `toBlob`, `convertToBlob`, WebGL's
 +//!     `readPixels`) and sound from `OfflineAudioContext` and `AnalyserNode` get tiny changes: the
@@ -136314,7 +136314,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 +
-+//! (kweb) What a page process that has been taken over would say, for a test of what Opus BR
++//! (kweb) What a page process that has been taken over would say, for a test of what opus-wb
 +//! makes of it (`servo-constellation/gate.rs`): only in a build for testing, and only with
 +//! `KWEB_FORGE` set, `console.log("kweb-forge:" + <an address of another site>)` in a page has
 +//! its process ask for that site's things, past all that script checks. What came of it is
@@ -136395,7 +136395,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +}
 +
 +/// (`unread`: answers that nobody reads. The canvases of all pages are painted by one thread in
-+/// Opus BR's process, which is to go on.)
++/// opus-wb's process, which is to go on.)
 +fn forge_unread(global: &GlobalScope) {
 +    use servo_canvas_traits::canvas::CanvasCommand;
 +
@@ -136413,7 +136413,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +        let _ = painter.send((canvas, CanvasCommand::Reached(sender.clone())));
 +    }
 +    tell("and while nobody reads the answers", is_painted());
-+    // (Longer than Opus BR's patience, which ends this process.)
++    // (Longer than opus-wb's patience, which ends this process.)
 +    std::thread::sleep(Duration::from_secs(13));
 +    drop(receiver);
 +    tell("and once the reader is gone", is_painted());
@@ -136550,7 +136550,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    let rect = euclid::default::Rect::from_size(euclid::default::Size2D::new(65536u32, 65536));
 +    say(WebGLCommand::ReadPixels(rect, 0x1908, 0x1401, sender));
 +    tell("four thousand million dots", answered(receiver).map(|(bytes, _)| bytes.len()));
-+    // (Opus BR's own zeros for a new texture, as rows of a million dots.)
++    // (opus-wb's own zeros for a new texture, as rows of a million dots.)
 +    let texture = generic_channel::channel().unwrap();
 +    say(WebGLCommand::CreateTexture(texture.0));
 +    if let Some(texture) = answered(texture.1).flatten() {
@@ -136561,7 +136561,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    tell("WebGL answers", context().is_some());
 +}
 +
-+/// (`garbage:…`: packets that are no messages, into every channel that Opus BR made. `huge` says it is
++/// (`garbage:…`: packets that are no messages, into every channel that opus-wb made. `huge` says it is
 +/// the start of one of 2^60 bytes, `late` that there is more to come, which never does, `short` is
 +/// less than a header, and `file` brings a file that is no shared memory.)
 +#[expect(unsafe_code)]
@@ -136583,7 +136583,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    for socket in (3..4096).chain([-1]).chain(3..4096) {
 +        if socket < 0 {
 +            // (Said before: afterwards nobody listens any more.)
-+            tell("channels of Opus BR's", there);
++            tell("channels of opus-wb's", there);
 +            std::thread::sleep(Duration::from_millis(300));
 +            there = -1 << 30;
 +            continue;
@@ -136842,7 +136842,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +            }
 +        }
 +    }
-+    // As a worker of the other's, or as the one that is asked for the other's page. (Opus BR's
++    // As a worker of the other's, or as the one that is asked for the other's page. (opus-wb's
 +    // own numbers are counted up: others are easily guessed.)
 +    let head = ResponseHead {
 +        kind: ResponseKind::Basic,
@@ -136931,7 +136931,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +            buttons_navigate: Vec::new(),
 +        }));
 +    }
-+    // Taking away what others show (Opus BR's numbers are counted up), and coming to the front as
++    // Taking away what others show (opus-wb's numbers are counted up), and coming to the front as
 +    // if one had been clicked.
 +    for id in 1..3000 {
 +        notices::tell(Word::Close(view, id));
@@ -137030,7 +137030,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// What hears of a view's field: the one there is now, or none.
 +pub type FieldSink = Box<dyn Fn(WebViewId, Option<Field>) + Send + Sync>;
 +
-+/// What Opus BR is told.
++/// What opus-wb is told.
 +#[derive(Deserialize, Serialize)]
 +enum Said {
 +    /// The field this document has the focus in, or that it has none.
@@ -137152,7 +137152,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +//! (kweb) The notifications of service workers' registrations
 +//! (<https://notifications.spec.whatwg.org/#persistent-notification>): those of
 +//! `registration.showNotification()`. No page has them, and most are shown when there is none,
-+//! by a worker that ends before the user has seen them. So Opus BR's process keeps them, for as
++//! by a worker that ends before the user has seen them. So opus-wb's process keeps them, for as
 +//! long as the desktop shows them and their registration is there: a click on one has its
 +//! worker started again (`notificationclick`).
 +//!
@@ -137178,7 +137178,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// One as a `Notification` is made of it, again and again.
 +#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 +pub struct Notice {
-+    /// (Opus BR gives it.)
++    /// (opus-wb gives it.)
 +    pub id: u64,
 +    pub title: String,
 +    pub body: String,
@@ -137276,7 +137276,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    CLOSE.tell((registration, id));
 +}
 +
-+// ---- in Opus BR's process ----
++// ---- in opus-wb's process ----
 +
 +struct Kept {
 +    whose: About,
@@ -139266,7 +139266,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +/// same file system, so that putting it in place is a rename.
 +pub(crate) fn swap_file(origin_folder: &Path) -> Option<PathBuf> {
 +    let folder = origin_folder.parent()?.join(".swap");
-+    // (For a page process Opus BR makes it: `is_theirs`.)
++    // (For a page process opus-wb makes it: `is_theirs`.)
 +    if kweb_bridge::role() != kweb_bridge::Role::Page {
 +        let _ = std::fs::create_dir_all(&folder);
 +    }
@@ -140873,7 +140873,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +//! (kweb) Push subscriptions (<https://w3c.github.io/push-api/>): between the `PushManager`
 +//! of a registration and the embedder, which has a push service and keeps them, each for as
 +//! long as its registration is there. A page process names the registration it asks for; whose
-+//! that is, Opus BR knows by itself (`net_traits::service_workers::keeper`).
++//! that is, opus-wb knows by itself (`net_traits::service_workers::keeper`).
 +
 +use std::collections::HashMap;
 +use std::sync::{LazyLock, Mutex};
@@ -143178,7 +143178,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +}
 +
 +/// kweb, for following what a tab's history does (KWEB_NAV_TRACE=<file>, never set by
-+/// Opus BR): a line appended to that file, after the time of day (UTC) and `who`. The
++/// opus-wb): a line appended to that file, after the time of day (UTC) and `who`. The
 +/// constellation writes to the same file (its `session_history::kweb_nav_trace`).
 +pub(crate) fn kweb_nav_trace(who: &str, args: std::fmt::Arguments) {
 +    use std::io::Write;
@@ -143224,7 +143224,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    *ON.get_or_init(|| std::env::var_os("KWEB_WORKER_PRELUDE").is_some())
 +}
 +
-+/// kweb, for tracing a site's scripts (KWEB_JS_DUMP=<folder>, never set by Opus BR): every
++/// kweb, for tracing a site's scripts (KWEB_JS_DUMP=<folder>, never set by opus-wb): every
 +/// script compiled, a worker's included, and every string made into code with `eval` or
 +/// `Function`, written to a file of its own in that folder, with a line on standard error
 +/// saying which. Nothing a page can see changes.
@@ -143726,7 +143726,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +    let feature = match name {
 +        PermissionName::Geolocation => PermissionFeature::Geolocation,
 +        PermissionName::Notifications => PermissionFeature::Notifications,
-+        // (kweb) Opus BR keeps what the user answered for MIDI (plain access).
++        // (kweb) opus-wb keeps what the user answered for MIDI (plain access).
 +        PermissionName::Midi => PermissionFeature::Midi,
 +        _ => return None,
 +    };
@@ -144156,7 +144156,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +static COUNT: Word<(WebViewId, PipelineId, usize)> = Word::new("wake locks")
 +        .only(|(webview, document, _)| caller_has_view(*webview) && caller_has_page(*document));
 +
-+/// The documents that have some, each with the process it is in (0: Opus BR's).
++/// The documents that have some, each with the process it is in (0: opus-wb's).
 +type Held = HashMap<WebViewId, HashMap<PipelineId, u64>>;
 +static HELD: Mutex<Option<Held>> = Mutex::new(None);
 +

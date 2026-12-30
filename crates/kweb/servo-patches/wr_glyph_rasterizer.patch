@@ -15,8 +15,8 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/wr_glyph_
  
  // Use dlsym to check for symbols. If not available. just return an unimplemented error.
 -#[cfg(any(not(any(target_os = "android", target_env = "ohos")), feature = "dynamic_freetype"))]
-+// (kweb) Only with a FreeType that isn't built in: Opus BR hides the built-in one's symbols from the
-+// libraries it loads (crates/opus-br/build.rs), so that the search found these functions in the
++// (kweb) Only with a FreeType that isn't built in: opus-wb hides the built-in one's symbols from the
++// libraries it loads (crates/opus-wb/build.rs), so that the search found these functions in the
 +// system's FreeType, which Qt brings along, and that can do nothing with a face of the other.
 +// All weights of a variable font were drawn alike, as the file has it without variations.
 +#[cfg(feature = "dynamic_freetype")]

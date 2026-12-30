@@ -1,6 +1,6 @@
 # Suite integrations
 
-Opus BR belongs to the Plasma Opus suite: independent applications that should
+`opus-wb` belongs to the Plasma Opus suite: independent applications that should
 feel like one. This page gives the shared rules; each application has a page of
 its own.
 
@@ -17,14 +17,14 @@ work as one.
 >
 > What each page lists under **What works today** uses interfaces that exist. It
 > was checked by reading the source of both sides, not by running them together;
-> [#8](https://github.com/mikepadiernos/opus-br/issues/8) tracks that test.
+> [#8](https://github.com/mikepadiernos/opus-wb/issues/8) tracks that test.
 > Everything under **Proposed** is not implemented.
 
 ## Who owns what
 
 | Data or task                                    | Owner                                        |
 | ----------------------------------------------- | -------------------------------------------- |
-| Pages, tabs, bookmarks, history, site passwords | Opus BR                                      |
+| Pages, tabs, bookmarks, history, site passwords | `opus-wb`                                      |
 | Files, folders, tags, and remote drives         | `opus-fm`                                    |
 | A download handed over by the user              | `opus-fm`                                    |
 | Messages, calendars, contacts, tasks, and feeds | `opus-mc`                                    |
@@ -34,17 +34,17 @@ work as one.
 ## Set up the suite
 
 1. Install the applications.
-2. In System Settings, under **Default Applications**, choose Opus BR as the web
+2. In System Settings, under **Default Applications**, choose `opus-wb` as the web
    browser, Plasma Opus as the file manager, and Plasma Opus Mail Client as the
    email client. The handoffs use these defaults.
-3. In Opus BR, keep the **Plasma Integration** plugin on (Settings → Plugins).
+3. In `opus-wb`, keep the **Plasma Integration** plugin on (Settings → Plugins).
    It is on by default.
 4. Choose [how downloads reach `opus-fm`](opus-fm.md#hand-over-downloads).
 5. For the suite's look, select a Kandies theme in System Settings.
 
 ## Rules for every integration
 
-- **Independent:** Opus BR works without the others. An entry for a missing
+- **Independent:** `opus-wb` works without the others. An entry for a missing
   application is hidden, and the desktop's default application is used instead.
 - **Standard first:** use the desktop's interfaces, such as `mailto:` and
   `org.freedesktop.FileManager1`, before one that only the suite has.
@@ -59,26 +59,26 @@ work as one.
 
 ## Proposed, in order
 
-[#6](https://github.com/mikepadiernos/opus-br/issues/6) is the parent of this
+[#6](https://github.com/mikepadiernos/opus-wb/issues/6) is the parent of this
 work. The roadmap has all of it, with later ideas:
 [M08](../ROADMAP.md#m08-opus-fm) for `opus-fm`, [M09](../ROADMAP.md#m09-opus-mc)
 for `opus-mc`, and [M10](../ROADMAP.md#m10-opus-kandies) for Plasma Opus
 Kandies. These come first:
 
 1. [Leave out attachments from pages' mail links](opus-mc.md#proposed)
-   ([#7](https://github.com/mikepadiernos/opus-br/issues/7))
+   ([#7](https://github.com/mikepadiernos/opus-wb/issues/7))
 2. Test today's handoffs together
-   ([#8](https://github.com/mikepadiernos/opus-br/issues/8))
+   ([#8](https://github.com/mikepadiernos/opus-wb/issues/8))
 3. [Offer `opus-fm` for downloads](opus-fm.md#proposed)
-   ([#9](https://github.com/mikepadiernos/opus-br/issues/9))
+   ([#9](https://github.com/mikepadiernos/opus-wb/issues/9))
 4. [Send a page, selection, or download by email](opus-mc.md#proposed)
-   ([#10](https://github.com/mikepadiernos/opus-br/issues/10))
+   ([#10](https://github.com/mikepadiernos/opus-wb/issues/10))
 5. [Save a page as a Markdown note](opus-mc.md#proposed)
-   ([#11](https://github.com/mikepadiernos/opus-br/issues/11))
+   ([#11](https://github.com/mikepadiernos/opus-wb/issues/11))
 6. [Add a site's feed to News](opus-mc.md#proposed)
-   ([#12](https://github.com/mikepadiernos/opus-br/issues/12))
-7. Open the suite's applications from Opus BR, with entries shown only while
+   ([#12](https://github.com/mikepadiernos/opus-wb/issues/12))
+7. Open the suite's applications from `opus-wb`, with entries shown only while
    they are installed
-   ([#13](https://github.com/mikepadiernos/opus-br/issues/13))
+   ([#13](https://github.com/mikepadiernos/opus-wb/issues/13))
 8. [Match Plasma Opus Kandies](plasma-opus-kandies.md#proposed)
-   ([#14](https://github.com/mikepadiernos/opus-br/issues/14))
+   ([#14](https://github.com/mikepadiernos/opus-wb/issues/14))

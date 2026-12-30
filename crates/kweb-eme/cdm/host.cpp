@@ -1,6 +1,6 @@
 // kweb's host of a Content Decryption Module (Widevine's): the CDM's calls of its host
 // (`cdm::Host_10`) handed to Rust, and Rust's calls of the CDM. All on one thread, the
-// CDM's own (src/widevine.rs). (Opus BR's own file; the header is Chromium's.)
+// CDM's own (src/widevine.rs). (opus-wb's own file; the header is Chromium's.)
 #include "content_decryption_module.h"
 
 #include <cstring>

@@ -1,4 +1,4 @@
-//! Devices, for a page process: it has none, and no way to any. Opus BR's process opens them, and
+//! Devices, for a page process: it has none, and no way to any. opus-wb's process opens them, and
 //! sends what they give, as it is, through a line for each: the page's side of it is a source
 //! like others.
 
@@ -80,7 +80,7 @@ pub(crate) fn open(wanted: Wanted) -> Result<Track, Trouble> {
         Wanted::Device(kind, _) => *kind,
         Wanted::Screen(_) => Kind::Camera,
     };
-    let given = OPEN.ask(wanted).ok_or_else(|| unreadable(&"Opus BR does not answer"))?;
+    let given = OPEN.ask(wanted).ok_or_else(|| unreadable(&"opus-wb does not answer"))?;
     let Given { settings, caps, line } = given.map_err(|failure| match failure {
         Failure::NoDevice => Trouble::NoDevice,
         Failure::Refused => Trouble::Refused,
@@ -123,7 +123,7 @@ fn read(mut line: UnixStream, mut caps: gst::Caps, give: impl Fn(&gst::Sample, &
     }
 }
 
-/// What a call plays, for the echo canceller in Opus BR's process, if there is one.
+/// What a call plays, for the echo canceller in opus-wb's process, if there is one.
 pub(crate) fn play(id: u64, sample: &gst::Sample) {
     if CANCELS.get() != Some(true) {
         return;
@@ -137,7 +137,7 @@ pub(crate) fn play_no_more(id: u64) {
     SILENT.tell(id);
 }
 
-// ---- on Opus BR's ----
+// ---- on opus-wb's ----
 
 /// The processes whose pages the user lets have a camera, or a microphone.
 static ALLOWED: Mutex<Vec<(u64, Kind)>> = Mutex::new(Vec::new());

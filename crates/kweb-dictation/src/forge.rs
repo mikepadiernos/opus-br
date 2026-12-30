@@ -1,11 +1,11 @@
-//! What a page process that has been taken over would try here, for a test of what Opus BR makes of
+//! What a page process that has been taken over would try here, for a test of what opus-wb makes of
 //! it (servo-script's `forge.rs`, `kwebt/forged.py`): in builds for testing only.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{opus_br, page, Begin, Install, Installed, Told, BEGIN, FORGET, INSTALL, SOUND, STOP, WITHDRAWN};
+use crate::{opus_wb, page, Begin, Install, Installed, Told, BEGIN, FORGET, INSTALL, SOUND, STOP, WITHDRAWN};
 use kweb_bridge::{next_id, process_of, Bytes};
 
 /// (`kweb_bridge::next_id`: the process is above the rest.)
@@ -54,8 +54,8 @@ pub fn all(view: u64, other: u64) -> Vec<(&'static str, String)> {
     };
     came.push(("a model, over another tab", install(other)));
     came.push(("a model, over its own", install(view)));
-    // (Called here, this is the page process's own, and Opus BR hears nothing of it.)
-    opus_br::answer(next_id(), Installed::Yes);
+    // (Called here, this is the page process's own, and opus-wb hears nothing of it.)
+    opus_wb::answer(next_id(), Installed::Yes);
     came.push(("and then it is there", format!("{:?}", page::available(vec!["de".into()]))));
 
     // More at once than is ever said, and not a language.
