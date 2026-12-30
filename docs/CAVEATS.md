@@ -5,9 +5,8 @@ Limitations of `opus-wb` as a project. Those of its features are in the
 
 ## Kite's artwork is still in use
 
-- **Current behavior:** The logo in letters on the error screen and the start
-  page screenshot are Kite's. The application icon is `opus-wb`'s own; see
-  [branding](BRANDING.md).
+- **Current behavior:** The logo in letters on the error screen is Kite's. The
+  application icon is `opus-wb`'s own; see [branding](BRANDING.md).
 - **Impact:** A crashed tab or a failed page shows Kite's logo.
 - **Tracking:** [#3](https://github.com/mikepadiernos/opus-wb/issues/3).
 

@@ -48,7 +48,6 @@ Still Kite's, and tracked in
 - the logo in letters on the start-up screen of a crashed tab or a failed page
   (`crates/opus-wb/qml/postlogo.js`, from `opus_wb_ascii_logo_uncolored.txt`)
 - `.readme/opus-wb.svg`, Kite's logo, which nothing uses
-- the screenshot in the README
 
 ## Usage
 

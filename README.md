@@ -5,7 +5,7 @@ Firefox extensions. It is the browser of the Plasma Opus suite, beside the file
 manager [`opus-fm`](https://github.com/mikepadiernos/opus-fm) and the mail
 client [`opus-mc`](https://github.com/mikepadiernos/opus-mc).
 
-![The empty start page on Plasma, pictured in Kite](.readme/startpage.png)
+![Plasma Opus Web Browser on Plasma, showing its empty start page](.readme/startpage.png)
 
 > [!NOTE]
 >
