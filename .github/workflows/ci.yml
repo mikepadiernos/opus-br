@@ -103,3 +103,17 @@ jobs:
       # kweb's Servo crates, prepared. (The runner's Rust has rustfmt.)
       - name: Check the layout
         run: rustfmt --check --edition 2021 $(git ls-files 'crates/*.rs')
+
+  installer:
+    name: Installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # install.sh with stand-ins for Cargo, Qt and the desktop's tools: no build. (The
+      # runner has ShellCheck.)
+      - name: ShellCheck
+        run: shellcheck install.sh scripts/install-test.sh
+      - name: Test the installer
+        run: scripts/install-test.sh
