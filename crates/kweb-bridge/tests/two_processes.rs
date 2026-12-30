@@ -14,7 +14,7 @@ static FILE: Word<(Handed, u8, Handed)> = Word::new("file");
 static SUM: Question<Vec<u32>, u32> = Question::new("sum");
 static TWICE: Question<u32, u32> = Question::with("twice", |number| number * 2);
 static SET: Setting<SharedSet> = Setting::new("set");
-static SET_OF_OPUS: SharedSetOfOpusBr = SharedSetOfOpusBr::new(&SET);
+static SET_OF_OPUS_BR: SharedSetOfOpusBr = SharedSetOfOpusBr::new(&SET);
 static CAUGHT_UP: Order<u64> = Order::new("caught up", |mark| {
     // (Another thread than the one that hears Opus BR, as pages' are.)
     std::thread::spawn(move || {

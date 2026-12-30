@@ -333,7 +333,7 @@ fn from_a_page(link: &Arc<Link>, packet: Packet) {
 
 // ---- a page process's side ----
 
-static OPUS: OnceLock<Arc<Link>> = OnceLock::new();
+static OPUS_BR: OnceLock<Arc<Link>> = OnceLock::new();
 type Waiting = HashMap<u64, std::sync::mpsc::Sender<Packet>>;
 static WAITING: LazyLock<Mutex<Waiting>> = LazyLock::new(Default::default);
 
@@ -343,7 +343,7 @@ static MORE_DEALT_WITH: Condvar = Condvar::new();
 
 thread_local! {
     /// This is the thread that hears Opus BR.
-    static HEARS_OPUS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static HEARS_OPUS_BR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// In a page process: returns when all is known here that Opus BR had told as it said

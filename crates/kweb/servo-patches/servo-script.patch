@@ -411,7 +411,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-scr
 +}
 +
 +pub type CaptureSink = Box<dyn Fn(WebViewId, Word) + Send + Sync>;
-+static TOLD_OPUS: kweb_bridge::Word<(WebViewId, Word)> = kweb_bridge::Word::new("capture")
++static TOLD_OPUS_BR: kweb_bridge::Word<(WebViewId, Word)> = kweb_bridge::Word::new("capture")
 +    .only(|(webview, word)| match word {
 +        Word::Ask { id, .. } => {
 +            net_traits::theirs::caller_has_view_now(*webview) && kweb_bridge::is_callers(*id)
