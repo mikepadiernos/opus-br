@@ -6,3 +6,4 @@ AUDIT.md
 AUDIT17122026.md
 work.txt
 third_party/
+__pycache__/

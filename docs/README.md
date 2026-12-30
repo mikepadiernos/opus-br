@@ -87,3 +87,6 @@ useful as the code moves. If you rename something they mention, update them too.
 - [What kweb supports](kweb-engine/kweb-status.md): the kinds of `<input>` and
   every CSS property. `kweb-status/make.py`, at the repository's root, writes
   it; do not edit it by hand.
+- [Following Kite's kweb](kweb-engine/upstream.md): the Kite commit kweb was
+  last brought up to, the weekly report of what Kite has changed since, and how
+  to take a change in.
