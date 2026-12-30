@@ -50,7 +50,7 @@ the folder for its purpose, where a `README.md` is the folder's index.
 
 - [Scope and origin](philosophy/scope.md): what Opus BR is for, and the credit
   to Kite.
-- [Roadmap](ROADMAP.md): what is planned, and what is done.
+- [To do](TODO.md): what is left to do, and what is done.
 - [Caveats](CAVEATS.md): limitations of the project.
 - [Issues](https://github.com/mikepadiernos/opus-br/issues): the status of the
   work.
