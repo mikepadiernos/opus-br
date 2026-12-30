@@ -12,17 +12,17 @@ For people who use Opus BR, and for those who develop it. New here? Begin with
 
 [Organization](#organization) | [Guides](#guides) |
 [Integrations](#integrations) | [Project](#project) |
-[Development](#development) | [Reference](#reference)
+[Development](#development) | [kweb](#kweb)
 
 ## Organization
 
 ```text
 docs/
-  development/    Building, architecture, the engine kweb, plugins, performance
+  development/    Building, architecture, interface, plugins, performance
   guides/         Using the browser
   integrations/   Working with the rest of the Plasma Opus suite
-  parity/         What is supported, held against other engines
-  philosophy/     Scope, principles, and origin
+  kweb-engine/    The experimental engine kweb, and what it supports
+  philosophy/     Scope, principles, origin, and an explanation in plain words
 ```
 
 The root of `docs/` holds this index and the documents about the project as a
@@ -51,6 +51,10 @@ the folder for its purpose, where a `README.md` is the folder's index.
 - [Scope and origin](philosophy/scope.md): what Opus BR is for, and the credit
   to Kite.
 - [To do](TODO.md): what is left to do, and what is done.
+- [In plain words](philosophy/explanation.md): how Opus BR works, for readers
+  who do not write Rust, QML, or C++ every day.
+- [Feature comparison](FEATURE_COMPARISON.md): Opus BR beside Chrome and
+  Firefox.
 - [Caveats](CAVEATS.md): limitations of the project.
 - [Issues](https://github.com/mikepadiernos/opus-br/issues): the status of the
   work.
@@ -60,8 +64,6 @@ the folder for its purpose, where a `README.md` is the folder's index.
 
 - [Development guide](development/README.md): building, testing, and packaging.
   [Contributing](CONTRIBUTING.md) has the checks and conventions.
-- [In plain words](development/in-plain-words.md): the short version of these
-  pages, for readers who do not write Rust, QML, or C++ every day.
 - [Architecture](development/architecture.md): the core components, how Rust,
   C++, and QML are joined, and how the main things flow through them.
 - [Interface](development/ui.md): which file defines which window, menu, dialog,
@@ -70,17 +72,16 @@ the folder for its purpose, where a `README.md` is the folder's index.
   what they do and do not hold against.
 - [Plugins](development/plugins.md): writing, handing out, and installing native
   plugins, with a complete example.
-- [kweb](development/kweb.md): the experimental engine built on Servo, how it is
-  put together, and what is missing against QtWebEngine.
 - [Performance](development/performance.md): Kite measured against Falkon and
   Firefox in November 2026.
 
 These pages name files and functions rather than line numbers, so they stay
 useful as the code moves. If you rename something they mention, update them too.
 
-## Reference
+## kweb
 
-- [What kweb supports](parity/kweb-status.md): the kinds of `<input>` and every
-  CSS property. `parity/kweb-status/make.py` writes it; do not edit it by hand.
-- [Feature comparison](FEATURE_COMPARISON.md): Opus BR beside Chrome and
-  Firefox.
+- [kweb](kweb-engine/kweb.md): the experimental engine built on Servo, how it is
+  put together, and what is missing against QtWebEngine.
+- [What kweb supports](kweb-engine/kweb-status.md): the kinds of `<input>` and
+  every CSS property. `kweb-status/make.py`, at the repository's root, writes
+  it; do not edit it by hand.
