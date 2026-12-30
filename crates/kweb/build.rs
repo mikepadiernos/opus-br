@@ -138,7 +138,7 @@ fn make_template(page: String) -> String {
 }
 
 /// The versions of Servo and of SpiderMonkey (mozjs_sys) kweb is built with, from the
-/// workspace's Cargo.lock, for `kweb::engine_versions` (Kite's About dialog). Unknown
+/// workspace's Cargo.lock, for `kweb::engine_versions` (Opus BR's About dialog). Unknown
 /// ("?") without the lock file.
 fn engine_versions() {
     let lock = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../Cargo.lock");

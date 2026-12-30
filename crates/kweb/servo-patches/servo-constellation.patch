@@ -488,7 +488,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 -                    webrender_external_image_id_manager: state.webrender_external_image_id_manager,
 -                    wgpu_image_map: state.wgpu_image_map,
 -                };
-+                webgpu::kite::set_image_ids(state.webrender_external_image_id_manager);
++                webgpu::opus_br::set_image_ids(state.webrender_external_image_id_manager);
  
                  let broken_image_icon_data = resources::read_bytes(Resource::BrokenImageIcon);
  
@@ -751,7 +751,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +            // (A start page of the user's own has a host and no site, but an origin.)
 +            sandboxed: registered_domain_name.is_none() &&
 +                load_data.url.host().is_some() &&
-+                (load_data.url.scheme() != "kite" ||
++                (load_data.url.scheme() != "opus" ||
 +                    load_data.creation_sandboxing_flag_set.contains(
 +                        SandboxingFlagSet::SANDBOXED_ORIGIN_BROWSING_CONTEXT_FLAG,
 +                    )),
@@ -1504,7 +1504,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +                        to_page,
 +                        card: None,
 +                    };
-+                    webgpu::kite::begin(process, start);
++                    webgpu::opus_br::begin(process, start);
 +                }
 +            },
              ScriptToConstellationMessage::TitleChanged(pipeline, title) => {
@@ -1571,7 +1571,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        )
 +    }
 +
-+    /// (kweb) The page process for these pages, and what it asks Kite through.
++    /// (kweb) The page process for these pages, and what it asks Opus BR through.
 +    #[cfg(feature = "multiprocess")]
 +    pub(crate) fn doors_of(
 +        &mut self,
@@ -1636,7 +1636,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +            return Err(());
 +        };
 +        // (kweb) That the origin is the process's own is checked already (`gate.rs`), and in
-+        // Kite's own process script is what checks. This went by the address the load had
++        // Opus BR's own process script is what checks. This went by the address the load had
 +        // begun with, and refused those that were sent on from another site, and
 +        // `about:blank`, which has its creator's origin.
 +        if pipeline.event_loop.page_process.is_some() ||
@@ -2058,7 +2058,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 -                }
 -            }
 -        }
-+        webgpu::kite::end_all();
++        webgpu::opus_br::end_all();
  
          debug!("Exiting GLPlayer thread.");
          WindowGLContext::get().exit();
@@ -4018,7 +4018,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +//! (kweb) What a page process may say.
 +//!
 +//! Servo hands every script thread the same senders, and does as whoever holds one asks. A
-+//! page process gets senders of its own instead, its [`Doors`], so that Kite knows who asks;
++//! page process gets senders of its own instead, its [`Doors`], so that Opus BR knows who asks;
 +//! and what it asks for is checked by whose the process is, not by what it says of itself.
 +//! Script checks the same things for well-behaved pages, so nothing here is ever refused to
 +//! one of those: what is refused is logged as an error (`KWEB_GATE=log` lets it through).
@@ -4291,7 +4291,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +                    Err("end the font service".into())
 +                },
 +                // Numbers for the page's own fonts. (Those of the system's are for everybody,
-+                // and nobody's: Kite gives them to the painter itself.)
++                // and nobody's: Opus BR gives them to the painter itself.)
 +                SystemFontServiceMessage::GetFontKey(_, answer) => {
 +                    let noted = seen(answer.clone(), move |key: &FontKey| {
 +                        theirs::things_are(process, Thing::Font, [number_of_font(*key)]);
@@ -4371,7 +4371,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +}
 +
 +/// Those of a process who tell how much memory it has, by names of its own. (The memory
-+/// profiler ends all of Kite over a name it has already, or has not.)
++/// profiler ends all of Opus BR over a name it has already, or has not.)
 +struct Reporters {
 +    process: u64,
 +    names: HashSet<String>,
@@ -4469,10 +4469,10 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +    unless(!theirs::has_view(process, packed_view(id)), "speak for another tab")
 +}
 +
-+/// The address of Kite's that a start page's search box goes to, in a file of the user's own as
-+/// well. (From there it leads to the web only: Kite sees to that.)
++/// The address of Opus BR's that a start page's search box goes to, in a file of the user's own as
++/// well. (From there it leads to the web only: Opus BR sees to that.)
 +fn is_search(url: &ServoUrl) -> bool {
-+    url.scheme() == "kite" && url.path() == "search"
++    url.scheme() == "opus" && url.path() == "search"
 +}
 +
 +/// An address a document may say it has. (What has no site is told apart by its scheme.)
@@ -4657,7 +4657,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +            ClientStorageThreadMessage::Persisted { origin, .. } |
 +            ClientStorageThreadMessage::Persist { origin, .. } |
 +            ClientStorageThreadMessage::Estimate { origin, .. } => own_origin(&site, origin),
-+            // (What asks for these is Kite's own: the storage threads.)
++            // (What asks for these is Opus BR's own: the storage threads.)
 +            ClientStorageThreadMessage::CreateDatabase { .. } |
 +            ClientStorageThreadMessage::DeleteDatabase { .. } |
 +            ClientStorageThreadMessage::Databases { .. } |
@@ -4882,7 +4882,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        EmbedderMsg::StopGeolocationWatch(watch) => own_view(process, watch.webview_id),
 +        EmbedderMsg::GetSelectedBluetoothDevice(..) |
 +        EmbedderMsg::OnDevtoolsStarted(..) |
-+        EmbedderMsg::RequestDevtoolsConnection(_) => Err("ask Kite that".into()),
++        EmbedderMsg::RequestDevtoolsConnection(_) => Err("ask Opus BR that".into()),
 +    }
 +}
 +
@@ -4986,7 +4986,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +            pipeline_id: id, ..
 +        } => own_page(process, *id),
 +        PaintMessage::PipelineExited(_, id, from) => {
-+            unless(*from != PipelineExitSource::Script, "say that in Kite's place")?;
++            unless(*from != PipelineExitSource::Script, "say that in Opus BR's place")?;
 +            has_gone(process, *id)
 +        },
 +        PaintMessage::SendInitialTransaction(_, id) |
@@ -5222,7 +5222,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +                let own = self.pipelines.get(&page).map(|page| page.browsing_context_id);
 +                unless(
 +                    kept.is_none() || kept != own,
-+                    "begin a load Kite did not give it",
++                    "begin a load Opus BR did not give it",
 +                )?;
 +                return self.knows_page_around(whose, view, load);
 +            }
@@ -5354,7 +5354,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +                unless(
 +                    self.pipelines.contains_key(&info.new_pipeline_id) ||
 +                        !theirs::made(process, info.new_pipeline_id.namespace_id.0),
-+                    "have a page Kite did not give it",
++                    "have a page Opus BR did not give it",
 +                )?;
 +                self.own_frame(process, info.browsing_context_id)?;
 +                if let Said::ScriptLoadedURLInIFrame(_) = said &&
@@ -5363,7 +5363,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +                    let kept = self.kept_loads.get(&number);
 +                    unless(
 +                        kept.is_none_or(|kept| kept.frame != info.browsing_context_id),
-+                        "begin a load Kite did not give it",
++                        "begin a load Opus BR did not give it",
 +                    )?;
 +                    return self.knows_page_around(whose, view, &frame.load_data);
 +                }
@@ -5434,7 +5434,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        match &load.load_origin {
 +            LoadOrigin::Script(origin) => own_origin(whose, origin.immutable())?,
 +            LoadOrigin::Constellation | LoadOrigin::WebDriver => {
-+                return Err("load something in Kite's name".into());
++                return Err("load something in Opus BR's name".into());
 +            },
 +        }
 +        if let Some(creator) = load.creator_pipeline_id {
@@ -5457,7 +5457,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        // `mailto:` say, is for the browser to ask about.)
 +        if matches!(
 +            load.url.scheme(),
-+            "file" | "view-source" | "resource" | "chrome" | "kite" | "kweb-pdfjs" | "kweb-svgobject"
++            "file" | "view-source" | "resource" | "chrome" | "opus" | "kweb-pdfjs" | "kweb-svgobject"
 +        ) && !(whose.site == "file:" && is_search(&load.url))
 +        {
 +            own_address(whose, &load.url)?;
@@ -5470,7 +5470,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        if let Some(page) = &load.kweb_page_origin &&
 +            !is_theirs(whose, page)
 +        {
-+            // What the page around the frames is, Kite knows itself.
++            // What the page around the frames is, Opus BR knows itself.
 +            let known = self
 +                .browsing_contexts
 +                .get(&view.into())
@@ -5672,7 +5672,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        let frames = &self.browsing_contexts;
 +        self.kept_loads
 +            .retain(|_, kept| frames.contains_key(&kept.frame));
-+        // (A page that doesn't go, however often it is sent, doesn't fill Kite's memory.)
++        // (A page that doesn't go, however often it is sent, doesn't fill Opus BR's memory.)
 +        if self
 +            .kept_loads
 +            .values()
@@ -5734,7 +5734,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        // frames, for which the whole of the program's debug information is read and
 +        // kept: none in a release, a quarter of a gigabyte in a build with line tables,
 +        // more with all of it. The embedder's own panic hook writes one where it is
-+        // wanted (Kite's crash report), and lets go of what naming it took.
++        // wanted (Opus BR's crash report), and lets go of what naming it took.
          Level::Error if thread::panicking() => Some(LogEntry::Panic(
              format!("{}", record.args()),
 -            format!("{:?}", Backtrace::new()),
@@ -5849,7 +5849,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +struct PageProcess {
 +    number: u64,
 +    feed: Arc<Feed>,
-+    /// What its event loops ask Kite through.
++    /// What its event loops ask Opus BR through.
 +    doors: Doors,
 +}
 +
@@ -5860,7 +5860,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +
 +impl PageProcesses {
 +    pub fn new(ended: Sender<Ended>) -> Self {
-+        // (Kite's threads answer all of them: one that does not read its answers is not waited for.)
++        // (Opus BR's threads answer all of them: one that does not read its answers is not waited for.)
 +        ipc_channel::set_patience(PATIENCE, kweb_bridge::end_stuck);
 +        Self {
 +            processes: HashMap::new(),
@@ -5869,7 +5869,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +    }
 +
 +    /// The number of the process for a site, which is started if there is none, and waits for
-+    /// something to do; and what it asks Kite through. (Whoever made that keeps it here.)
++    /// something to do; and what it asks Opus BR through. (Whoever made that keeps it here.)
 +    pub fn ready(
 +        &mut self,
 +        whose: &Whose,
@@ -5971,7 +5971,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +fn run(feed: &Feed, door: kweb_bridge::Door, whose: &Whose) -> std::io::Result<()> {
 +    let (server, token) = IpcOneShotServer::<IpcSender<UnprivilegedContent>>::new()
 +        .map_err(std::io::Error::other)?;
-+    let mut command = kweb_bridge::this_program("kite-page");
++    let mut command = kweb_bridge::this_program("opus-br-page");
 +    command.args(["--content-process", &token]);
 +    door.hand_to(&mut command);
 +    let child = command.spawn()?;
@@ -6856,7 +6856,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
  }
 +
 +/// kweb, for following what a tab's history does (KWEB_NAV_TRACE=<file>, never set by
-+/// Kite): a line appended to that file, after the time of day (UTC) and `who`. The
++/// Opus BR): a line appended to that file, after the time of day (UTC) and `who`. The
 +/// script side writes to the same file (`script_execution::kweb_nav_trace`).
 +pub(crate) fn kweb_nav_trace(who: &str, args: std::fmt::Arguments) {
 +    use std::io::Write;

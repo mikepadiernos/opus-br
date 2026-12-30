@@ -1,44 +1,33 @@
 <p align="center">
-  <img src=".readme/kite.svg" alt="Kite logo" width="120">
+  <img src=".readme/opus-br.svg" alt="Logo, taken over from Kite" width="120">
 </p>
 
-# Kite
+# Plasma Opus Browser
 
-A KDE web browser written in Rust, modelled on [Falkon](https://invent.kde.org/network/falkon),
-with **native support for Firefox WebExtensions** installed straight from
-[addons.mozilla.org](https://addons.mozilla.org).
+Plasma Opus Browser (`opus-br`, Opus BR for short) is a KDE web browser written in Rust, modelled on
+[Falkon](https://invent.kde.org/network/falkon), with **native support for Firefox WebExtensions**
+installed straight from [addons.mozilla.org](https://addons.mozilla.org).
 
 <p align="center">
-  <img src=".readme/startpage.png" alt="Kite on Plasma, showing its empty start page" width="900">
+  <img src=".readme/startpage.png" alt="Kite, which Opus BR is based on, showing its empty start page on Plasma" width="900">
 </p>
 
-How Kite compares with Chrome and Firefox: [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md).
+How Opus BR compares with Chrome and Firefox: [FEATURE_COMPARISON.md](FEATURE_COMPARISON.md).
+
+## Credits
+
+Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15 by
+[n4n0GH](https://github.com/n4n0GH) and the Kite contributors, who wrote the browser and its engine,
+kweb. Many thanks to them. Opus BR is developed independently: please report its problems
+[here](https://github.com/mikepadiernos/opus-br/issues), not to Kite. It keeps Kite's license,
+[GPL-3.0-or-later](LICENSE).
+
+It has an application ID, a command, a data folder and wallet entries of its own, so it can be
+installed beside Kite and leaves Kite's data alone. Nothing is taken over from a Kite profile by itself.
 
 ## Installing
 
-```sh
-flatpak install --user https://n4n0gh.github.io/Kite/kite.flatpakref
-```
-
-or open <https://n4n0gh.github.io/Kite/> and choose *Install Kite*. Installed this way, Kite is updated
-together with your other applications. Each [release](https://github.com/n4n0GH/Kite/releases) also
-carries `kite.flatpak` as a single file to download, which updates from the same place, and an
-AppImage that needs no Flatpak (see [AppImage](#appimage) below). Each keeps its profiles apart: the
-Flatpak's are in `~/.var/app/io.github.n4n0gh.kite/data/kite`, the AppImage's in `~/.local/share/kite`.
-
-Discover and other software centres show Kite's icon and what an update changes when the repository is
-one they list. An install from before that was arranged (December 2026), or from the `kite.flatpak`
-file, has it as `kite-origin`, which they pass over: `flatpak remote-modify --user --enumerate kite-origin`
-changes that (without `--user` for a system-wide install).
-
-Inside Flatpak's sandbox, a few things are off unless you allow them with Flatseal or `flatpak override`:
-native messaging hosts (KeePassXC's, say), importing from other browsers' profiles, Web MIDI
-(`--device=all`), and placing the picture-in-picture window on Wayland (`--talk-name=org.kde.KWin`).
-
-The sandbox can't load the application styles installed on your system, only its own: Breeze and Hello
-(built in). With any other style, the Flatpak draws with Breeze. It may read your Kvantum theme, for
-when Flathub's Kvantum style (`org.kde.KStyle.Kvantum`) is built for the KDE 6.11 runtime Kite uses;
-in December 2026 it goes up to 6.10.
+There is no release yet: [build it](#building) from source.
 
 ## Features
 
@@ -47,11 +36,11 @@ in December 2026 it goes up to 6.10.
   tabs' icons and open over the page while the pointer is on it); pinned tabs, scroll arrows and
   wheel scrolling, drag to reorder, links/images/text dropped on the bar open in new tabs.
   A tab opened from a link goes beside the tab it came from, and closing it goes back there;
-  the tabs are Kite's own or drawn by the application style (Settings → Tabs).
-* **kweb, Kite's own web engine (experimental, off by default):** built in Rust on
+  the tabs are Opus BR's own or drawn by the application style (Settings → Tabs).
+* **kweb, Opus BR's own web engine (experimental, off by default):** built in Rust on
   [Servo](https://servo.org), beside QtWebEngine. Turned on in Settings → Web Engine, or for one tab
   from the command palette ("Switch this tab's engine"); the address bar shows which engine has the
-  page. Each site's pages run in a sandboxed process of their own. It takes Kite's settings, content
+  page. Each site's pages run in a sandboxed process of their own. It takes Opus BR's settings, content
   blocking, extensions (those that block requests, such as uBlock Origin, too), plugins, private
   windows and containers, saved logins, printing, spell checking and permission questions, shows
   protected video (Widevine) and does calls (WebRTC), turns speech into text on this computer, can
@@ -80,7 +69,7 @@ in December 2026 it goes up to 6.10.
   let go; with it go its group or, in a tree, the tabs under it. Or "Move to New Window" in its menu.
 * **Toolbar and menus:** customizable toolbar, optional classic menu bar (Alt shows it),
   bookmarks toolbar, an extensions panel with pin/unpin.
-* **Keyboard shortcuts:** every Kite action can get its own keys (Settings → Shortcuts),
+* **Keyboard shortcuts:** every Opus BR action can get its own keys (Settings → Shortcuts),
   with conflict warnings and reset to the defaults. Extensions keep the keys they declare.
 * **Printing:** the system's print dialog (printer, paper, margins, copies, pages, duplex), with
   the page laid out for the paper chosen and sent to CUPS as a PDF; also from pages' own print
@@ -90,7 +79,7 @@ in December 2026 it goes up to 6.10.
   split view, to open beside what is open or switch to (Sessions menu, or the command palette).
   A tab's menu sends it, or the tabs selected, to a saved session or a new one, and a group's
   menu the whole group: they close here and open again with that session.
-* **Plugins:** optional features built into Kite, off until you want them (Settings → Plugins, or
+* **Plugins:** optional features built into Opus BR, off until you want them (Settings → Plugins, or
   the command palette). So far: mouse gestures, with the button to choose and strokes of your own to record; and Vim keys,
   to scroll, follow links by typing their labels, open addresses and handle tabs from the keyboard;
   and Video Download, a button in the address bar on YouTube videos and on posts on X (Twitter) that saves the videos with
@@ -105,13 +94,13 @@ in December 2026 it goes up to 6.10.
   (about 550,000 sites, updated by themselves), holds Google, YouTube, Bing, DuckDuckGo and Ecosia to
   safe search that can't be switched off, and can't install extensions or plugins, change settings,
   open private windows or delete history unless allowed. Leaving it for another profile takes the
-  parent password. Set in Settings → Parental Controls; it works inside Kite, and a child's own
+  parent password. Set in Settings → Parental Controls; it works inside Opus BR, and a child's own
   system account is what holds beyond that ([docs/parental-controls.md](docs/parental-controls.md)).
 * **Plasma Integration:** control what's playing with Plasma's media controls and media
   keys (MPRIS), follow, pause and open downloads in the notification area, find tabs,
   bookmarks and history from KRunner, share with KDE's share menu (the Web Share API), and
   send pages and links to devices with KDE Connect. Private windows are left out by default.
-  KRunner needs restarting once to find Kite (`systemctl --user restart plasma-krunner`), and
+  KRunner needs restarting once to find Opus BR (`systemctl --user restart plasma-krunner`), and
   the application launcher a new login.
 * **Picture-in-picture:** a page's video in a small window above others (address bar
   button, the video's context menu or Ctrl+Shift+]). In kweb the window has the video alone,
@@ -127,7 +116,7 @@ in December 2026 it goes up to 6.10.
   tab can't be unloaded) and `tabs.discard()`. A tab kweb shows comes back without its
   back/forward history and scroll position.
 * **Home and new tab page:** an address or a local HTML file, used in place or kept as a copy
-  in the profile (`kite:startpage/…`); saving the file reloads it.
+  in the profile (`opus:startpage/…`); saving the file reloads it.
 * **Settings search:** a field above the Settings sidebar (Ctrl+F) narrows the pages to those
   that mention what you type and opens one at the first match; the command palette finds the
   same settings.
@@ -159,10 +148,10 @@ in December 2026 it goes up to 6.10.
   the key in KDE Wallet, and each profile has a cache of its own.
 * **Dangerous-site warnings (opt-in, off by default):** pages and downloads checked against
   Google Safe Browsing (with your own API key; only hash prefixes leave the computer) or the
-  open malware-filter phishing/URLhaus lists (checked entirely locally). With `kite --debug`, the
+  open malware-filter phishing/URLhaus lists (checked entirely locally). With `opus-br --debug`, the
   stored entries can be browsed and an address's check explained (Settings → Browsing).
 * **Content blocking:** built in, without an extension's memory: Brave's engine with EasyList,
-  EasyPrivacy and uBlock Origin's lists and scriptlets (`crates/kite-core/resources/`, GPLv3, from
+  EasyPrivacy and uBlock Origin's lists and scriptlets (`crates/opus-br-core/resources/`, GPLv3, from
   [uBlock Origin](https://github.com/gorhill/uBlock); `packaging/update-adblock-resources.py` refreshes
   them). Paused while an extension such as uBlock Origin does the blocking.
 * **Passwords:** see below.
@@ -186,12 +175,12 @@ in December 2026 it goes up to 6.10.
   copies the report, and hides a game of Zork I (Settings → Appearance → Errors turns it off for the
   plain message).
   *Copy Report* there (or Ctrl+C), and *Copy Details* on the certificate warning, put a report
-  for whoever looks into it on the clipboard: what failed, Kite's version, the engines and the
-  system, what the page's console and Kite's log said last, and after a crash where it was.
+  for whoever looks into it on the clipboard: what failed, Opus BR's version, the engines and the
+  system, what the page's console and Opus BR's log said last, and after a crash where it was.
 * **Crash reports:** a log of warnings and errors and a report of the last crash, kept on the
-  computer (`~/.local/share/kite/logs/<profile>/`) and shown after a crash, with the system's
+  computer (`~/.local/share/opus-br/logs/<profile>/`) and shown after a crash, with the system's
   backtrace from `coredumpctl` where there is one. Once a private window has been opened, every
-  address in both is scrambled until Kite is closed, ordinary windows' too: much of what the
+  address in both is scrambled until Opus BR is closed, ordinary windows' too: much of what the
   engines log can't be told to be of one window.
 * **Desktop:** Kirigami/Breeze UI following the KDE colour scheme and icon theme, KDE
   notifications, Chromium's overlay scrollbars shown when the pointer nears the edge, Screen
@@ -203,28 +192,28 @@ in December 2026 it goes up to 6.10.
 ## Building
 
 Requirements: Rust (rustup), Qt ≥ 6.9 with QtWebEngine (Core + Quick runtime), Kirigami (KF6),
-qqc2-desktop-style. QtWebEngineQuick *development* headers are optional. For kweb (Kite's own engine,
+qqc2-desktop-style. QtWebEngineQuick *development* headers are optional. For kweb (Opus BR's own engine,
 built by default): clang, cmake, Python, gperf and GStreamer's development files.
 
 ```sh
 crates/kweb/servo-patches/prepare.sh      # once: kweb's Servo crates, pdf.js, parakeet.cpp (docs/kweb.md, Building)
 cargo build --release
-./target/release/kite [URL...]            # --profile NAME, --private, --debug
-cargo test --workspace && node --test crates/kite-core/src/webext/js/*.test.js crates/kite/qml/*.test.js crates/kite/plugins/*/*.test.js
+./target/release/opus-br [URL...]            # --profile NAME, --private, --debug
+cargo test --workspace && node --test crates/opus-br-core/src/webext/js/*.test.js crates/opus-br/qml/*.test.js crates/opus-br/plugins/*/*.test.js
 ```
 
 Developer tools:
 
 ```sh
-cargo run -p kite-core --example amo-install -- darkreader          # install an add-on headlessly
-cargo run -p kite-core --example dnr-check -- <ext-dir> <url>       # evaluate DNR rulesets
+cargo run -p opus-br-core --example amo-install -- darkreader          # install an add-on headlessly
+cargo run -p opus-br-core --example dnr-check -- <ext-dir> <url>       # evaluate DNR rulesets
 ```
 
 ### AppImage
 
 ```sh
-packaging/appimage/build-appimage.sh            # release build + bundle → dist/Kite-<version>-<arch>.AppImage
-packaging/appimage/build-appimage.sh --no-build # bundle the existing target/release/kite
+packaging/appimage/build-appimage.sh            # release build + bundle → dist/opus-br-<version>-<arch>.AppImage
+packaging/appimage/build-appimage.sh --no-build # bundle the existing target/release/opus-br
 packaging/appimage/build-appimage.sh --pgo      # built with a profile, as the releases are: twice as long to build, a little faster
 ```
 
@@ -232,12 +221,12 @@ The script first asks what to do with the result: keep it as a standalone file i
 it for your user, without root. `--standalone` and `--install` answer in advance, and without a
 terminal it stays standalone.
 
-Installing copies the AppImage to `~/.local/bin/kite` (`KITE_INSTALL_PATH` picks another path) and adds
-`~/.local/share/applications/io.github.n4n0gh.kite.desktop` and
-`~/.local/share/icons/hicolor/scalable/apps/io.github.n4n0gh.kite.svg`. Kite is then in the application menu,
+Installing copies the AppImage to `~/.local/bin/opus-br` (`OPUS_BR_INSTALL_PATH` picks another path) and adds
+`~/.local/share/applications/io.github.mikepadiernos.opus-br.desktop` and
+`~/.local/share/icons/hicolor/scalable/apps/io.github.mikepadiernos.opus-br.svg`. Opus BR is then in the application menu,
 and can be chosen as the default browser in the system settings. To uninstall, delete those three files.
 
-If a Kite AppImage is already installed, the choice is to update it instead: it's looked for in
+If an Opus BR AppImage is already installed, the choice is to update it instead: it's looked for in
 `~/.local/bin`, `~/bin`, `~/Applications`, `~/AppImages` and `~/.appimages`, and through your desktop
 files, so one integrated by AppImageLauncher is found. Each one is replaced where it is, keeping its
 file name, even if that has the old version in it. Copies elsewhere, like the ones in `dist/`, are left alone.
@@ -245,10 +234,10 @@ file name, even if that has the old version in it. Copies elsewhere, like the on
 To install an AppImage you already have, without building:
 
 ```sh
-packaging/appimage/install-appimage.sh dist/Kite-<version>-<arch>.AppImage
+packaging/appimage/install-appimage.sh dist/opus-br-<version>-<arch>.AppImage
 ```
 
-Bundles Qt, QtWebEngine and the KDE QML modules Kite uses (including the `org.kde.desktop` style,
+Bundles Qt, QtWebEngine and the KDE QML modules Opus BR uses (including the `org.kde.desktop` style,
 Kirigami's desktop platform plugin and the Wayland client plugins) with
 [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) and linuxdeploy-plugin-qt. Both are
 downloaded into `target/appimage-tools` on first use; set `LINUXDEPLOY` / `LINUXDEPLOY_PLUGIN_QT`
@@ -258,20 +247,20 @@ leaves it out.
 
 The AppImage says where a newer one is found (`gh-releases-zsync`, this project's newest release on
 GitHub, pre-releases included), so [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate)
-and similar tools can update it. They fetch it through `dist/Kite-<version>-<arch>.AppImage.zsync`,
+and similar tools can update it. They fetch it through `dist/opus-br-<version>-<arch>.AppImage.zsync`,
 which the build writes and a release has to carry beside the AppImage. `LDAI_UPDATE_INFORMATION` sets
 another place, and leaves it out when empty.
 
 The AppImage also carries the build system's glibc and what's tied to it, in `usr/glibc`, and runs on
 those on systems with an older glibc. Everywhere else it uses the system's, as its graphics drivers
-can need a newer one. Graphics, X11 and sound libraries always come from the system. `KITE_OWN_GLIBC=1`
+can need a newer one. Graphics, X11 and sound libraries always come from the system. `OPUS_BR_OWN_GLIBC=1`
 or `0` forces either way, for testing.
 
 An AppImage needs FUSE to open itself. Where there is none (it says "Cannot mount AppImage"), it can
 run unpacked instead:
 
 ```sh
-APPIMAGE_EXTRACT_AND_RUN=1 ./Kite-<version>-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./opus-br-<version>-x86_64.AppImage
 ```
 
 The unpacked files, some 900 MB, stay in `/tmp`, or where `TMPDIR` says, for the next start.
@@ -279,11 +268,11 @@ The unpacked files, some 900 MB, stay in `/tmp`, or where `TMPDIR` says, for the
 ### Flatpak
 
 ```sh
-flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak flatpak/io.github.n4n0gh.kite.yml
-flatpak run io.github.n4n0gh.kite
+flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak flatpak/io.github.mikepadiernos.opus-br.yml
+flatpak run io.github.mikepadiernos.opus-br
 ```
 
-The manifest, `flatpak/io.github.n4n0gh.kite.yml`, builds on the KDE runtime and Flathub's QtWebEngine base app
+The manifest, `flatpak/io.github.mikepadiernos.opus-br.yml`, builds on the KDE runtime and Flathub's QtWebEngine base app
 (the runtime has no QtWebEngine of its own), with Rust from the SDK's extension. The build is offline:
 `flatpak/cargo-sources.json` lists every crate, and has to be made again after `Cargo.lock` changes,
 with `flatpak/update-cargo-sources.py`. yt-dlp, for the Video Download plugin, is bundled, as nothing
@@ -291,7 +280,7 @@ outside the sandbox can be run. The Hello application style is built in, pinned 
 `flatpak/update-hello.py` moves it to Hello's latest.
 
 Publishing a release on GitHub runs `.github/workflows/flatpak.yml`: it builds the Flatpak, attaches
-`kite.flatpak` to the release, and publishes the repository that installed copies update from to
+`opus-br.flatpak` to the release, and publishes the repository that installed copies update from to
 GitHub Pages, with `flatpak/make-site.sh`. The repository is signed when the secret
 `FLATPAK_GPG_PRIVATE_KEY` holds a GPG private key.
 
@@ -303,7 +292,7 @@ of each kind of thing in the result, starts it, and keeps a list of the AppImage
 of the run, for comparing one build with another.
 
 Every push to master and every pull request runs `.github/workflows/ci.yml`: the test command above in
-the same Tumbleweed container, rustfmt on Kite's Rust code (`rustfmt.toml`), and `cargo audit`, which
+the same Tumbleweed container, rustfmt on Opus BR's Rust code (`rustfmt.toml`), and `cargo audit`, which
 checks `Cargo.lock` against RustSec's advisories (also weekly, as advisories come out without a push).
 
 ## Architecture
@@ -311,10 +300,10 @@ checks `Cargo.lock` against RustSec's advisories (also weekly, as advisories com
 Developer documentation is in [docs/](docs/README.md): the architecture in detail, where each part
 of the interface is defined, and how to write and install native plugins, with an example. For a
 short version that doesn't expect you to know Rust or QML, start with
-[Kite in plain words](docs/in-plain-words.md).
+[Opus BR in plain words](docs/in-plain-words.md).
 
 ```
-crates/kite-core   pure Rust, unit-tested, no Qt
+crates/opus-br-core   pure Rust, unit-tested, no Qt
   history, bookmarks (Falkon bookmarks.json format), browsedata.db (Falkon schema),
   sessions, search engines + location-bar logic, site settings, downloads, settings,
   adblock (Brave's engine, EasyList/EasyPrivacy, cached compiled engine),
@@ -324,14 +313,14 @@ crates/kite-core   pure Rust, unit-tested, no Qt
   webext/  amo (AMO API client, sha256-verified downloads), xpi, registry,
            manifest (MV2+MV3), i18n, match patterns, storage, dnr,
            runtime (the WebExtension API backend), scripts + js/ (browser.* API)
-crates/kite-bus    the way to the D-Bus buses, also through the bus proxies of older Flatpaks
-crates/kite        the application
+crates/opus-br-bus    the way to the D-Bus buses, also through the bus proxies of older Flatpaks
+crates/opus-br        the application
   src/  cxx-qt QML singletons `Browser` and `Extensions`, C ABI for the glue
-  cpp/  thin C++: QtWebEngine init, moz-extension:/kite: scheme handlers,
+  cpp/  thin C++: QtWebEngine init, moz-extension:/opus-br: scheme handlers,
         request interceptor, cookie store hooks and filter, DNS over HTTPS,
         input filter (menu bar on Alt, drags over the window, scrollbar reveal)
   src/js/  page scripts (Screen Wake Lock and Web MIDI shims, scrollbar styling, fingerprint protection)
-  icons/   Kite's own icons (a fallback icon theme in the resources)
+  icons/   Opus BR's own icons (a fallback icon theme in the resources)
   qml/  UI: windows, tabs and tab groups, split view, location bar, menus, library,
         downloads, preferences, extensions window (Kirigami / Breeze)
 ```
@@ -339,7 +328,7 @@ crates/kite        the application
 ### How WebExtensions work
 
 QtWebEngine's built-in Chromium extension support only covers a handful of APIs
-(no `tabs`, `windows`, `menus`, `browserAction`, …), so Kite implements the
+(no `tabs`, `windows`, `menus`, `browserAction`, …), so Opus BR implements the
 platform itself, with Firefox semantics:
 
 * Extensions are served from `moz-extension://<random-uuid>/`; HTML pages get the
@@ -377,7 +366,7 @@ redirects), **Vimium** (content scripts in every frame), **Firefox Multi-Account
 ## Password manager
 
 Port of Falkon's AutoFill: login forms are detected (including script-driven
-and late-rendered ones) in the privileged bridge world, Kite offers to save or
+and late-rendered ones) in the privileged bridge world, Opus BR offers to save or
 update, and fills saved logins automatically or from the key icon in the
 location bar. HTTP authentication can be remembered too.
 
@@ -389,11 +378,11 @@ location bar. HTTP authentication can be remembered too.
   (Falkon-compatible; the default only without a wallet). Switching storage moves
   saved logins along.
 * **Cookies on disk:** sealed (Settings → Privacy → Cookies, on by default), with a
-  random key kept in KDE Wallet (folder `Kite`, "Kite Safe Storage"), as Chrome on
+  random key kept in KDE Wallet (folder `Opus BR`, "Opus BR Safe Storage"), as Chrome on
   Linux keeps its own: a copy of the profile logs no one in without the wallet. In
-  both engines; QtWebEngine keeps cookies in memory and Kite writes them, kweb seals
+  both engines; QtWebEngine keeps cookies in memory and Opus BR writes them, kweb seals
   its cookie jar and HTTP-auth cache. Like Chrome's, it doesn't stop a program run by
-  the user, which can ask the open wallet as Kite does.
+  the user, which can ask the open wallet as Opus BR does.
 * **Password generator:** sign-up and change-password fields offer a strong random
   password (length and symbols configurable; look-alike characters left out), filled
   into the confirmation field too; also in the login editor.
@@ -408,7 +397,7 @@ form, including country drop-downs. Addresses typed into submitted forms can be
 saved or update an existing entry; never from private windows.
 
 * **Storage:** each entry sealed whole with XChaCha20-Poly1305 in `browsedata.db`;
-  the random key is kept in KDE Wallet (folder `Kite`) or, without KDE Wallet, in an
+  the random key is kept in KDE Wallet (folder `Opus BR`) or, without KDE Wallet, in an
   owner-only `formfill.key` file in the profile.
 * **Safety:** credentials are only released for the host of the tab's actual URL
   (taken from the view, never from page JavaScript), only to http(s) pages, never
@@ -417,7 +406,7 @@ saved or update an existing entry; never from private windows.
   reports it). Logins fill by themselves only in frames of the page's site; for another site's
   frame, which could be hidden or misleading, they wait to be picked from the key menu, which
   names that site.
-* **In kweb's pages:** Kite's scripts are not walled off from the page there, so none of them is given
+* **In kweb's pages:** Opus BR's scripts are not walled off from the page there, so none of them is given
   a login or an address: they say which fields there are, and the engine fills in those that can be seen.
 * **Import/export:** Firefox/Chrome/Bitwarden CSV and Falkon XML; exports are 0600.
 
@@ -437,12 +426,12 @@ kept out of screenshots and screen recordings, as the title bar's "Hide from Scr
 ## Reader view
 
 The page's article is extracted with Mozilla's
-[Readability](https://github.com/mozilla/readability) (`crates/kite/plugins/reader-view/readability/`,
-Apache-2.0) in an isolated world, and shown at a `kite:reader` address, one step in the tab's
+[Readability](https://github.com/mozilla/readability) (`crates/opus-br/plugins/reader-view/readability/`,
+Apache-2.0) in an isolated world, and shown at an `opus:reader` address, one step in the tab's
 history. The address bar, bookmarks, the saved session and extensions go on seeing the page's
 own address; a restored session reopens the page itself.
 
-* **Safety:** `kite:` is a privileged origin, so the article is sanitised in Rust (ammonia, with
+* **Safety:** `opus:` is a privileged origin, so the article is sanitised in Rust (ammonia, with
   an allow list: no scripts, styles, frames or forms; links and images on the web only), and the
   page's Content-Security-Policy forbids scripts as well. Articles stay in memory under random
   ids, so a web page can't link to one and pass it off as another site's.
@@ -451,22 +440,22 @@ own address; a restored session reopens the page itself.
 
 ## First launch
 
-A new profile starts on `kite:welcome`. It offers to import bookmarks from another browser on the
+A new profile starts on `opus:welcome`. It offers to import bookmarks from another browser on the
 computer, lets you choose a search engine (DuckDuckGo, Google, Startpage or Ecosia), then asks how
-private Kite should be, from Low to Extreme with High as the default. Each level only sets ordinary
+private Opus BR should be, from Low to Extreme with High as the default. Each level only sets ordinary
 settings, which can all be changed later in Settings; from High up, the search engines' addresses
-also lose the parameters that tell them a search comes from Kite (`t=kite`, `client=kite`). Starting to browse
+also lose the parameters that tell them a search comes from Opus BR (`t=opus-br`, `client=opus-br`). Starting to browse
 before it's finished skips it with the default level. Quitting halfway brings it back next time,
-and it can be opened again at `kite:welcome`. Profiles from before 0.8.0 don't get it.
+and it can be opened again at `opus:welcome`. Profiles from before 0.8.0 don't get it.
 
 ## Advanced settings
 
-`kite:config` lists every setting and lets you change it, including those Settings has no control for
+`opus:config` lists every setting and lets you change it, including those Settings has no control for
 (like Firefox's `about:config`). Nothing checks that a value makes sense, so the page warns you first. If
-Kite stops working, `kite --factory` saves your settings to a file in the profile and starts with the
+Opus BR stops working, `opus-br --factory` saves your settings to a file in the profile and starts with the
 defaults. To bring them back, import that file in Settings → General. Bookmarks, logins and
-extensions aren't touched. `kite --no-plugins` runs no plugins for a session, to rule them out.
-`kite --debug` shows tools for looking into Kite: for now, the lists Dangerous Sites checks
+extensions aren't touched. `opus-br --no-plugins` runs no plugins for a session, to rule them out.
+`opus-br --debug` shows tools for looking into Opus BR: for now, the lists Dangerous Sites checks
 against.
 
 ## Known limitations
@@ -477,23 +466,23 @@ against.
   `onBeforeSendHeaders`/`onHeadersReceived` listeners aren't applied.
 * `webRequest.filterResponseData`, `runtime.getBackgroundPage`, `find`, `dns`, `tabGroups` and
   themes are not implemented.
-* The containers (`contextualIdentities`) API works on Kite's own container tabs, in Kite's
+* The containers (`contextualIdentities`) API works on Opus BR's own container tabs, in Opus BR's
   colours; the icons extensions choose are shown by extensions only. A tab an extension moves to
   another window is loaded again there. The `cookies` API sees the cookies of pages QtWebEngine
   shows, in containers too, but not those of private windows. `browsingData` keeps to one container
   or certain sites (`cookieStoreId`, `hostnames`) for cookies, and to one container for site
   storage; asked to do that with anything else, it refuses.
-* Extensions can't set a proxy (`proxy`), for a container or at all. Kite refuses an extension that
+* Extensions can't set a proxy (`proxy`), for a container or at all. Opus BR refuses an extension that
   asks for that permission and says why; one that requires it can be installed, with a note that its
-  proxy does nothing. A proxy for all of Kite is in Settings → Privacy.
+  proxy does nothing. A proxy for all of Opus BR is in Settings → Privacy.
 * Native messaging (`runtime.connectNative`, `runtime.sendNativeMessage`) works as in Firefox, for
   extensions with the `nativeMessaging` permission, from their pages rather than content scripts.
-  It uses Firefox's host manifests, so a password manager set up for Firefox also works in Kite.
-  They're looked for in `~/.local/share/kite/native-messaging-hosts/`, then
+  It uses Firefox's host manifests, so a password manager set up for Firefox also works in Opus BR.
+  They're looked for in `~/.local/share/opus-br/native-messaging-hosts/`, then
   `~/.mozilla/native-messaging-hosts/`, `/usr/lib64/mozilla/native-messaging-hosts/` and
   `/usr/lib/mozilla/native-messaging-hosts/`; the first one found decides, and it has to name the
   extension in `allowed_extensions`. Extensions get the same answer whatever the reason a host
-  can't be used, and the reason goes in the log. Whether a program accepts Kite is its own decision:
+  can't be used, and the reason goes in the log. Whether a program accepts Opus BR is its own decision:
   some check which browser is calling.
 * Extensions are off in private windows by default (like Firefox): they don't run there and can't
   see their tabs or requests, and the built-in content blocker stands in for uBlock Origin. Each
@@ -505,20 +494,20 @@ against.
   and pages' own picture-in-picture buttons (`requestPictureInPicture()`) don't work; in kweb
   both do. On Wayland its window only stays on top under KDE Plasma, which is asked to keep it
   there.
-* Google refuses to sign in browsers it doesn't know, so on `accounts.google.com` alone Kite appears as
+* Google refuses to sign in browsers it doesn't know, so on `accounts.google.com` alone Opus BR appears as
   Firefox (Settings → Privacy, on by default).
 * kweb is experimental: some sites refuse it or show it wrongly. QtWebEngine stays the default.
 * Push messages (kweb) come through the desktop's own service, UnifiedPush: on Plasma, choose one in
   System Settings → Push Notifications. Without it sites are told that it can't be done. What comes
-  while Kite is closed is shown when it starts again. Sites whose servers send only to Google's,
-  Mozilla's, Apple's or Microsoft's push hosts don't reach Kite, unless Mozilla's is the one chosen there.
+  while Opus BR is closed is shown when it starts again. Sites whose servers send only to Google's,
+  Mozilla's, Apple's or Microsoft's push hosts don't reach Opus BR, unless Mozilla's is the one chosen there.
 * WebGPU (kweb) is off unless turned on in Settings → Web Engine: it hands more of the graphics
   driver to pages than WebGL does.
 * Translation (the Translate plugin) is of selected text only, not whole pages, and needs a
   processor with AVX2.
 * Not available: sync (settings and bookmarks can be exported to files to carry over), card autofill,
   browser themes. Passkeys (WebAuthn) work when a password manager extension keeps them (checked with Bitwarden);
-  Kite has no passkeys of its own and no dialog for security keys.
+  Opus BR has no passkeys of its own and no dialog for security keys.
 * Proxy changes, overlay scrollbars and the Chromium flags behind them apply after a restart.
 * KIO integration is left out on purpose: addresses
   like `smb://` and `sftp://` open in the app the desktop has for them (the file manager), which

@@ -94,7 +94,7 @@ pub fn set_folder(folder: PathBuf) {
 /// The CDM's library: `KWEB_WIDEVINE`, else the newest of those Chromium, Chrome and Firefox
 /// downloaded for themselves (where QtWebEngine borrows one too) and the embedder's own.
 pub fn library() -> Option<PathBuf> {
-    // (A page process cannot look: Kite's does, and lets it read that folder, `folders`.)
+    // (A page process cannot look: Opus BR's does, and lets it read that folder, `folders`.)
     LIBRARY.ask(()).flatten()
 }
 

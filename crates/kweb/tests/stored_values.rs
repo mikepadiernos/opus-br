@@ -1,5 +1,5 @@
 //! What sites have saved in their databases stays readable, whatever changes in the engine:
-//! `stored_values.txt` has values as released versions of Kite wrote them (each line: the version,
+//! `stored_values.txt` has values as released versions of Opus BR wrote them (each line: the version,
 //! the kind, the bytes). Values that a version writes in a new way are added, and none is taken out:
 //! the profiles of those versions are still there.
 //!

@@ -1,3 +1,0 @@
-[D-BUS Service]
-Name=io.github.n4n0gh.kite
-Exec=kite --keep-push-messages

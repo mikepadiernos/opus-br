@@ -1,6 +1,6 @@
 #!/bin/sh
 # Turns the repository that flatpak-builder exported into a web site that
-# Flatpak can install and update Kite from, and makes a bundle that remembers
+# Flatpak can install and update Opus BR from, and makes a bundle that remembers
 # where it came from.
 #
 #   flatpak/make-site.sh REPO SITE URL [BRANCH]
@@ -21,7 +21,7 @@ repo=$1
 site=$2
 url=$3
 branch=${4:-stable}
-app=io.github.n4n0gh.kite
+app=io.github.mikepadiernos.opus-br
 runtime_repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
 # What users install and update from is signed, or not made: with REQUIRE_SIGNING=true
@@ -62,23 +62,23 @@ fi
 
 # The summary is what clients read to learn what the repository offers.
 # shellcheck disable=SC2086
-flatpak build-update-repo --title=Kite --default-branch="$branch" --prune $sign "$repo"
+flatpak build-update-repo --title="Plasma Opus Browser" --default-branch="$branch" --prune $sign "$repo"
 
 rm -rf "$site"
 mkdir -p "$site"
 cp -a "$repo" "$site/repo"
 
-# Installs Kite and adds the repository, for updates. With a name suggested for
-# the repository, Flatpak keeps it as a remote of its own ("kite") that software
-# centres read the catalogue of: Kite's icon, the version an update brings and
-# what changed in it. Without, it becomes "kite-origin", marked as not to be
+# Installs Opus BR and adds the repository, for updates. With a name suggested for
+# the repository, Flatpak keeps it as a remote of its own ("opus-br") that software
+# centres read the catalogue of: Opus BR's icon, the version an update brings and
+# what changed in it. Without, it becomes "opus-br-origin", marked as not to be
 # listed, and Discover shows a box, "1.0.4 -> stable" and no notes.
-cat > "$site/kite.flatpakref" <<REF
+cat > "$site/opus-br.flatpakref" <<REF
 [Flatpak Ref]
 Name=$app
 Branch=$branch
-Title=Kite
-SuggestRemoteName=kite
+Title=Plasma Opus Browser
+SuggestRemoteName=opus-br
 Url=$url/repo/
 RuntimeRepo=$runtime_repo
 IsRuntime=false
@@ -86,11 +86,11 @@ $key_line
 REF
 
 # Adds the repository only.
-cat > "$site/kite.flatpakrepo" <<REPO
+cat > "$site/opus-br.flatpakrepo" <<REPO
 [Flatpak Repo]
-Title=Kite
+Title=Plasma Opus Browser
 Url=$url/repo/
-Homepage=https://github.com/n4n0GH/Kite
+Homepage=https://github.com/mikepadiernos/opus-br
 Comment=KDE web browser with Firefox extension support
 DefaultBranch=$branch
 $key_line
@@ -101,22 +101,22 @@ cat > "$site/index.html" <<HTML
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kite for Flatpak</title>
+<title>Plasma Opus Browser for Flatpak</title>
 <style>
   body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
   code { background: #8882; padding: .1em .3em; border-radius: .2em; }
 </style>
-<h1>Kite</h1>
+<h1>Plasma Opus Browser</h1>
 <p>A KDE web browser written in Rust, with native support for Firefox extensions.</p>
-<p><a href="kite.flatpakref">Install Kite</a> with Discover or another software centre, or from a terminal:</p>
-<p><code>flatpak install --user $url/kite.flatpakref</code></p>
-<p>Installed this way, Kite is kept up to date together with your other applications.</p>
-<p><a href="https://github.com/n4n0GH/Kite">Source code and more about Kite</a></p>
+<p><a href="opus-br.flatpakref">Install Opus BR</a> with Discover or another software centre, or from a terminal:</p>
+<p><code>flatpak install --user $url/opus-br.flatpakref</code></p>
+<p>Installed this way, Opus BR is kept up to date together with your other applications.</p>
+<p><a href="https://github.com/mikepadiernos/opus-br">Source code and more about Opus BR</a></p>
 </html>
 HTML
 
 # A single file for those who prefer a download; it updates from the same place.
 # shellcheck disable=SC2086
-flatpak build-bundle --repo-url="$url/repo/" --runtime-repo="$runtime_repo" $bundle_key "$repo" kite.flatpak "$app" "$branch"
+flatpak build-bundle --repo-url="$url/repo/" --runtime-repo="$runtime_repo" $bundle_key "$repo" opus-br.flatpak "$app" "$branch"
 
 echo "Site for $url written to $site"

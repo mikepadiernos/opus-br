@@ -1,4 +1,4 @@
-//! In Kite's process: plays what comes through a socket. Nothing but numbers and samples is
+//! In Opus BR's process: plays what comes through a socket. Nothing but numbers and samples is
 //! taken from the page's side, and each stream has a thread and a pipeline of its own.
 
 use std::io::{Read, Write};

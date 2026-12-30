@@ -1,4 +1,4 @@
-//! A document laid out for paper, on its way from a page's process to Kite's, which writes it.
+//! A document laid out for paper, on its way from a page's process to Opus BR's, which writes it.
 
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use webrender_api::{BuiltDisplayList, BuiltDisplayListDescriptor, ColorF, Displa
 
 use crate::{Link, Mask, Sheet, Text};
 
-/// (A question: the page's side stays until Kite has it. It may be large.)
+/// (A question: the page's side stays until Opus BR has it. It may be large.)
 pub(crate) static WRITE: Question<(u64, Document), ()> = Question::with_slow("write a PDF", |(job, document)| {
     let Some(done) = crate::given(job) else { return };
     let written = match document.unpacked() {

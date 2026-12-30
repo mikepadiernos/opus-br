@@ -161,7 +161,7 @@ fn run(config: Config, rx: Receiver<Cmd>, waker: Sender<Cmd>, tx: Sender<Cmd>) {
         crate::page_process::allow_open_files();
         crate::page_process::pages_elsewhere();
     }
-    kweb_dictation::kite::tell_at_start(crate::page_sandbox::speech_arguments);
+    kweb_dictation::opus_br::tell_at_start(crate::page_sandbox::speech_arguments);
     if script::dictation::is_unset() {
         crate::set_speech_recognition(true);
     }
@@ -370,13 +370,13 @@ fn run(config: Config, rx: Receiver<Cmd>, waker: Sender<Cmd>, tx: Sender<Cmd>) {
             shared.push(Event::LacksWidevine(origin));
         }
     }));
-    kweb_dictation::kite::on_wish(|view, wish| {
-        use kweb_dictation::kite::Wish;
+    kweb_dictation::opus_br::on_wish(|view, wish| {
+        use kweb_dictation::opus_br::Wish;
         let shared = crate::downloads::view_numbered(view);
         match (shared, wish) {
             (Some(shared), Wish::Models { id, models }) => shared.push(Event::WantsSpeechModels { id, models }),
             (Some(shared), Wish::Nothing { id }) => shared.push(Event::WantsNoSpeechModels(id)),
-            (None, Wish::Models { id, .. }) => kweb_dictation::kite::answer(id, kweb_dictation::Installed::Impossible),
+            (None, Wish::Models { id, .. }) => kweb_dictation::opus_br::answer(id, kweb_dictation::Installed::Impossible),
             (None, Wish::Nothing { .. }) => {}
         }
     });
@@ -1076,13 +1076,13 @@ fn view_command(webview: &WebView, context: &Rc<dyn RenderingContext>, shared: &
             webview.stop();
         }
         ViewCmd::GoBack => {
-            nav_trace(format_args!("Back from Kite (can go back: {})", webview.can_go_back()));
+            nav_trace(format_args!("Back from Opus BR (can go back: {})", webview.can_go_back()));
             if webview.can_go_back() {
                 webview.go_back(1);
             }
         }
         ViewCmd::GoForward => {
-            nav_trace(format_args!("Forward from Kite (can go forward: {})", webview.can_go_forward()));
+            nav_trace(format_args!("Forward from Opus BR (can go forward: {})", webview.can_go_forward()));
             if webview.can_go_forward() {
                 webview.go_forward(1);
             }
@@ -1641,9 +1641,9 @@ impl WebViewDelegate for Delegate {
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: LoadStatus) {
-        // (What Kite shows as loading follows these and the navigations below: a tab
+        // (What Opus BR shows as loading follows these and the navigations below: a tab
         // that never stops loading, work.txt 2026-12-15.)
-        nav_trace(format_args!("load state for Kite: {status:?}"));
+        nav_trace(format_args!("load state for Opus BR: {status:?}"));
         // A new page: a dialog of the one before is not to stand over it (a frame of
         // another site, on a thread of its own, may have sent the page elsewhere). (Told
         // by the page's own thread, before anything its scripts ask for.)
@@ -1665,7 +1665,7 @@ impl WebViewDelegate for Delegate {
 
     fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
         nav_trace(format_args!(
-            "history for Kite: at {current} of {}{}",
+            "history for Opus BR: at {current} of {}{}",
             entries.len(),
             entries.iter().enumerate().map(|(i, url)| format!("\n         {} {}", if i == current { ">" } else { " " }, url.as_str())).collect::<String>()
         ));
@@ -1859,7 +1859,7 @@ impl WebViewDelegate for Delegate {
         };
         let id = crate::next_id();
         self.waits.borrow_mut().insert(id, Waiting::Permission(request));
-        nav_trace(format_args!("asks Kite: {what:?}"));
+        nav_trace(format_args!("asks Opus BR: {what:?}"));
         self.shared.push(Event::Permission { id, what });
     }
 
@@ -2309,7 +2309,7 @@ fn memory_report(_servo: &Servo, path: std::path::PathBuf) {
     let _ = std::fs::write(&path, out);
 }
 
-/// For following what a tab's history does (KWEB_NAV_TRACE=<file>, never set by Kite;
+/// For following what a tab's history does (KWEB_NAV_TRACE=<file>, never set by Opus BR;
 /// the engine's script and constellation write to the same file): a line appended,
 /// after the time of day (UTC).
 fn nav_trace(args: std::fmt::Arguments) {

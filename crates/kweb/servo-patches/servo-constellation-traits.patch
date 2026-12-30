@@ -870,7 +870,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +        };
 +        if process != kweb_bridge::number() {
 +            return Ok(Self(match role() {
-+                Role::Kite => Held::Elsewhere(Arc::new(Elsewhere {
++                Role::OpusBr => Held::Elsewhere(Arc::new(Elsewhere {
 +                    process,
 +                    number,
 +                    sent: AtomicU32::new(0),
@@ -913,7 +913,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +//! the value as it is on disk.
 +//!
 +//! The database needs them where no page is: for an index that is made when there are values
-+//! already, and for the values of profiles from when Kite kept no indexes. So SpiderMonkey's data
++//! already, and for the values of profiles from when Opus BR kept no indexes. So SpiderMonkey's data
 +//! are read here, without SpiderMonkey, and only as far as a key path can lead. (They are 64-bit
 +//! words in little endian, a tag in the upper half of most: `js/src/vm/StructuredClone.cpp`.
 +//! Firefox has them in its users' profiles as well, so what is written once stays as it is.)
@@ -1717,7 +1717,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-con
 +
 +/// A picture with its pixels. A message has it in shared memory, and that is written as a file
 +/// descriptor's place or, with all pages in one process, as an address: on disk neither says
-+/// anything, and the address, read again by a later Kite, ended it.
++/// anything, and the address, read again by a later Opus BR, ended it.
 +#[derive(Deserialize, Serialize)]
 +struct Picture<Pixels> {
 +    width: u32,

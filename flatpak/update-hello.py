@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Pins the Flatpak's Hello style (the "hello" module in io.github.n4n0gh.kite.yml)
+# Pins the Flatpak's Hello style (the "hello" module in io.github.mikepadiernos.opus-br.yml)
 # to Hello's latest release on GitHub: the release marked Latest, not a draft or
 # a pre-release. Writes its tag and commit into the manifest; run it when Hello
 # has a new release, before building the Flatpak:
@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 REPO = "n4n0GH/hello"
-manifest = Path(__file__).resolve().parent / "io.github.n4n0gh.kite.yml"
+manifest = Path(__file__).resolve().parent / "io.github.mikepadiernos.opus-br.yml"
 
 with urllib.request.urlopen(f"https://api.github.com/repos/{REPO}/releases/latest", timeout=30) as r:
     tag = json.load(r)["tag_name"]

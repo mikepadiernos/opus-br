@@ -1,11 +1,11 @@
 //! The processes pages run in, one for each site ([`Config::page_processes`]
 //! (crate::Config::page_processes)): what a program that has kweb in it does when it is
-//! started as one, and what such a process has to be told that Kite's has.
+//! started as one, and what such a process has to be told that Opus BR's has.
 //!
 //! Servo's constellation starts them (the patched `servo-constellation/page_processes.rs`)
 //! by running this program again, as `… --content-process <token> <file descriptor>`. The
 //! script threads of the site's pages run there, with their layout; the network, storage,
-//! painting and all that Kite shows stay in Kite's process. What kweb adds to Servo and has
+//! painting and all that Opus BR shows stay in Opus BR's process. What kweb adds to Servo and has
 //! two sides goes over `kweb_bridge`.
 
 use std::collections::HashMap;
@@ -21,18 +21,18 @@ use kweb_bridge::{Bytes, Handed, Known, Order, Question, Role, Setting, Word};
 ///
 /// `begins` is called in it before anything of the engine is there, with a file descriptor to
 /// which the program can write what there is to say of a crash of this process, from a signal
-/// handler too: Kite's process has it from there ([`on_report`]). (A panic hook then calls
-/// [`crate::report_panic`], as in Kite's process.)
+/// handler too: Opus BR's process has it from there ([`on_report`]). (A panic hook then calls
+/// [`crate::report_panic`], as in Opus BR's process.)
 pub fn be_one_if_asked(begins: fn(RawFd)) {
     let mut arguments = std::env::args_os().skip(1);
     match arguments.next() {
-        Some(first) if first == "--content-process" => be_called(c"kite-page"),
+        Some(first) if first == "--content-process" => be_called(c"opus-br-page"),
         Some(first) if first == "--graphics-process" => {
-            be_called(c"kite-gpu");
+            be_called(c"opus-br-gpu");
             be_graphics(arguments)
         }
         Some(first) if first == "--speech-process" => {
-            be_called(c"kite-speech");
+            be_called(c"opus-br-speech");
             be_speech(arguments)
         }
         _ => return,
@@ -49,12 +49,12 @@ pub fn be_one_if_asked(begins: fn(RawFd)) {
     // Before there is any other thread, and before anything of a page's is here.
     let process = servo::ContentProcess::meet(token);
     let fence = crate::page_sandbox::enter(arguments);
-    // (With Kite gone, whatever a page still does is for nobody.)
+    // (With Opus BR gone, whatever a page still does is for nobody.)
     if let Err(error) = kweb_bridge::enter(door, &known(), || end(0)) {
         eprintln!("kweb: a page process heard nothing: {error}");
         end(2);
     }
-    log_to_kite();
+    log_to_opus_br();
     begin_report(begins);
     crate::page_sandbox::say(fence);
     set_style_switches();
@@ -138,8 +138,8 @@ fn limit_memory(most: libc::rlim_t) -> u64 {
 /// (none while all pages are in this one); and the one that recognises speech, while it does.
 pub fn in_system() -> Vec<u32> {
     let mut all = kweb_bridge::in_system();
-    all.extend(webgpu::kite::in_system());
-    all.extend(kweb_dictation::kite::in_system());
+    all.extend(webgpu::opus_br::in_system());
+    all.extend(kweb_dictation::opus_br::in_system());
     all
 }
 
@@ -150,7 +150,7 @@ static GIVE_BACK: Order<()> = Order::new("give back freed memory", |()| {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
-    // (Not on the thread that hears Kite, which would hear nothing for that long.)
+    // (Not on the thread that hears Opus BR, which would hear nothing for that long.)
     let begun = std::thread::Builder::new().name("kweb-trim".into()).spawn(|| {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         // SAFETY: only hands free memory back to the system.
@@ -164,10 +164,10 @@ static GIVE_BACK: Order<()> = Order::new("give back freed memory", |()| {
     }
 });
 
-/// The page processes give the memory that is free in them back to the system, as Kite does
+/// The page processes give the memory that is free in them back to the system, as Opus BR does
 /// with its own. (Nothing while all pages are in this process.)
 pub fn give_back_memory() {
-    if kweb_bridge::role() == Role::Kite {
+    if kweb_bridge::role() == Role::OpusBr {
         GIVE_BACK.give(());
     }
 }
@@ -181,17 +181,17 @@ fn end(code: i32) -> ! {
 
 static ELSEWHERE: AtomicBool = AtomicBool::new(false);
 
-/// In Kite's process: whether the pages of each site have one of their own.
+/// In Opus BR's process: whether the pages of each site have one of their own.
 pub(crate) fn are_elsewhere() -> bool {
     ELSEWHERE.load(Ordering::SeqCst)
 }
 
-/// In Kite's process, before the engine is built.
+/// In Opus BR's process, before the engine is built.
 pub(crate) fn pages_elsewhere() {
     ELSEWHERE.store(true, Ordering::SeqCst);
     kweb_bridge::pages_elsewhere(&known());
     kweb_bridge::tell_at_start(crate::page_sandbox::arguments);
-    webgpu::kite::tell_at_start(crate::page_sandbox::graphics_arguments);
+    webgpu::opus_br::tell_at_start(crate::page_sandbox::graphics_arguments);
     // (A page process begins with the preferences its first page came with, and one that is
     // there hears of what changes.)
     struct Changed;
@@ -206,7 +206,7 @@ pub(crate) fn pages_elsewhere() {
 
 static PREFERENCES: Setting<servo_config::prefs::Preferences> = Setting::with("preferences", |preferences| servo_config::prefs::set(preferences.clone()));
 
-/// All that Kite can say to a page process.
+/// All that Opus BR can say to a page process.
 fn known() -> Known {
     script::service_workers::hear();
     let mut known = Known::default();
@@ -282,7 +282,7 @@ pub(crate) fn set_foreign_painter(painter: pixels::foreign::Painter) {
     });
 }
 
-/// Channels to a page process are some seventy open files in Kite's, and a desktop gives the
+/// Channels to a page process are some seventy open files in Opus BR's, and a desktop gives the
 /// programs it starts no more than 1024 in all, unless they ask for more.
 pub(crate) fn allow_open_files() {
     const ENOUGH: libc::rlim_t = 65536;
@@ -333,7 +333,7 @@ pub(crate) fn set_style_switches() {
     // Servo's layout wrote 0 for every `counter()`. kweb's patch to the layout counts.
     stylo_static_prefs::set_pref!("layout.css.counters.enabled", true);
     // `scrollbar-width` and `scrollbar-color`: the engine draws no scroll bars, the
-    // embedder does, and is told what a page's root element has (Kite's handle over a
+    // embedder does, and is told what a page's root element has (Opus BR's handle over a
     // page follows it, js/kweb_scroll.js).
     stylo_static_prefs::set_pref!("layout.css.scrollbar-styling.enabled", true);
     // `scroll-behavior`: kweb's patch to the script side scrolls smoothly
@@ -442,11 +442,11 @@ static LOGGED: Word<(usize, String, String)> = Word::with("log", |(level, target
     log::logger().log(&log::Record::builder().level(level).target(&target).args(format_args!("{message}")).build());
 });
 
-/// Has what is logged in this page process logged in Kite's: `RUST_LOG` says what is (or, as
-/// in Kite, what else would be).
-fn log_to_kite() {
-    struct ToKite(env_logger::Logger);
-    impl log::Log for ToKite {
+/// Has what is logged in this page process logged in Opus BR's: `RUST_LOG` says what is (or, as
+/// in Opus BR, what else would be).
+fn log_to_opus_br() {
+    struct ToOpusBr(env_logger::Logger);
+    impl log::Log for ToOpusBr {
         fn enabled(&self, metadata: &log::Metadata) -> bool {
             self.0.enabled(metadata)
         }
@@ -462,12 +462,12 @@ fn log_to_kite() {
     }
     let logger = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,console::page=error")).build();
     let most = logger.filter();
-    if log::set_boxed_logger(Box::new(ToKite(logger))).is_ok() {
+    if log::set_boxed_logger(Box::new(ToOpusBr(logger))).is_ok() {
         log::set_max_level(most);
     }
 }
 
-/// Where a page process notes its crashes: a file of memory that Kite's process has too, which
+/// Where a page process notes its crashes: a file of memory that Opus BR's process has too, which
 /// is still there when the process is not.
 static REPORT_BEGUN: Word<Handed> = Word::with("crash report", |file| {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -524,7 +524,7 @@ fn read_report(process: u64) {
 type HearsReports = Box<dyn Fn(String) + Send + Sync>;
 static HEARS_REPORTS: RwLock<Option<HearsReports>> = RwLock::new(None);
 
-/// In Kite's process: `hears` is given what page processes write of their crashes.
+/// In Opus BR's process: `hears` is given what page processes write of their crashes.
 pub fn on_report(hears: impl Fn(String) + Send + Sync + 'static) {
     *HEARS_REPORTS.write().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(hears));
 }

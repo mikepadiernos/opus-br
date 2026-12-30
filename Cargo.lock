@@ -4498,91 +4498,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
-name = "kite"
-version = "1.1.15"
-dependencies = [
- "anyhow",
- "backtrace",
- "base64 0.22.1",
- "cxx",
- "cxx-qt",
- "cxx-qt-build",
- "cxx-qt-lib",
- "directories",
- "env_logger",
- "getrandom 0.2.17",
- "httpdate",
- "kite-core",
- "kweb",
- "libc",
- "log",
- "mime_guess",
- "percent-encoding",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "ureq",
- "url",
-]
-
-[[package]]
-name = "kite-bus"
-version = "1.1.15"
-dependencies = [
- "futures-util",
- "log",
- "zbus",
- "zocket",
- "zruntime",
-]
-
-[[package]]
-name = "kite-core"
-version = "1.1.15"
-dependencies = [
- "adblock",
- "ammonia",
- "anyhow",
- "argon2 0.5.3",
- "base64 0.22.1",
- "chacha20poly1305 0.10.1",
- "clubcard",
- "clubcard-crlite",
- "csv",
- "directories",
- "futures-channel",
- "futures-util",
- "fxtranslate",
- "getrandom 0.2.17",
- "idna",
- "kite-bus",
- "libc",
- "log",
- "mime_guess",
- "percent-encoding",
- "psl",
- "regex",
- "rusqlite",
- "rustls-native-certs",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tungstenite 0.28.0",
- "unicode-normalization",
- "unicode-script",
- "unicode-security",
- "ureq",
- "url",
- "uuid 1.29.0",
- "whatlang",
- "zbus",
- "zeroize",
- "zip",
-]
-
-[[package]]
 name = "krilla"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4633,7 +4548,7 @@ dependencies = [
 
 [[package]]
 name = "kweb"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "cookie 0.18.3",
  "dpi",
@@ -4644,7 +4559,6 @@ dependencies = [
  "glow",
  "http",
  "image",
- "kite-core",
  "kweb-access",
  "kweb-bridge",
  "kweb-capture",
@@ -4659,6 +4573,7 @@ dependencies = [
  "libc",
  "log",
  "mime_guess",
+ "opus-br-core",
  "rustls",
  "serde_json",
  "servo",
@@ -4682,7 +4597,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-access"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "serde",
  "unicode-segmentation",
@@ -4690,7 +4605,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-bridge"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "libc",
  "log",
@@ -4702,15 +4617,15 @@ dependencies = [
 
 [[package]]
 name = "kweb-capture"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "gstreamer",
  "gstreamer-app",
  "gstreamer-audio",
  "gstreamer-video",
- "kite-bus",
  "kweb-bridge",
  "libc",
+ "opus-br-bus",
  "serde",
  "sha2 0.10.9",
  "zbus",
@@ -4718,7 +4633,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-codecs"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "env_logger",
  "gstreamer",
@@ -4731,7 +4646,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-dictation"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "cc",
  "kweb-bridge",
@@ -4741,11 +4656,11 @@ dependencies = [
 
 [[package]]
 name = "kweb-editing"
-version = "1.1.15"
+version = "0.1.0"
 
 [[package]]
 name = "kweb-eme"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -4760,7 +4675,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-files"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "kweb-bridge",
  "libc",
@@ -4769,7 +4684,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-gamepad"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "kweb-bridge",
  "libc",
@@ -4778,7 +4693,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-mse"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "cc",
  "glib",
@@ -4792,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-print"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "euclid",
  "image",
@@ -4806,13 +4721,13 @@ dependencies = [
 
 [[package]]
 name = "kweb-push"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "futures-util",
- "kite-bus",
  "log",
+ "opus-br-bus",
  "rustix",
  "serde",
  "serde_json",
@@ -4824,7 +4739,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-rtc"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "env_logger",
  "gstreamer",
@@ -4848,14 +4763,14 @@ dependencies = [
 
 [[package]]
 name = "kweb-sandbox"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "kweb-sound"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "glib",
  "gstreamer",
@@ -4870,7 +4785,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-speech"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "kweb-bridge",
  "serde",
@@ -4878,7 +4793,7 @@ dependencies = [
 
 [[package]]
 name = "kweb-spelling"
-version = "1.1.15"
+version = "0.1.0"
 dependencies = [
  "encoding_rs",
  "kweb-bridge",
@@ -5957,6 +5872,91 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aca39cf52b03268400c16eeb9b56382ea3c3353409309b63f5c8f0b1faf42754"
 dependencies = [
  "pastey 0.2.3",
+]
+
+[[package]]
+name = "opus-br"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "backtrace",
+ "base64 0.22.1",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "directories",
+ "env_logger",
+ "getrandom 0.2.17",
+ "httpdate",
+ "kweb",
+ "libc",
+ "log",
+ "mime_guess",
+ "opus-br-core",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "opus-br-bus"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "log",
+ "zbus",
+ "zocket",
+ "zruntime",
+]
+
+[[package]]
+name = "opus-br-core"
+version = "0.1.0"
+dependencies = [
+ "adblock",
+ "ammonia",
+ "anyhow",
+ "argon2 0.5.3",
+ "base64 0.22.1",
+ "chacha20poly1305 0.10.1",
+ "clubcard",
+ "clubcard-crlite",
+ "csv",
+ "directories",
+ "futures-channel",
+ "futures-util",
+ "fxtranslate",
+ "getrandom 0.2.17",
+ "idna",
+ "libc",
+ "log",
+ "mime_guess",
+ "opus-br-bus",
+ "percent-encoding",
+ "psl",
+ "regex",
+ "rusqlite",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tungstenite 0.28.0",
+ "unicode-normalization",
+ "unicode-script",
+ "unicode-security",
+ "ureq",
+ "url",
+ "uuid 1.29.0",
+ "whatlang",
+ "zbus",
+ "zeroize",
+ "zip",
 ]
 
 [[package]]

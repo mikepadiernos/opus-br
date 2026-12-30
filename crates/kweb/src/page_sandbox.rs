@@ -1,4 +1,4 @@
-//! The sandbox around a page process (`kweb-sandbox`): which files it can open. Kite's process
+//! The sandbox around a page process (`kweb-sandbox`): which files it can open. Opus BR's process
 //! knows them and says them on the command line, since a page process goes into the sandbox
 //! before anything else.
 //!
@@ -49,13 +49,13 @@ fn all_of_the_card() -> impl Iterator<Item = OsString> {
     CARD.get_or_init(|| graphics_card().map(said).collect()).iter().cloned()
 }
 
-/// In Kite's process: what a page process's graphics process (`webgpu::process`) is told of its
+/// In Opus BR's process: what a page process's graphics process (`webgpu::process`) is told of its
 /// sandbox. It has no folder of its own, and the graphics card whatever is set for videos.
 pub(crate) fn graphics_arguments() -> Vec<OsString> {
     let mode = mode();
     let mut all = vec![OsString::from(mode)];
     if mode != "off" {
-        // (Which drivers for Vulkan there are; and where whoever starts Kite says they are.)
+        // (Which drivers for Vulkan there are; and where whoever starts Opus BR says they are.)
         let mut drivers = vec![PathBuf::from("/etc/vulkan"), PathBuf::from("/etc/glvnd"), PathBuf::from("/run/opengl-driver")];
         for name in ["VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES"] {
             let named = named(name).map(|value| std::env::split_paths(&value).collect::<Vec<_>>());
@@ -68,13 +68,13 @@ pub(crate) fn graphics_arguments() -> Vec<OsString> {
     all
 }
 
-/// In Kite's process: what the process that recognises speech is told of its sandbox. There is
+/// In Opus BR's process: what the process that recognises speech is told of its sandbox. There is
 /// no file it can open.
 pub(crate) fn speech_arguments() -> Vec<OsString> {
     vec![OsString::from(mode())]
 }
 
-/// In Kite's process: what a page process is told of its sandbox.
+/// In Opus BR's process: what a page process is told of its sandbox.
 pub(crate) fn arguments(number: u64) -> Vec<OsString> {
     let mode = mode();
     let mut all = vec![OsString::from(mode)];
@@ -97,7 +97,7 @@ pub(crate) fn arguments(number: u64) -> Vec<OsString> {
 /// more than belongs in memory. It goes when the process does.
 fn own_folder(number: u64) -> Option<PathBuf> {
     let all = OWN.get_or_init(|| {
-        let all = folder_of_this_kite(&cache_folder()?.join("kite-pages"))?;
+        let all = folder_of_this_opus_br(&cache_folder()?.join("opus-br-pages"))?;
         kweb_bridge::on_gone(|number| {
             if let Some(Some(all)) = OWN.get() {
                 let _ = std::fs::remove_dir_all(all.join(number.to_string()));
@@ -120,10 +120,10 @@ pub(crate) fn clear() {
     }
 }
 
-/// One folder for each Kite that runs, with a file that it keeps locked: one that is not is of
-/// a Kite that has ended, and is removed. (Process numbers would not do: each Flatpak counts
+/// One folder for each Opus BR that runs, with a file that it keeps locked: one that is not is of
+/// an Opus BR that has ended, and is removed. (Process numbers would not do: each Flatpak counts
 /// its own from the beginning.)
-fn folder_of_this_kite(all: &Path) -> Option<PathBuf> {
+fn folder_of_this_opus_br(all: &Path) -> Option<PathBuf> {
     let is_old = |path: &Path| {
         let old = |about: std::fs::Metadata| about.modified().ok()?.elapsed().ok();
         std::fs::metadata(path).ok().and_then(old).is_some_and(|age| age > Duration::from_secs(60))
@@ -191,7 +191,7 @@ fn rules() -> Vec<OsString> {
     system_rules().chain(more).map(said).collect()
 }
 
-/// The folder with GStreamer's list of its plugins, which Kite's process writes; and folders of
+/// The folder with GStreamer's list of its plugins, which Opus BR's process writes; and folders of
 /// plugins that are not the system's.
 fn gstreamers() -> Vec<PathBuf> {
     let list = plugin_list().and_then(|list| list.parent().map(Path::to_owned));
@@ -209,7 +209,7 @@ fn plugin_list() -> Option<PathBuf> {
 }
 
 /// The environment of a page process, for the libraries that keep files: GStreamer's list of
-/// plugins is Kite's to look after, and what would go to the user's folders goes to the
+/// plugins is Opus BR's to look after, and what would go to the user's folders goes to the
 /// process's own.
 fn set_environment(own: Option<&PathBuf>) {
     let set = |name: &str, value: &OsStr| {
@@ -230,7 +230,7 @@ fn set_environment(own: Option<&PathBuf>) {
     }
 }
 
-/// In a page process, or one that does something for them, at its beginning: goes into the sandbox Kite's process asks for.
+/// In a page process, or one that does something for them, at its beginning: goes into the sandbox Opus BR's process asks for.
 pub(crate) fn enter(arguments: impl Iterator<Item = OsString>) -> std::io::Result<Fence> {
     let mut arguments = arguments;
     let mode = match arguments.next().as_deref().and_then(OsStr::to_str) {

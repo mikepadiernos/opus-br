@@ -1,9 +1,9 @@
-//! Where what the distributor says waits for the Kite whose profile it is for.
+//! Where what the distributor says waits for the Opus BR whose profile it is for.
 //!
-//! The distributor knows one name on the bus for all of Kite, and starts what belongs to it
-//! if nobody has the name. So whoever has it (a running Kite, of whatever profile, or
+//! The distributor knows one name on the bus for all of Opus BR, and starts what belongs to it
+//! if nobody has the name. So whoever has it (a running Opus BR, of whatever profile, or
 //! [`crate::keeper`] while none runs) takes everything, and puts each word into the folder
-//! of the profile that its token belongs to, as a file. The Kite of that profile watches the
+//! of the profile that its token belongs to, as a file. The Opus BR of that profile watches the
 //! folder, or finds the files there when it is started. Messages lie there as they came,
 //! encrypted for the subscription.
 //!
@@ -27,7 +27,7 @@ const UNFINISHED: &str = ".part";
 pub const LONGEST_MESSAGE: usize = 64 * 1024;
 /// The specification has 1,000 for an address.
 const LONGEST_ENDPOINT: usize = 2000;
-/// How many messages are kept for a token while Kite is closed: the newest.
+/// How many messages are kept for a token while Opus BR is closed: the newest.
 const MOST_WAITING: usize = 20;
 /// With more than this many for each token somebody sends faster than they are taken: it is
 /// tidied up at once, not only when nothing has come for a while. (Whoever knows a

@@ -1,7 +1,7 @@
-# Builds Kite as an AppImage when a release is published and attaches it to
+# Builds Opus BR as an AppImage when a release is published and attaches it to
 # the release, together with its .zsync file. The AppImage carries where its
 # releases are (LDAI_UPDATE_INFORMATION in the build script), so AppImageUpdate,
-# Gear Lever and the like find a newer Kite by themselves and fetch only what
+# Gear Lever and the like find a newer Opus BR by themselves and fetch only what
 # changed; the .zsync file is what they read for that, so both files belong to
 # every release.
 #
@@ -34,7 +34,7 @@ jobs:
     permissions:
       contents: read
     container:
-      # What Kite is developed on. The AppImage is made of this system's Qt,
+      # What Opus BR is developed on. The AppImage is made of this system's Qt,
       # QtWebEngine and KDE libraries, so they are what it is tested with. Its
       # C library is newer than most systems have; the AppImage brings it along
       # for those (add_own_glibc in the build script). (The image as it was on
@@ -58,7 +58,7 @@ jobs:
 
       # QtWebEngine plays video and sound with the system's ffmpeg, which the
       # AppImage carries. openSUSE's own leaves out codecs that are under
-      # patents; Packman's has them, and is what Kite's AppImages have always
+      # patents; Packman's has them, and is what Opus BR's AppImages have always
       # been made with. Its key is taken by its fingerprint, not as whatever
       # the mirror hands out.
       - name: Add Packman, for the codecs
@@ -81,7 +81,7 @@ jobs:
       # pages, drawn without a screen: scripts/pgo.sh.) The second half is what the AppImage of 0.10.12,
       # made on a desktop, drew from; "Check that nothing is missing" below
       # holds the build to it.
-      - name: Install what Kite is built and bundled with
+      - name: Install what Opus BR is built and bundled with
         run: |
           zypper --non-interactive install --no-recommends \
             git tar gzip file binutils gawk findutils sed which \
@@ -122,7 +122,7 @@ jobs:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # With a profile: Kite is built twice, with training between (scripts/pgo/README.md).
+      # With a profile: Opus BR is built twice, with training between (scripts/pgo/README.md).
       - name: Build the AppImage
         run: packaging/appimage/build-appimage.sh --pgo --standalone
 
@@ -140,7 +140,7 @@ jobs:
             usr/translations/qtbase_de.qm \
             'usr/share/icu/*/icudt*.dat' \
             usr/share/kf6/purpose \
-            usr/glibc/libc.so.6 usr/glibc/kite usr/glibc/QtWebEngineProcess \
+            usr/glibc/libc.so.6 usr/glibc/opus-br usr/glibc/QtWebEngineProcess \
             'usr/lib/libQt6WebEngineCore.so.*' \
             'usr/lib/libavcodec.so.*' 'usr/lib/libx264.so.*' 'usr/lib/libx265.so.*' \
             usr/lib/libnss3.so usr/lib/libsoftokn3.so \
@@ -174,34 +174,34 @@ jobs:
       - name: Start it
         run: |
           version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
-          said=$(APPIMAGE_EXTRACT_AND_RUN=1 timeout 300 dist/Kite-"$version"-*.AppImage --version)
+          said=$(APPIMAGE_EXTRACT_AND_RUN=1 timeout 300 dist/opus-br-"$version"-*.AppImage --version)
           echo "$said"
           [[ $said == *"$version"* ]]
           # The same on the C library it carries, as on an older system.
-          said=$(KITE_OWN_GLIBC=1 APPIMAGE_EXTRACT_AND_RUN=1 timeout 300 dist/Kite-"$version"-*.AppImage --version)
+          said=$(OPUS_BR_OWN_GLIBC=1 APPIMAGE_EXTRACT_AND_RUN=1 timeout 300 dist/opus-br-"$version"-*.AppImage --version)
           [[ $said == *"$version"* ]]
           # And it says inside which version it is.
-          grep -x "X-AppImage-Version=$version" target/appimage/AppDir/io.github.n4n0gh.kite.desktop
+          grep -x "X-AppImage-Version=$version" target/appimage/AppDir/io.github.mikepadiernos.opus-br.desktop
 
       # For comparing one build with another: what the AppImage holds.
       - name: List what the AppImage holds
         run: |
           mkdir -p listing
-          (cd target/appimage/AppDir && find . -mindepth 1 \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) > listing/Kite-AppImage-contents.txt
-          rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE} %{VENDOR}\n' | LC_ALL=C sort > listing/Kite-AppImage-built-with.txt
+          (cd target/appimage/AppDir && find . -mindepth 1 \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) > listing/opus-br-AppImage-contents.txt
+          rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE} %{VENDOR}\n' | LC_ALL=C sort > listing/opus-br-AppImage-built-with.txt
           wc -l listing/*.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: kite-appimage
+          name: opus-br-appimage
           path: |
-            dist/Kite-*.AppImage
-            dist/Kite-*.AppImage.zsync
+            dist/opus-br-*.AppImage
+            dist/opus-br-*.AppImage.zsync
           if-no-files-found: error
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: kite-appimage-contents
+          name: opus-br-appimage-contents
           path: listing/
           if-no-files-found: error
 
@@ -218,9 +218,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: kite-appimage
+          name: opus-br-appimage
       - name: Attach the AppImage and its .zsync
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" Kite-*.AppImage Kite-*.AppImage.zsync --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" opus-br-*.AppImage opus-br-*.AppImage.zsync --clobber --repo "$GITHUB_REPOSITORY"

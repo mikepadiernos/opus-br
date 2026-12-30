@@ -33,7 +33,7 @@ async fn request(
     wait: Duration,
     call: impl Future<Output = zbus::Result<OwnedObjectPath>>,
 ) -> Result<HashMap<String, OwnedVariant>, Trouble> {
-    match kite_bus::ask(connection, token, wait, call).await.map_err(unreadable)? {
+    match opus_br_bus::ask(connection, token, wait, call).await.map_err(unreadable)? {
         Some((0, results)) => Ok(results),
         Some((1, _)) => Err(Trouble::Refused),
         Some((code, _)) => Err(Trouble::Unreadable(format!("the desktop could not share it ({code})"))),
@@ -53,7 +53,7 @@ struct Shared {
 
 /// Has the user pick. `id` is what the session is called.
 async fn picked(id: &str) -> Result<Shared, Trouble> {
-    let connection = kite_bus::session().await.map_err(unreadable)?;
+    let connection = opus_br_bus::session().await.map_err(unreadable)?;
     let portal = Proxy::new(&connection, SERVICE, PATH, "org.freedesktop.portal.ScreenCast").await.map_err(unreadable)?;
 
     let token = format!("{id}a");

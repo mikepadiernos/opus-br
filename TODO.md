@@ -11,7 +11,7 @@
 - [x] Profile picker
 
 
-## Setting Kite apart
+## Setting Opus BR apart
 
 - [x] Tree-style nested tabs
 - [x] Named sessions

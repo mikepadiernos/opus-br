@@ -1,19 +1,19 @@
-# Contributing to Kite
+# Contributing to Opus BR
 
-Thank you for wanting to help. This page says how to build Kite, how to check a change,
+Thank you for wanting to help. This page says how to build Opus BR, how to check a change,
 and what is expected of one.
 
 ## Building
 
-What Kite needs is in the README, under [Building](README.md#building). In short:
+What Opus BR needs is in the README, under [Building](README.md#building). In short:
 
 ```sh
 crates/kweb/servo-patches/prepare.sh      # once, and after pulling changes to the patches
 cargo build
-./target/debug/kite
+./target/debug/opus-br
 ```
 
-`prepare.sh` makes `third_party/servo`: the Servo crates kweb is built on, with Kite's
+`prepare.sh` makes `third_party/servo`: the Servo crates kweb is built on, with Opus BR's
 patches applied, and pdf.js, and parakeet.cpp with ggml. That folder is not in git, and nothing builds without it.
 
 ## Checking a change
@@ -42,16 +42,16 @@ a small test page.
 
 ## Style
 
-- Rust: rustfmt's layout, with Kite's line length (`rustfmt.toml`). Run
-  `cargo fmt -p kite -p kite-core -p kite-bus -p kweb -p kweb-mse -p kweb-capture -p kweb-rtc -p kweb-print -p kweb-spelling -p kweb-editing -p kweb-eme`
+- Rust: rustfmt's layout, with Opus BR's line length (`rustfmt.toml`). Run
+  `cargo fmt -p opus-br -p opus-br-core -p opus-br-bus -p kweb -p kweb-mse -p kweb-capture -p kweb-rtc -p kweb-print -p kweb-spelling -p kweb-editing -p kweb-eme`
   before committing; not `--all`, which would format the Servo crates in `third_party/servo` too. CI
   checks it.
   Every `unsafe` block has a `// SAFETY:` comment saying why it holds (the crates warn
   about one without, `clippy::undocumented_unsafe_blocks`).
 - Comments and documentation say what a thing is for and why, in plain words.
 - A behaviour that people may want otherwise becomes a setting, with a sensible default.
-- Files that hold secrets are written with `kite_core::util::write_private`, and every
-  other file Kite keeps with `write_atomic`.
+- Files that hold secrets are written with `opus_br_core::util::write_private`, and every
+  other file Opus BR keeps with `write_atomic`.
 
 ## Documentation
 
