@@ -1,7 +1,18 @@
-# Opus BR developer documentation
+# Opus BR documentation
 
 Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15, and most of these pages were written for
-it. Dated notes and version numbers from before 2026-12-30 are about Kite, though they now say Opus BR.
+it. Their dated notes and version numbers are about Kite, though they now say Opus BR.
+
+**Using it:** [getting started](guides/getting-started.md), the [user guide](guides/user-guide.md), and how it
+[compares with other browsers](../FEATURE_COMPARISON.md).
+
+**With the suite:** [integrations](integrations/README.md) with [opus-fm](integrations/opus-fm.md),
+[opus-mc](integrations/opus-mc.md) and [Plasma Opus Kandies](integrations/plasma-opus-kandies.md).
+
+**The project:** its [scope and origin](philosophy/scope.md) and its [caveats](CAVEATS.md).
+
+**Developing it:** the [development guide](development/README.md) covers building and packaging, and these
+pages the rest:
 
 | Read this | For |
 |---|---|
@@ -13,11 +24,6 @@ it. Dated notes and version numbers from before 2026-12-30 are about Kite, thoug
 | [kweb.md](kweb.md) | kweb, Opus BR's own web engine on Servo (experimental, off by default): how it is put together, what works, what is missing against QtWebEngine, and what extensions and plugins need from it |
 | [kweb-status.md](kweb-status.md) | What kweb supports: the kinds of `<input>` and every CSS property, each as supported, partial or not (written by `kweb-status/make.py`) |
 | [performance.md](performance.md) | Kite measured against Falkon and Firefox (November 2026): startup, memory, idle CPU, Speedometer, and what the measuring changed in Kite |
-
-What Opus BR can do, and how to build and package it, is in the [user guide](guides/user-guide.md) and the
-[development guide](development/README.md). The project itself: its [scope](philosophy/scope.md) and
-[caveats](CAVEATS.md).
-How it compares with other browsers is in [FEATURE_COMPARISON.md](../FEATURE_COMPARISON.md).
 
 These pages name files and functions rather than line numbers, so they stay useful as the code
 moves. If you rename something they mention, update them too.

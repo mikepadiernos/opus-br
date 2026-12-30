@@ -13,8 +13,8 @@ the Plasma desktop and runs Firefox extensions.
 
 - Linux with KDE Plasma.
 - Firefox WebExtensions, QtWebEngine, and the experimental engine kweb.
-- Working alongside `opus-fm` and `opus-mc`, following the suite's shared design
-  system.
+- Close [integration](../integrations/README.md) with `opus-fm`, `opus-mc`, and
+  Plasma Opus Kandies, following the suite's shared design system.
 
 ## Out of scope
 
@@ -27,3 +27,13 @@ the Plasma desktop and runs Firefox extensions.
 - **Independent:** its own identity, data, and releases.
 - **Credited:** Kite is named wherever the application describes itself.
 - **License:** GPL-3.0-or-later, as Kite's.
+
+## Origin and credits
+
+Opus BR is based on [Kite](https://github.com/n4n0GH/Kite) 1.1.15 by
+[n4n0GH](https://github.com/n4n0GH) and the Kite contributors, who wrote the
+browser and its engine, kweb. Kite itself is modelled on
+[Falkon](https://invent.kde.org/network/falkon).
+
+Opus BR has been developed independently since. Its problems belong in its own
+[issue tracker](https://github.com/mikepadiernos/opus-br/issues), not in Kite's.

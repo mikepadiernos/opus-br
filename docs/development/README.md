@@ -104,7 +104,7 @@ script bundles what the system has and says nothing about what it hasn't, so the
 of each kind of thing in the result, starts it, and keeps a list of the AppImage's files as an artifact
 of the run, for comparing one build with another.
 
-Every push to master and every pull request runs `.github/workflows/ci.yml`: the test command above in
+Every push to `develop`, `review` or `main` and every pull request runs `.github/workflows/ci.yml`: the test command above in
 the same Tumbleweed container, rustfmt on Opus BR's Rust code (`rustfmt.toml`), and `cargo audit`, which
 checks `Cargo.lock` against RustSec's advisories (also weekly, as advisories come out without a push).
 
