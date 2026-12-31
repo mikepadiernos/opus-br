@@ -1,9 +1,9 @@
-//! What is whose: Opus BR's own list of the pages each page process has. What a process says of a
+//! What is whose: opus-wb's own list of the pages each page process has. What a process says of a
 //! page, a tab or anything else with a number goes by this and never by what it claims, since a
 //! page that has got hold of its process can have it say whatever it likes.
 //!
 //! The numbers are Servo's: a page's (`PipelineId`) and a tab's (`WebViewId`, by its browsing
-//! context) as [`packed`]. Each has the *space* it was made in above; Opus BR gives every space to
+//! context) as [`packed`]. Each has the *space* it was made in above; opus-wb gives every space to
 //! one process, so a page that a process has made itself, and tells of a moment later, is known
 //! for its own.
 
@@ -13,10 +13,10 @@ use std::sync::{LazyLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
 /// How long a process may still speak for a page that has gone: what it says last, on ways of
-/// its own, may be heard after Opus BR has seen the page go.
+/// its own, may be heard after opus-wb has seen the page go.
 const LAST_WORDS: Duration = Duration::from_secs(3);
 
-/// A page, as Opus BR has it.
+/// A page, as opus-wb has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Page {
     pub process: u64,
@@ -100,7 +100,7 @@ pub fn page_gone(id: u64) {
 // ---- frames, and pages the user has used ----
 
 /// The page each frame's page is in; and the pages at the top of a tab that the user has clicked
-/// or typed in, or in a frame of theirs. (Also where all pages are in Opus BR's own process.)
+/// or typed in, or in a frame of theirs. (Also where all pages are in opus-wb's own process.)
 #[derive(Default)]
 struct Frames {
     within: HashMap<u64, u64>,
@@ -156,7 +156,7 @@ pub fn made(process: u64, space: u32) -> bool {
 pub fn has_page(process: u64, id: u64) -> bool {
     let known = read();
     known.pages.get(&id).is_some_and(|page| page.process == process)
-        // (One it has made, and Opus BR has not heard of yet; or no more. And one that ended: a
+        // (One it has made, and opus-wb has not heard of yet; or no more. And one that ended: a
         // shared worker speaks in the name of the page that began it, and may outlive that. It
         // answered no other page any more once the first one's tab was closed.)
         || !known.pages.contains_key(&id)
@@ -175,7 +175,7 @@ pub fn may_say_gone(process: u64, id: u64) -> bool {
     read().pages.get(&id).is_none_or(|page| page.process == process)
 }
 
-/// What Opus BR knows of a page of this process's, also of one that was there until just now.
+/// What opus-wb knows of a page of this process's, also of one that was there until just now.
 pub fn page_of(process: u64, id: u64) -> Option<Page> {
     let known = read();
     let page = known.with_those_gone().find(|(of, page)| *of == id && page.process == process);
@@ -191,7 +191,7 @@ pub fn is_anothers_view(process: u64, view: u64) -> bool {
 }
 
 /// Whether what the process asks for may be this tab's own page, and not only something in it:
-/// `page` is the one it asks for it with, if Opus BR knows that. (What is no tab, a service worker's,
+/// `page` is the one it asks for it with, if opus-wb knows that. (What is no tab, a service worker's,
 /// has no such page.)
 pub fn may_be_top_of(process: u64, page: Option<Page>, view: u64) -> bool {
     let known = read();
@@ -240,9 +240,9 @@ pub fn caller_is_top_of(view: u64) -> bool {
     crate::caller().is_none_or(|(process, _)| is_top_of(process, view))
 }
 
-// ---- things of theirs in Opus BR ----
+// ---- things of theirs in opus-wb ----
 
-/// What Opus BR's process keeps for pages by numbers that count up.
+/// What opus-wb's process keeps for pages by numbers that count up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Thing {
     Image,
@@ -306,7 +306,7 @@ pub fn acted_lately(process: u64, act: Act) -> bool {
 }
 
 /// How often each process has said that a page of its asks to read the clipboard, for which
-/// Opus BR has not been asked for it yet.
+/// opus-wb has not been asked for it yet.
 static ASKED_TO_READ: LazyLock<RwLock<HashMap<u64, u32>>> = LazyLock::new(Default::default);
 
 pub fn asks_to_read(process: u64) {
@@ -466,7 +466,7 @@ mod tests {
         assert!(has_page(41, packed(901, 2)) && !has_page(42, packed(901, 2)));
         assert!(has_view(41, tab) && has_view(42, tab) && !has_view(42, packed(0, 78)));
         assert!(is_top_of(41, tab) && !is_top_of(42, tab));
-        // What Opus BR knows of a page goes before what its process says of it.
+        // What opus-wb knows of a page goes before what its process says of it.
         assert!(page_of(41, mine).is_some_and(|page| page.view == tab) && page_of(41, other).is_none());
         assert!(!is_anothers_view(41, tab) && is_anothers_view(43, tab) && !is_anothers_view(43, packed(0, 78)));
         assert!(may_be_top_of(41, page_of(41, mine), tab) && !may_be_top_of(42, page_of(42, other), tab));
@@ -474,7 +474,7 @@ mod tests {
         // (A service worker's: no tab.)
         let worker = Page { process: 42, view: packed(0, 79), top: false };
         assert!(may_be_top_of(42, Some(worker), packed(0, 79)));
-        // Made by Opus BR (space 1), given to one process and moved to another.
+        // Made by opus-wb (space 1), given to one process and moved to another.
         let moved = packed(1, 5);
         assert!(!has_page(41, moved));
         page_is(moved, Page { process: 41, view: tab, top: true });

@@ -1,4 +1,4 @@
-//! `kwebsoundsink`, in a page process: the end of a pipeline whose sound Opus BR's process plays.
+//! `kwebsoundsink`, in a page process: the end of a pipeline whose sound opus-wb's process plays.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -36,7 +36,7 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The way to Opus BR's process.
+/// The way to opus-wb's process.
 struct Line {
     /// (One lock for writing: a pause is told while samples wait for their answer.)
     writes: Mutex<UnixStream>,
@@ -153,7 +153,7 @@ impl GstObjectImpl for Sink {}
 impl ElementImpl for Sink {
     fn metadata() -> Option<&'static gst::subclass::ElementMetadata> {
         static ABOUT: std::sync::LazyLock<gst::subclass::ElementMetadata> = std::sync::LazyLock::new(|| {
-            gst::subclass::ElementMetadata::new("Opus BR's sound", "Sink/Audio", "Has Opus BR's process play the sound of a page", "Opus BR")
+            gst::subclass::ElementMetadata::new("opus-wb's sound", "Sink/Audio", "Has opus-wb's process play the sound of a page", "opus-wb")
         });
         Some(&*ABOUT)
     }
@@ -180,9 +180,9 @@ impl AudioSinkImpl for Sink {
         let places =
             info.positions().filter(|_| !info.is_unpositioned()).and_then(|places| gst_audio::AudioChannelPosition::positions_to_mask(places, true).ok());
         let shape = Shape { floats: info.format() == gst_audio::AudioFormat::F32le, rate: info.rate(), channels: info.channels(), places: places.unwrap_or(0) };
-        // Pieces of 10 ms, as many as wait in Opus BR's process and six more. (What is live is
+        // Pieces of 10 ms, as many as wait in opus-wb's process and six more. (What is live is
         // played later by as much as all pieces are long, and no more: with fewer of them it
-        // would come when its time in Opus BR's process is past already, and be dropped.)
+        // would come when its time in opus-wb's process is past already, and be dropped.)
         let piece = (shape.rate / 100).max(1) * shape.frame() as u32;
         spec.set_segsize((piece as i32).min(MOST as i32));
         spec.set_segtotal((crate::play::AHEAD / 10_000_000) as i32 + 2 + 6);
@@ -233,7 +233,7 @@ impl AudioSinkImpl for Sink {
         });
         match answer {
             Some(answer) => lock(&self.0).hear(answer),
-            // (Opus BR's side is gone, or never was: on without sound, at the speed of one.)
+            // (opus-wb's side is gone, or never was: on without sound, at the speed of one.)
             None => {
                 let mut state = lock(&self.0);
                 state.line = None;

@@ -3,7 +3,7 @@
 //! over a socket), so no library is needed that may not be there.
 //!
 //! Each window that speaks has a connection of its own: what is said to stop on one is that
-//! window's alone. They are Opus BR's process's: a page's has none ([`afar`]).
+//! window's alone. They are opus-wb's process's: a page's has none ([`afar`]).
 //!
 //! `SPEECHD_ADDRESS` is the service's own variable for where it listens. If it is set, the
 //! service is not started from here; the tests use it with a stand-in that is silent.
@@ -182,14 +182,14 @@ pub struct Speaker(Arc<Who>);
 
 enum Who {
     Here(Sender<Order>),
-    InOpusBr(afar::Afar),
+    InOpusWb(afar::Afar),
 }
 
 impl Speaker {
     /// `tell` is called on another thread with an utterance's number and what became of it.
     pub fn new(tell: impl Fn(u64, Said) + Send + Sync + 'static) -> Self {
         if kweb_bridge::role() == Role::Page {
-            return Self(Arc::new(Who::InOpusBr(afar::Afar::new(Arc::new(tell)))));
+            return Self(Arc::new(Who::InOpusWb(afar::Afar::new(Arc::new(tell)))));
         }
         Self::here(Arc::new(tell))
     }
@@ -204,7 +204,7 @@ impl Speaker {
     pub fn speak(&self, number: u64, utterance: Utterance) {
         match &*self.0 {
             Who::Here(orders) => drop(orders.send(Order::Speak(number, utterance))),
-            Who::InOpusBr(afar) => afar.speak(number, utterance),
+            Who::InOpusWb(afar) => afar.speak(number, utterance),
         }
     }
 
@@ -212,7 +212,7 @@ impl Speaker {
     pub fn cancel(&self) {
         match &*self.0 {
             Who::Here(orders) => drop(orders.send(Order::Cancel)),
-            Who::InOpusBr(afar) => afar.cancel(),
+            Who::InOpusWb(afar) => afar.cancel(),
         }
     }
 }

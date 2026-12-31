@@ -1,7 +1,7 @@
 //! The camera and the microphone, for pages the user lets have them
 //! (`navigator.mediaDevices`). A device is opened once, however many tracks of however many
 //! pages are of it, and what it gives goes to all that listen, as it is: raw pictures and
-//! sound. With the last track it is let go, and its light goes out. All of that in Opus BR's process:
+//! sound. With the last track it is let go, and its light goes out. All of that in opus-wb's process:
 //! a page's has no devices ([`afar`]).
 //!
 //! `KWEB_TEST_CAPTURE` puts made-up devices in the place of the real ones, for tests: none is
@@ -118,7 +118,7 @@ fn test() -> Option<String> {
     std::env::var("KWEB_TEST_CAPTURE").ok()
 }
 
-/// The user lets the pages of a process have these. (In Opus BR's process.)
+/// The user lets the pages of a process have these. (In opus-wb's process.)
 pub fn allow(process: u64, camera: bool, microphone: bool) {
     afar::allow(process, camera, microphone);
 }
@@ -437,7 +437,7 @@ struct Source {
     _echo: Option<echo::Listening>,
     /// (A shared screen's: ends the portal's session when it closes.)
     session: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// (In a page process: it is Opus BR's, which is told here when it is over.)
+    /// (In a page process: it is opus-wb's, which is told here when it is over.)
     line: Mutex<Option<UnixStream>>,
 }
 
@@ -447,7 +447,7 @@ static OPEN: Mutex<Option<Open>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 impl Source {
-    /// One of Opus BR's process.
+    /// One of opus-wb's process.
     fn from_afar(kind: Kind, settings: Settings, caps: gst::Caps, line: UnixStream) -> Arc<Self> {
         Arc::new(Source {
             session: Mutex::new(None),

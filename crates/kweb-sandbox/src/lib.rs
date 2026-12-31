@@ -10,7 +10,7 @@
 //!   program, or look at another process.
 //!
 //! Both are for good, for this process and what it might start. So whatever a page needs beyond
-//! them it has to ask Opus BR's process for, which can say no (`kweb-bridge`).
+//! them it has to ask opus-wb's process for, which can say no (`kweb-bridge`).
 //!
 //! [`Mode::Watch`] forbids nothing, and says what would have been ([`watch`]): for finding out
 //! what a change of the engine needs.

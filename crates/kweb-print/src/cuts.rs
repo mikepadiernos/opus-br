@@ -1,6 +1,6 @@
 //! Where a sheet best ends: the weighing of places, for the layout (servo-layout,
 //! `print/pages.rs`), which knows what is where. It is here, and not there, so that its
-//! tests run with Opus BR's (the patched Servo crates are no part of the workspace).
+//! tests run with opus-wb's (the patched Servo crates are no part of the workspace).
 //!
 //! Heights are in the layout's own units, 60 to a CSS pixel.
 

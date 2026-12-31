@@ -15,7 +15,7 @@ src="$tmp/src" fake="$tmp/bin" state="$tmp/state" home="$tmp/home"
 mkdir -p "$src/data" "$fake" "$state/mime" "$home" "$tmp/qml"
 sed "s|/etc/os-release|$tmp/os-release|g" "$root/install.sh" >"$src/install.sh"
 cp "$root/Cargo.toml" "$src/"
-cp "$root"/data/io.github.mikepadiernos.opus-br.{desktop,svg,metainfo.xml} "$src/data/"
+cp "$root"/data/io.github.mikepadiernos.opus-wb.{desktop,svg,metainfo.xml} "$src/data/"
 for dir in crates/kweb/servo-patches crates/kweb/pdfjs crates/kweb-dictation/parakeet \
     third_party/servo third_party/pdfjs third_party/parakeet; do
     mkdir -p "$src/$dir"
@@ -39,8 +39,8 @@ stub qmake6 "case \"\$2\" in QT_VERSION) echo 6.10.1 ;; QT_INSTALL_QML) echo '$t
 stub cargo "echo \"\$*\" >'$state/cargo'
 while ((\$#)); do [[ \"\$1\" == --target-dir ]] && dir=\"\$2\"; [[ \"\$1\" == --release ]] && profile=release; shift; done
 mkdir -p \"\$dir/\${profile:-debug}\" && touch \"\$dir/CACHEDIR.TAG\"
-printf '#!/bin/sh\necho Opus BR 0.1.0\n' >\"\$dir/\${profile:-debug}/opus-br\"
-chmod +x \"\$dir/\${profile:-debug}/opus-br\""
+printf '#!/bin/sh\necho opus-wb 0.1.0\n' >\"\$dir/\${profile:-debug}/opus-wb\"
+chmod +x \"\$dir/\${profile:-debug}/opus-wb\""
 # xdg-mime and xdg-settings: the defaults are files in the state folder.
 stub xdg-mime "file=\"$state/mime/\${3//\//_}\"
 case \"\$1\" in
@@ -50,7 +50,7 @@ esac"
 stub xdg-settings "echo \"\$3\" >'$state/browser'"
 
 run() {
-    env -u XDG_DATA_HOME -u XDG_STATE_HOME -u CARGO_TARGET_DIR -u OPUS_BR_BUILD_DIR -u CARGO -u RUSTC \
+    env -u XDG_DATA_HOME -u XDG_STATE_HOME -u CARGO_TARGET_DIR -u OPUS_WB_BUILD_DIR -u CARGO -u RUSTC \
         HOME="$home" PATH="$fake:/usr/bin:/bin" QMAKE="$fake/qmake6" NO_COLOR=1 \
         bash "$src/install.sh" "$@"
 }
@@ -109,16 +109,16 @@ grep -q 'Using third_party/ as it is' "$tmp/out" || fail "third_party/ was not u
 [[ ! -e "$state/prepared" ]] || fail "third_party/ was made anew without being asked"
 [[ " $(cat "$state/cargo") " == *' --release '*' --locked '* || " $(cat "$state/cargo") " == *' --locked '*' --release '* ]] ||
     fail "cargo: $(cat "$state/cargo")"
-for file in bin/opus-br share/applications/io.github.mikepadiernos.opus-br.desktop \
-    share/icons/hicolor/scalable/apps/io.github.mikepadiernos.opus-br.svg \
-    share/metainfo/io.github.mikepadiernos.opus-br.metainfo.xml lib/opus-br/install-manifest.txt; do
+for file in bin/opus-wb share/applications/io.github.mikepadiernos.opus-wb.desktop \
+    share/icons/hicolor/scalable/apps/io.github.mikepadiernos.opus-wb.svg \
+    share/metainfo/io.github.mikepadiernos.opus-wb.metainfo.xml lib/opus-wb/install-manifest.txt; do
     [[ -f "$local_prefix/$file" ]] || fail "not installed: $file"
 done
-grep -qx "Exec=$local_prefix/bin/opus-br -- %u" "$local_prefix/share/applications/io.github.mikepadiernos.opus-br.desktop" ||
+grep -qx "Exec=$local_prefix/bin/opus-wb -- %u" "$local_prefix/share/applications/io.github.mikepadiernos.opus-wb.desktop" ||
     fail "the desktop file does not start the installed browser"
-grep -qx "Exec=$local_prefix/bin/opus-br --private" "$local_prefix/share/applications/io.github.mikepadiernos.opus-br.desktop" ||
+grep -qx "Exec=$local_prefix/bin/opus-wb --private" "$local_prefix/share/applications/io.github.mikepadiernos.opus-wb.desktop" ||
     fail "the private window action does not start the installed browser"
-[[ "$(wc -l <"$local_prefix/lib/opus-br/install-manifest.txt")" -eq 5 ]] || fail "the manifest lists more than was installed"
+[[ "$(wc -l <"$local_prefix/lib/opus-wb/install-manifest.txt")" -eq 5 ]] || fail "the manifest lists more than was installed"
 [[ -z "$(mime x-scheme-handler/https)" ]] || fail "made the default browser without --default"
 run >/dev/null 2>&1 || fail "installing again over its own install failed"
 
@@ -126,42 +126,42 @@ run >/dev/null 2>&1 || fail "installing again over its own install failed"
 echo firefox.desktop >"$state/mime/x-scheme-handler_https"
 echo firefox.desktop >"$state/mime/x-scheme-handler_http"
 run --default >"$tmp/out" 2>&1 || fail "--default failed: $(cat "$tmp/out")"
-[[ "$(mime x-scheme-handler/https)" == io.github.mikepadiernos.opus-br.desktop ]] || fail "not the default for https"
-[[ "$(cat "$state/browser")" == io.github.mikepadiernos.opus-br.desktop ]] || fail "xdg-settings was not told"
-mkdir -p "$home/.local/share/opus-br/default" "$home/.local/share/dbus-1/services" "$home/.local/share/krunner/dbusplugins"
-echo kept >"$home/.local/share/opus-br/default/settings.json"
-printf "Exec='%s/bin/opus-br' '--push-keeper'\n" "$local_prefix" >"$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-br.push0000abcd.service"
-printf "Exec='/usr/bin/opus-br' '--push-keeper'\n" >"$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-br.push1111abcd.service"
-echo runner >"$home/.local/share/krunner/dbusplugins/io.github.mikepadiernos.opus-br.desktop"
+[[ "$(mime x-scheme-handler/https)" == io.github.mikepadiernos.opus-wb.desktop ]] || fail "not the default for https"
+[[ "$(cat "$state/browser")" == io.github.mikepadiernos.opus-wb.desktop ]] || fail "xdg-settings was not told"
+mkdir -p "$home/.local/share/opus-wb/default" "$home/.local/share/dbus-1/services" "$home/.local/share/krunner/dbusplugins"
+echo kept >"$home/.local/share/opus-wb/default/settings.json"
+printf "Exec='%s/bin/opus-wb' '--push-keeper'\n" "$local_prefix" >"$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-wb.push0000abcd.service"
+printf "Exec='/usr/bin/opus-wb' '--push-keeper'\n" >"$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-wb.push1111abcd.service"
+echo runner >"$home/.local/share/krunner/dbusplugins/io.github.mikepadiernos.opus-wb.desktop"
 run --uninstall >"$tmp/out" 2>&1 || fail "--uninstall failed: $(cat "$tmp/out")"
-[[ ! -e "$local_prefix/bin/opus-br" && ! -e "$local_prefix/lib/opus-br" ]] || fail "files left after --uninstall"
+[[ ! -e "$local_prefix/bin/opus-wb" && ! -e "$local_prefix/lib/opus-wb" ]] || fail "files left after --uninstall"
 [[ "$(mime x-scheme-handler/https)" == firefox.desktop && "$(mime x-scheme-handler/http)" == firefox.desktop ]] ||
     fail "the previous default browser is not back"
-[[ "$(mime text/html)" == io.github.mikepadiernos.opus-br.desktop ]] || fail "a type that had no default before was changed"
+[[ "$(mime text/html)" == io.github.mikepadiernos.opus-wb.desktop ]] || fail "a type that had no default before was changed"
 [[ "$(cat "$state/browser")" == firefox.desktop ]] || fail "xdg-settings was not given the previous browser back"
-[[ -f "$home/.local/share/opus-br/default/settings.json" ]] || fail "the profiles were removed"
-[[ ! -e "$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-br.push0000abcd.service" ]] || fail "this install's push service is left"
-[[ -e "$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-br.push1111abcd.service" ]] || fail "another install's push service was removed"
-# (Another opus-br on PATH, such as a package's, still uses KRunner's file.)
-if [[ -z "$(PATH=/usr/bin:/bin type -P opus-br || true)" ]]; then
-    [[ ! -e "$home/.local/share/krunner/dbusplugins/io.github.mikepadiernos.opus-br.desktop" ]] || fail "KRunner's file is left"
+[[ -f "$home/.local/share/opus-wb/default/settings.json" ]] || fail "the profiles were removed"
+[[ ! -e "$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-wb.push0000abcd.service" ]] || fail "this install's push service is left"
+[[ -e "$home/.local/share/dbus-1/services/io.github.mikepadiernos.opus-wb.push1111abcd.service" ]] || fail "another install's push service was removed"
+# (Another opus-wb on PATH, such as a package's, still uses KRunner's file.)
+if [[ -z "$(PATH=/usr/bin:/bin type -P opus-wb || true)" ]]; then
+    [[ ! -e "$home/.local/share/krunner/dbusplugins/io.github.mikepadiernos.opus-wb.desktop" ]] || fail "KRunner's file is left"
 else
-    [[ -e "$home/.local/share/krunner/dbusplugins/io.github.mikepadiernos.opus-br.desktop" ]] || fail "KRunner's file was removed while another install uses it"
+    [[ -e "$home/.local/share/krunner/dbusplugins/io.github.mikepadiernos.opus-wb.desktop" ]] || fail "KRunner's file was removed while another install uses it"
 fi
 expect_error 'nothing to uninstall' --uninstall
 
 # Files it did not write are left alone, under another prefix too.
 other="$tmp/with space"
 mkdir -p "$other/bin"
-echo mine >"$other/bin/opus-br"
+echo mine >"$other/bin/opus-wb"
 expect_error 'refusing to overwrite' --prefix "$other"
-rm "$other/bin/opus-br"
+rm "$other/bin/opus-wb"
 run --prefix "$other" >/dev/null 2>&1 || fail "install under a prefix with a space failed"
-grep -qx "Exec=\"$other/bin/opus-br\" -- %u" "$other/share/applications/io.github.mikepadiernos.opus-br.desktop" ||
+grep -qx "Exec=\"$other/bin/opus-wb\" -- %u" "$other/share/applications/io.github.mikepadiernos.opus-wb.desktop" ||
     fail "a prefix with a space is not quoted in the desktop file"
-echo /etc/passwd >>"$other/lib/opus-br/install-manifest.txt"
+echo /etc/passwd >>"$other/lib/opus-wb/install-manifest.txt"
 expect_error 'refusing to remove' --uninstall --prefix "$other"
-[[ -f "$other/bin/opus-br" ]] || fail "removed files despite a manifest it did not write"
+[[ -f "$other/bin/opus-wb" ]] || fail "removed files despite a manifest it did not write"
 
 # third_party/ is made anew when the patches change, unless it was changed by hand.
 touch -d '2000-01-01' "$src"/third_party/*/file

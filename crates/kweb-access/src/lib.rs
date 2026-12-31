@@ -2,7 +2,7 @@
 //!
 //! - [`page`]: what a page's script thread sends of its document: elements with their role,
 //!   name and states, the texts, and where all of it is. First all, then what changed.
-//! - [`tree`]: the same put together again in Opus BR's process for a whole view, with the
+//! - [`tree`]: the same put together again in opus-wb's process for a whole view, with the
 //!   frames in their places, and what happened when something changed, as events.
 //! - [`text`]: the text of an element as AT-SPI has it, with a character that stands for each
 //!   element in it; its characters, words and lines.

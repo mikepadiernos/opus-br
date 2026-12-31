@@ -1,4 +1,4 @@
-//! The network, for calls. A page process has no sockets: Opus BR's process has them, and passes on
+//! The network, for calls. A page process has no sockets: opus-wb's process has them, and passes on
 //! what comes and goes, through a pair of sockets that are only between the two. What it does not
 //! pass on is anything but questions of STUN's to an address that has not answered in STUN's
 //! words (as in Chromium): with a page that has been taken over, somebody could else talk to
@@ -46,7 +46,7 @@ pub(crate) fn look_up(host: &str, port: u16) -> Vec<SocketAddr> {
     NAME.ask((host.to_owned(), port)).unwrap_or_default()
 }
 
-/// A socket of Opus BR's, by its line.
+/// A socket of opus-wb's, by its line.
 pub(crate) struct Udp {
     line: Socket,
     pub local: SocketAddr,
@@ -73,7 +73,7 @@ fn address_of(head: &[u8]) -> Option<SocketAddr> {
 }
 
 fn no_answer() -> io::Error {
-    io::Error::other("Opus BR does not answer")
+    io::Error::other("opus-wb does not answer")
 }
 
 impl Udp {
@@ -100,7 +100,7 @@ impl Udp {
     }
 }
 
-/// A connection to a server that relays: a line to Opus BR's process, where the connection is, and
+/// A connection to a server that relays: a line to opus-wb's process, where the connection is, and
 /// its encryption.
 pub(crate) fn connect(to: SocketAddr, secure: Secure) -> io::Result<(mio::net::UnixStream, SocketAddr)> {
     let (line, local) = TCP.ask((to, secure)).ok_or_else(no_answer)?.map_err(io::Error::other)?;
@@ -109,7 +109,7 @@ pub(crate) fn connect(to: SocketAddr, secure: Secure) -> io::Result<(mio::net::U
     Ok((mio::net::UnixStream::from_std(line), local))
 }
 
-// ---- on Opus BR's ----
+// ---- on opus-wb's ----
 
 pub(crate) fn own_addresses_here(only_the_usual: bool) -> Vec<IpAddr> {
     let usual = |to: &str, from: &str| {

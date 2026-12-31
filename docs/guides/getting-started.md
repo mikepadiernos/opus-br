@@ -1,7 +1,7 @@
 # Getting started
 
-Build Opus BR, start it, and set it up on Plasma. There is no release or package
-yet; see the [caveats](../CAVEATS.md#no-packages-are-published).
+Build `opus-wb`, start it, and set it up on Plasma. There is no release or
+package yet; see the [caveats](../CAVEATS.md#no-packages-are-published).
 
 ## Requirements
 
@@ -12,14 +12,15 @@ yet; see the [caveats](../CAVEATS.md#no-packages-are-published).
 
 ## Install
 
-`install.sh` builds Opus BR from the checkout and installs it under `~/.local`.
-It adds Opus BR to the application menu and keeps a list of what it installed.
+`install.sh` builds `opus-wb` from the checkout and installs it under
+`~/.local`. It adds `opus-wb` to the application menu and keeps a list of what
+it installed.
 
 ```sh
 ./install.sh --check      # report missing build dependencies
 ./install.sh --deps       # print the packages for Arch or openSUSE
 ./install.sh              # build and install for the current user
-./install.sh --default    # ... and make Opus BR the default web browser
+./install.sh --default    # ... and make opus-wb the default web browser
 ./install.sh --uninstall  # remove it and restore the previous default browser
 ```
 
@@ -36,7 +37,7 @@ profiles, and the installer never touches Kite's files.
 ```sh
 crates/kweb/servo-patches/prepare.sh   # once: Servo's crates, pdf.js, parakeet.cpp
 cargo build --release
-./target/release/opus-br
+./target/release/opus-wb
 ```
 
 The [development guide](../development/README.md#building) has more on building.
@@ -48,19 +49,19 @@ a search engine and a privacy level. The user guide describes the
 ## Command line
 
 ```sh
-opus-br https://kde.org        # open an address
-opus-br --private              # a private window
-opus-br --profile work         # another profile
-opus-br --help                 # every option
+opus-wb https://kde.org        # open an address
+opus-wb --private              # a private window
+opus-wb --profile work         # another profile
+opus-wb --help                 # every option
 ```
 
 ## Your data
 
-Opus BR keeps its data in `~/.local/share/opus-br`, apart from Kite's. To try it
-without touching your profile, give it another folder:
+`opus-wb` keeps its data in `~/.local/share/opus-wb`, apart from Kite's. To try
+it without touching your profile, give it another folder:
 
 ```sh
-OPUS_BR_DATA_DIR=/tmp/opus-br ./target/release/opus-br
+OPUS_WB_DATA_DIR=/tmp/opus-wb ./target/release/opus-wb
 ```
 
 `opus:config` in the address bar lists every setting.
@@ -73,4 +74,4 @@ off by default. [kweb](../kweb-engine/kweb.md) says what works in it.
 ## Use it with the Plasma Opus suite
 
 [Set up the suite](../integrations/README.md#set-up-the-suite) says how to
-connect Opus BR to `opus-fm`, `opus-mc`, and Plasma Opus Kandies.
+connect `opus-wb` to `opus-fm`, `opus-mc`, and Plasma Opus Kandies.
