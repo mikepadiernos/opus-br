@@ -1896,7 +1896,7 @@ Item {
                 width: wt.devToolsDocked === "right" ? wt.devToolsSpace : parent.width
                 height: wt.devToolsDocked === "bottom" ? wt.devToolsSpace : parent.height
             }
-            Kirigami.Separator {
+            Divider {
                 width: wt.devToolsDocked === "right" ? implicitWidth : parent.width
                 height: wt.devToolsDocked === "right" ? parent.height : implicitHeight
                 z: 1

@@ -38,7 +38,7 @@ QQC2.Menu {
         onObjectAdded: (i, o) => sm.insertItem(i, o)
         onObjectRemoved: (i, o) => sm.removeItem(o)
     }
-    QQC2.MenuSeparator { visible: sm.sessions.length > 0; height: visible ? implicitHeight : 0 }
+    MenuDivider { visible: sm.sessions.length > 0; height: visible ? implicitHeight : 0 }
     QQC2.MenuItem { text: "New Session…"; icon.name: "document-new"; onTriggered: sm.send("") }
 
     readonly property bool wanted: !!win && !win.privateMode
