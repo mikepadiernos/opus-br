@@ -503,7 +503,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pix
  
 +/// (kweb) Whether a picture is no larger than may be. The decoders get the memory for all of it
 +/// before they look at its data, and a program that is refused memory ends: a file of some dozen
-+/// bytes, which says that it is a million pixels wide and high, ended a page's process, or Opus BR
++/// bytes, which says that it is a million pixels wide and high, ended a page's process, or opus-wb
 +/// when the user copied the picture.
 +pub(crate) fn check_size(decoder: &impl ImageDecoder) -> ImageResult<()> {
 +    let (width, height) = decoder.dimensions();
@@ -1021,7 +1021,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pix
 +
 +/// The keys that a display list owner (a pipeline) draws now; none when it is gone.
 +pub fn set_drawn(owner: u64, keys: HashSet<ImageKey>) {
-+    if role() == Role::OpusBr && let Some(home) = home(owner) {
++    if role() == Role::OpusWb && let Some(home) = home(owner) {
 +        let changed = match registry().drawn.get(&owner) {
 +            Some(before) => *before != keys,
 +            None => !keys.is_empty(),
@@ -1146,7 +1146,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pix
 +
 +/// Gives the freed memory back to the system a moment from now, once WebRender has let
 +/// go of the pictures too: glibc keeps freed blocks of the heap it grew (decoded pictures
-+/// come from there once a few have been freed), and the memory would stay with Opus BR.
++/// come from there once a few have been freed), and the memory would stay with opus-wb.
 +fn give_back_soon() {
 +    use std::sync::atomic::{AtomicBool, Ordering};
 +    static PENDING: AtomicBool = AtomicBool::new(false);
@@ -1182,7 +1182,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pix
 +/// was open, as Chromium does not); shown again, its pictures are decoded and put back
 +/// (they show a moment later).
 +pub fn set_hidden(owners: &[u64], hidden: bool) {
-+    if role() == Role::OpusBr {
++    if role() == Role::OpusWb {
 +        let mut by_home: HashMap<u64, Vec<u64>> = HashMap::new();
 +        for owner in owners {
 +            if let Some(home) = home(*owner) {
@@ -2382,7 +2382,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pix
 +//! frame of another size, or every frame while something captures them. It never sees a
 +//! frame half drawn: reading it (`drawImage`, `toDataURL`) reads the last one committed.
 +//!
-+//! With pages in processes of their own, all of this is in Opus BR's process, where the canvas
++//! With pages in processes of their own, all of this is in opus-wb's process, where the canvas
 +//! and WebGL threads are; a page process only has the elements' side that is told
 +//! ([`Element::tell`]), and asks for the rest.
 +
@@ -2480,7 +2480,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pix
 +    ENTRIES.lock().unwrap_or_else(|e| e.into_inner())
 +}
 +
-+/// How Opus BR's process gives the renderer a picture for the key of an element elsewhere.
++/// How opus-wb's process gives the renderer a picture for the key of an element elsewhere.
 +type Show = Box<dyn Fn(ImageKey, ImageDescriptor, Shown, Option<Epoch>) + Send + Sync>;
 +static RENDERER: OnceLock<Show> = OnceLock::new();
 +
@@ -2873,7 +2873,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pix
 +/// How long the frames decoded in advance are kept while nobody asks for one.
 +const IDLE: Duration = Duration::from_secs(3);
 +
-+/// Whether frames are kept once decoded (Opus BR's "tabs.keepAnimationFrames").
++/// Whether frames are kept once decoded (opus-wb's "tabs.keepAnimationFrames").
 +static KEEP: AtomicBool = AtomicBool::new(true);
 +
 +/// What the frames kept come to, all pictures together.

@@ -854,7 +854,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-med
 +[dependencies.kweb-codecs]
 +path = "../../../crates/kweb-codecs"
 +
-+# (kweb) Sound, which Opus BR's process plays for a page process.
++# (kweb) Sound, which opus-wb's process plays for a page process.
 +[dependencies.kweb-sound]
 +path = "../../../crates/kweb-sound"
 +
@@ -1062,7 +1062,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-med
          plugin_dir: PathBuf,
          plugins: &'a [T],
      ) -> Result<Box<dyn Backend>, ErrorLoadingPlugins<'a>> {
-+        // (kweb) The list of plugins is Opus BR's process's to write, which has it up to date then.
++        // (kweb) The list of plugins is opus-wb's process's to write, which has it up to date then.
 +        if kweb_bridge::role() == kweb_bridge::Role::Page {
 +            LISTED.ask(());
 +        }
@@ -1177,7 +1177,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-med
 +/// only AV1 decoder of some systems). On: the decoders keep their own rank, which puts
 +/// them first; off: they rank none and are never picked. Holds for videos started from
 +/// then on. Can be called at any time, from any thread.
-+/// (kweb) A page process begins to use GStreamer: Opus BR's has it look which plugins there are,
++/// (kweb) A page process begins to use GStreamer: opus-wb's has it look which plugins there are,
 +/// and write its list of them if that is not there or something has changed.
 +static LISTED: kweb_bridge::Question<(), ()> =
 +    kweb_bridge::Question::with_slow("the list of plugins", |()| {
@@ -1562,7 +1562,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-med
 +/// does not take. Freed by its own thread, it cannot wait for that thread to end, and
 +/// the thread goes on with a GstPlay that is no more. And each message it posts
 +/// holds it for as long as the message lives, so the last hold given up may be a
-+/// message's, on that very thread, wherever ours was given up. Opus BR fell within
++/// message's, on that very thread, wherever ours was given up. opus-wb fell within
 +/// seconds on a page that makes and drops players quickly (2026-12-09), both ways.
 +///
 +/// So every hold is given up on one thread kept for that, and the last one in order
@@ -1977,7 +1977,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-med
 +fn limit_decoder_threads(element: &gstreamer::Element) {
 +    // (By the element's type, whose name is its factory's with libav's. Not by
 +    // `Element::factory`: an element's class can name a factory that is no more, which
-+    // the binding then takes for an object, and Opus BR fell at the start of a video,
++    // the binding then takes for an object, and opus-wb fell at the start of a video,
 +    // now and then, when two began at once.)
 +    let is_video_decoder = glib::Type::from_name("GstVideoDecoder")
 +        .is_some_and(|video_decoder| element.type_().is_a(video_decoder));

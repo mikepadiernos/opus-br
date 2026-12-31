@@ -7,7 +7,7 @@ use std::sync::Arc;
 /// How many workers there are in this process.
 static THERE_ARE: AtomicUsize = AtomicUsize::new(0);
 /// So many there are at most. A page can ask for any number, and the threads of a user are
-/// numbered: Opus BR itself would find none left.
+/// numbered: opus-wb itself would find none left.
 const MOST: usize = 1024;
 /// With more than so many, a codec makes no threads of its own besides.
 const MANY: usize = 32;

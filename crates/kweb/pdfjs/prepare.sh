@@ -2,7 +2,7 @@
 # Makes third_party/pdfjs: Mozilla's pdf.js viewer (Apache-2.0), as released, for kweb's
 # PDF documents. kweb's build embeds it from there (crates/kweb/build.rs); without it kweb
 # is built without its PDF viewer. The release named in pdfjs.txt is downloaded from
-# GitHub (or taken from the folder OPUS_BR_SOURCES names, if it is there: an offline build's)
+# GitHub (or taken from the folder OPUS_WB_SOURCES names, if it is there: an offline build's)
 # and checked against the checksum there; source maps, the debugger and the sample
 # document are left out.
 #
@@ -17,8 +17,8 @@ END
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 zip="$tmp/pdfjs-$version-dist.zip"
-if [ -n "${OPUS_BR_SOURCES:-}" ] && [ -f "$OPUS_BR_SOURCES/pdfjs-$version-dist.zip" ]; then
-    cp "$OPUS_BR_SOURCES/pdfjs-$version-dist.zip" "$zip"
+if [ -n "${OPUS_WB_SOURCES:-}" ] && [ -f "$OPUS_WB_SOURCES/pdfjs-$version-dist.zip" ]; then
+    cp "$OPUS_WB_SOURCES/pdfjs-$version-dist.zip" "$zip"
 else
     curl -fsSL "https://github.com/mozilla/pdf.js/releases/download/v$version/pdfjs-$version-dist.zip" -o "$zip"
 fi

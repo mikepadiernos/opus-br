@@ -3,7 +3,7 @@
 # into text on this computer, as their authors have them, with Firefox's patches (patches/)
 # applied. crates/kweb-dictation/build.rs compiles it from there; without it kweb is built
 # without speech recognition. The commits named in sources.txt are downloaded from GitHub (or
-# taken from the folder OPUS_BR_SOURCES names, if they are there: an offline build's) and checked
+# taken from the folder OPUS_WB_SOURCES names, if they are there: an offline build's) and checked
 # against the checksums there. Only what is compiled is unpacked.
 #
 #   crates/kweb-dictation/parakeet/prepare.sh
@@ -17,8 +17,8 @@ grep -v '^#' "$here/sources.txt" > "$tmp/sources"
 while read -r name repository commit sum; do
     [ -n "$name" ] || continue
     file="$tmp/$name-$commit.tar.gz"
-    if [ -n "${OPUS_BR_SOURCES:-}" ] && [ -f "$OPUS_BR_SOURCES/$name-$commit.tar.gz" ]; then
-        cp "$OPUS_BR_SOURCES/$name-$commit.tar.gz" "$file"
+    if [ -n "${OPUS_WB_SOURCES:-}" ] && [ -f "$OPUS_WB_SOURCES/$name-$commit.tar.gz" ]; then
+        cp "$OPUS_WB_SOURCES/$name-$commit.tar.gz" "$file"
     else
         curl -fsSL "https://github.com/$repository/archive/$commit.tar.gz" -o "$file"
     fi

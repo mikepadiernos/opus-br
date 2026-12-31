@@ -8639,7 +8639,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-lay
 +/// to the standard error stream with `KWEB_TREE_CULL_LOG=1`, and to the file
 +/// `kweb-tree-log.<process id>` in `$XDG_RUNTIME_DIR` for as long as that file is there (looked
 +/// for twice a second), so that a running browser can be asked
-+/// (`target/opus-br-test/perf/live.sh` does). Counts and times only, nothing of the page.
++/// (`target/opus-wb-test/perf/live.sh` does). Counts and times only, nothing of the page.
 +pub(crate) fn log(line: impl FnOnce() -> String) {
 +    use std::sync::atomic::{AtomicBool, AtomicU64};
 +    static TO_STDERR: LazyLock<bool> =
@@ -12613,7 +12613,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-lay
 +%     package: german
 +%
 +%
-+% (Opus BR: sorted by their letters with scripts/hyphenation-patterns.py.)
++% (opus-wb: sorted by their letters with scripts/hyphenation-patterns.py.)
 +LEFTHYPHENMIN 2
 +RIGHTHYPHENMIN 2
 +.ab3a
@@ -49389,7 +49389,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-lay
 +% hyph_en_US.txt:
 +% See the previous licenses.
 +%
-+% (Opus BR: sorted by their letters with scripts/hyphenation-patterns.py.)
++% (opus-wb: sorted by their letters with scripts/hyphenation-patterns.py.)
 +LEFTHYPHENMIN 2
 +RIGHTHYPHENMIN 3
 +.a1ca

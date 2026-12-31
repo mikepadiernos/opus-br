@@ -219,7 +219,7 @@ mod imp {
     impl ElementImpl for Decryptor {
         fn metadata() -> Option<&'static gst::subclass::ElementMetadata> {
             static METADATA: std::sync::LazyLock<gst::subclass::ElementMetadata> = std::sync::LazyLock::new(|| {
-                gst::subclass::ElementMetadata::new("kweb decryptor", "Decryptor", "Decrypts Common Encryption with the keys of a page's MediaKeys", "Opus BR")
+                gst::subclass::ElementMetadata::new("kweb decryptor", "Decryptor", "Decrypts Common Encryption with the keys of a page's MediaKeys", "opus-wb")
             });
             Some(&METADATA)
         }

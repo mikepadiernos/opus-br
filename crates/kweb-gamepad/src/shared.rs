@@ -1,4 +1,4 @@
-//! Pages that run in processes of their own: Opus BR's process reads the devices, and tells each
+//! Pages that run in processes of their own: opus-wb's process reads the devices, and tells each
 //! page process that watches them how the controllers are.
 
 use std::sync::Mutex;

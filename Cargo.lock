@@ -4573,7 +4573,7 @@ dependencies = [
  "libc",
  "log",
  "mime_guess",
- "opus-br-core",
+ "opus-wb-core",
  "rustls",
  "serde_json",
  "servo",
@@ -4624,7 +4624,7 @@ dependencies = [
  "gstreamer-video",
  "kweb-bridge",
  "libc",
- "opus-br-bus",
+ "opus-wb-bus",
  "serde",
  "sha2 0.10.9",
  "zbus",
@@ -4726,7 +4726,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "log",
- "opus-br-bus",
+ "opus-wb-bus",
  "rustix",
  "serde",
  "serde_json",
@@ -5874,7 +5874,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "opus-br"
+name = "opus-wb"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -5892,7 +5892,7 @@ dependencies = [
  "libc",
  "log",
  "mime_guess",
- "opus-br-core",
+ "opus-wb-core",
  "percent-encoding",
  "regex",
  "serde",
@@ -5903,7 +5903,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "opus-br-bus"
+name = "opus-wb-bus"
 version = "0.1.0"
 dependencies = [
  "futures-util",
@@ -5912,7 +5912,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "opus-br-core"
+name = "opus-wb-core"
 version = "0.1.0"
 dependencies = [
  "adblock",
@@ -5933,7 +5933,7 @@ dependencies = [
  "libc",
  "log",
  "mime_guess",
- "opus-br-bus",
+ "opus-wb-bus",
  "percent-encoding",
  "psl",
  "regex",

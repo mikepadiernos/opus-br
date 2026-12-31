@@ -40,24 +40,24 @@ impl kweb::Clipboard for FolderClipboard {
     }
 }
 
-/// The speech models in a folder, for tests (KWEB_SPEECH), as Opus BR has them in its own. With
+/// The speech models in a folder, for tests (KWEB_SPEECH), as opus-wb has them in its own. With
 /// KWEB_SPEECH_MISSING they are said not to be there until a page has asked for them.
 struct FolderModels {
-    store: opus_br_core::speech_models::Store,
+    store: opus_wb_core::speech_models::Store,
     missing: std::sync::atomic::AtomicBool,
 }
 
 impl kweb::dictation::Models for FolderModels {
     fn for_language(&self, language: &str) -> Option<kweb::dictation::Choice> {
-        let (model, language) = opus_br_core::speech_models::for_language(language)?;
+        let (model, language) = opus_wb_core::speech_models::for_language(language)?;
         Some(kweb::dictation::Choice { model: model.id.into(), language: language.into() })
     }
     fn is_here(&self, model: &str) -> bool {
-        use opus_br_core::speech_models::{model as find, Here};
+        use opus_wb_core::speech_models::{model as find, Here};
         !self.missing.load(std::sync::atomic::Ordering::Relaxed) && find(model).is_some_and(|model| self.store.has(model) == Here::Yes)
     }
     fn open(&self, model: &str) -> std::io::Result<std::fs::File> {
-        self.store.open(opus_br_core::speech_models::model(model).ok_or(std::io::ErrorKind::NotFound)?)
+        self.store.open(opus_wb_core::speech_models::model(model).ok_or(std::io::ErrorKind::NotFound)?)
     }
 }
 
@@ -181,7 +181,7 @@ fn main() {
     });
     let speech = speech.map(|folder| {
         let models = std::sync::Arc::new(FolderModels {
-            store: opus_br_core::speech_models::Store::at(folder.into()),
+            store: opus_wb_core::speech_models::Store::at(folder.into()),
             missing: std::sync::atomic::AtomicBool::new(speech_missing.is_some()),
         });
         kweb::dictation::set_models(models.clone());
@@ -223,7 +223,7 @@ fn main() {
             std::sync::Arc::new(move |question: &kweb::PermissionQuestion| Some(answer == "yes" && question.page.contains(&to)))
                 as std::sync::Arc<dyn Fn(&kweb::PermissionQuestion) -> Option<bool> + Send + Sync>
         }),
-        // (KWEB_AUTOPLAY=sound: what is to be heard doesn't play of itself, as in Opus BR and
+        // (KWEB_AUTOPLAY=sound: what is to be heard doesn't play of itself, as in opus-wb and
         // Firefox; "all": nothing does. Without it all does.)
         autoplay: std::env::var("KWEB_AUTOPLAY").ok().map(|blocks| {
             std::sync::Arc::new(move |_: &str, _: bool| match blocks.as_str() {
@@ -246,7 +246,7 @@ fn main() {
             }
             kweb::SiteNotice::Close(_) => println!("site notice: one is taken away"),
         })),
-        // (As Opus BR has it; KWEB_PROCESSES=0: all pages in this process.)
+        // (As opus-wb has it; KWEB_PROCESSES=0: all pages in this process.)
         page_processes: true,
         // (KWEB_WEBGPU=1: pages have WebGPU.)
         webgpu: std::env::var_os("KWEB_WEBGPU").is_some(),
@@ -303,7 +303,7 @@ fn main() {
             .join(",");
         kweb::set_languages((!languages.is_empty()).then_some((languages, header)));
     }
-    // (KWEB_HW_DECODE=0: video decoded by the processor, as Opus BR's setting "In kweb,
+    // (KWEB_HW_DECODE=0: video decoded by the processor, as opus-wb's setting "In kweb,
     // decode video with the graphics card" off.)
     if std::env::var("KWEB_HW_DECODE").is_ok_and(|v| v == "0") {
         kweb::set_hardware_video_decoding(false);
@@ -321,7 +321,7 @@ fn main() {
         let (mode, server) = how.split_once(':').unwrap_or(("auto", &how));
         kweb::set_dns_over_https(Some(server.to_owned()), mode == "secure");
     }
-    // (KWEB_DNT=1: Do Not Track and Global Privacy Control said, as Opus BR says them by
+    // (KWEB_DNT=1: Do Not Track and Global Privacy Control said, as opus-wb says them by
     // default.)
     if std::env::var_os("KWEB_DNT").is_some() {
         kweb::set_privacy_signals(true, true);
@@ -448,7 +448,7 @@ fn main() {
                     view.drag_drop(point.0, point.1);
                 }
                 // ("escape": the Escape key, down and up.)
-                // (The edit commands, as Opus BR's menus give them.)
+                // (The edit commands, as opus-wb's menus give them.)
                 "copy" => view.edit(kweb::Edit::Copy),
                 "cut" => view.edit(kweb::Edit::Cut),
                 "paste" => view.edit(kweb::Edit::Paste),

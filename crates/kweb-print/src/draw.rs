@@ -53,7 +53,7 @@ pub fn write(document: &Document) -> Result<Vec<u8>, String> {
 
 fn write_without(document: &Document, refused: &Refused) -> Result<Vec<u8>, KrillaError> {
     let mut pdf = krilla::Document::new();
-    let mut metadata = Metadata::new().creator("Opus BR".into()).producer("kweb".into());
+    let mut metadata = Metadata::new().creator("opus-wb".into()).producer("kweb".into());
     if !document.title.is_empty() {
         metadata = metadata.title(document.title.clone());
     }

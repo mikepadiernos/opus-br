@@ -1,6 +1,6 @@
 //! Names in place of this computer's own addresses: a page that isn't to know them gets
 //! `<random>.local`, and whoever is in the same network can ask what is behind it (multicast DNS,
-//! RFC 6762, as Firefox and Chromium do). In Opus BR's process, for all pages; some threads for the
+//! RFC 6762, as Firefox and Chromium do). In opus-wb's process, for all pages; some threads for the
 //! whole program, once it is needed.
 
 use kweb_bridge::Word;

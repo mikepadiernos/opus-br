@@ -38,7 +38,7 @@ diff -ruN gst-mse/kweb/av1parse/gstav1parse.c changed/kweb/av1parse/gstav1parse.
 + * GstBaseParse takes skipped bytes or finished frames from one call to handle_frame, not
 + * both: it asserts so, and the assertion ends the program. av1parse skipped the whole
 + * buffer when an OBU after a frame it had pushed could not be parsed (a damaged temporal
-+ * unit cut into frames for a decoder that takes frames, vaav1dec: Opus BR 1.1.2 ended so
++ * unit cut into frames for a decoder that takes frames, vaav1dec: Kite 1.1.2 ended so
 + * on a video, 2026-12-17). The rest goes as a frame that is dropped, which is what
 + * skipping it would have done. */
 +static void
@@ -3092,7 +3092,7 @@ diff -ruN gst-mse/kweb/mse/gstsourcebuffer.c changed/kweb/mse/gstsourcebuffer.c
 + * media source the task is the last to hold it, and the source buffer is disposed
 + * of from inside the task's function, when a push fails because the player went.
 + * GstTask then unlocked a lock in freed memory: nothing to see most times, a crash
-+ * when that memory had been given out again (Opus BR 1.0.3, which first freed the
++ * when that memory had been given out again (Kite 1.0.3, which first freed the
 + * players of pages that were left). Another thread's letting go at the moment the
 + * task begins had the same end. So the task is only told to end here, and the feed
 + * with its lock lives until the task is freed, which the task's thread holds off

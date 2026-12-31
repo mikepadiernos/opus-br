@@ -19,7 +19,7 @@ use servo_base::id::PipelineId;
 struct Page {
     view: u64,
     id: PipelineId,
-    /// The process it is in; none where pages are in Opus BR's own.
+    /// The process it is in; none where pages are in opus-wb's own.
     process: Option<u64>,
 }
 

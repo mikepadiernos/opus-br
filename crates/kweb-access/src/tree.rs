@@ -1,4 +1,4 @@
-//! The documents of a view, put together in Opus BR's process, and what happens in them.
+//! The documents of a view, put together in opus-wb's process, and what happens in them.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

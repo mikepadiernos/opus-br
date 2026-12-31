@@ -376,7 +376,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pai
 +/// loads the others anew, at their top. A document's script thread notes the place when
 +/// the document goes (`left`), the constellation says which new document is the old one
 +/// loaded again (`loads_again`), and that one's script thread takes the place when it
-+/// has loaded (`take`). One record, in Opus BR's process.
++/// has loaded (`take`). One record, in opus-wb's process.
 +pub mod scroll_places {
 +    use std::sync::Mutex;
 +

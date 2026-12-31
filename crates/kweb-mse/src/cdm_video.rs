@@ -218,7 +218,7 @@ mod imp {
                     "kweb video decryptor",
                     "Decryptor/Video",
                     "Protected video, decoded by the page's CDM or decrypted with its keys",
-                    "Opus BR",
+                    "opus-wb",
                 )
             });
             Some(&METADATA)

@@ -285,7 +285,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-fon
  [dependencies.libc]
  version = "0.2"
  
-+# (kweb) What a page process asks Opus BR's of.
++# (kweb) What a page process asks opus-wb's of.
 +[dependencies.kweb-bridge]
 +path = "../../../crates/kweb-bridge"
 +
@@ -4202,7 +4202,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-fon
 +        return *family;
 +    }
 +
-+    // (Opus BR's process looks: a page process has no fontconfig.)
++    // (opus-wb's process looks: a page process has no fontconfig.)
 +    let found = FAMILY_WITH.ask(character).flatten();
 +    let family = found.map(|name| match known.names.get(&name) {
 +        Some(family) => *family,

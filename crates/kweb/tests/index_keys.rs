@@ -1,6 +1,6 @@
 //! The keys under which a value stands in the indexes of its store, read from the value as it is
 //! on disk (`structured_data/index_keys.rs` in Servo's `servo-constellation-traits`): of values as
-//! Opus BR wrote them (`stored_values.txt`), and of bytes that nobody but a page out for harm would
+//! opus-wb wrote them (`stored_values.txt`), and of bytes that nobody but a page out for harm would
 //! write. They are read in the browser's own process, so whatever they are, it comes to an end.
 
 use servo_constellation_traits::{index_keys, set_number, StructuredSerializedData};

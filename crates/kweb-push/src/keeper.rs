@@ -1,6 +1,6 @@
-//! Takes what the distributor says while no Opus BR runs, and puts it into the profiles'
+//! Takes what the distributor says while no opus-wb runs, and puts it into the profiles'
 //! mailboxes ([`crate::mailbox`]): a program without windows that the desktop starts for it
-//! and that ends some seconds later. The messages are dealt with when Opus BR is started, as
+//! and that ends some seconds later. The messages are dealt with when opus-wb is started, as
 //! Firefox gets from its push service then what came in the meantime.
 
 use std::path::Path;
@@ -14,10 +14,10 @@ use crate::mailbox::PostOffice;
 pub const ARGUMENT: &str = "--keep-push-messages";
 /// How long it stays after the last word. (Several messages often come together.)
 const IDLE: Duration = Duration::from_secs(10);
-/// How often it looks whether an Opus BR was started, which takes the name.
+/// How often it looks whether an opus-wb was started, which takes the name.
 const LOOK: Duration = Duration::from_millis(500);
 
-/// Runs until nothing has come for a while, or an Opus BR is there. False: it could not.
+/// Runs until nothing has come for a while, or an opus-wb is there. False: it could not.
 pub fn keep(base: &Path) -> bool {
     let address = Address::of(base, Path::new(""));
     let office = PostOffice::at(base);

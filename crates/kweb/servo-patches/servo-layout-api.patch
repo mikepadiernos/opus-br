@@ -830,7 +830,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-lay
 +/// (kweb) A style sheet of the embedder's, of the user agent's origin: it comes after
 +/// the engine's own (`servo.css`), so what it says of a form control's look is what
 +/// counts unless a page says otherwise, and any style sheet of a page's, a reset among
-+/// them, still wins over it. Opus BR's makes the controls look as the desktop's do. To be
++/// them, still wins over it. opus-wb's makes the controls look as the desktop's do. To be
 +/// set before the first page is laid out (a layout thread reads it once).
 +static EMBEDDER_STYLESHEET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 +

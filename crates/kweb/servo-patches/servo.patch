@@ -961,7 +961,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo/web
 -        if self.inner().load_status == new_value {
 +        // (kweb) A page that starts is always told of. A new view and one that loads its page
 +        // again count as started before there is a document: the news came only with the page's
-+        // text then, after its first scripts, and Opus BR took what those had asked the user
++        // text then, after its first scripts, and opus-wb took what those had asked the user
 +        // for as the page before's.
 +        if self.inner().load_status == new_value && new_value != LoadStatus::Started {
              return;

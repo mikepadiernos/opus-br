@@ -358,7 +358,7 @@ diff -ruN -x target -x '*.orig' -x '*.rej' -x __pycache__ -x '*.pyc' a/servo-pai
  
 +    /// (kweb) What is made of the pictures of WebGPU's canvases.
 +    #[cfg(feature = "webgpu")]
-+    drawn_of_webgpu: Rc<RefCell<webgpu::opus_br::Drawn>>,
++    drawn_of_webgpu: Rc<RefCell<webgpu::opus_wb::Drawn>>,
 +
      /// The channel on which messages can be sent to the constellation.
      embedder_to_constellation_sender: Sender<EmbedderToConstellationMessage>,
