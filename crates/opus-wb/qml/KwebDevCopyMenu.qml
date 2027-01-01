@@ -45,7 +45,7 @@ QQC2.Menu {
         onObjectAdded: (i, item) => m.insertItem(1 + i, item)
         onObjectRemoved: (i, item) => m.removeItem(item)
     }
-    QQC2.MenuSeparator {
+    MenuDivider {
         visible: m.target !== null && m.selectable
         height: visible ? implicitHeight : 0
     }

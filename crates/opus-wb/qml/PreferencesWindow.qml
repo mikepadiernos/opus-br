@@ -124,7 +124,7 @@ ManagerWindow {
         onToggled: w.set(key, checked)
     }
     // Apply and Cancel, at the bottom of a page with changes to apply.
-    component ApplyBar: QQC2.ToolBar {
+    component ApplyBar: OpusWbToolBar {
         id: applyBar
         property bool changed
         property alias leading: leadingRow.data
@@ -143,20 +143,20 @@ ManagerWindow {
     }
 
     readonly property var pages: [
-        {key: "general", title: "General", icon: "go-home"},
-        {key: "appearance", title: "Appearance", icon: "preferences-desktop-theme"},
-        {key: "tabs", title: "Tabs", icon: "tab-new"},
-        {key: "browsing", title: "Browsing", icon: "internet-web-browser"},
-        {key: "engine", title: "Web Engine", icon: "run-build-configure"},
-        {key: "search", title: "Search Engines", icon: "search"},
-        {key: "privacy", title: "Privacy", icon: "preferences-system-privacy"},
-        {key: "passwords", title: "Passwords", icon: "dialog-password"},
-        {key: "adblock", title: "Content Blocking", icon: "security-high"},
-        {key: "downloads", title: "Downloads", icon: "download"},
-        {key: "sites", title: "Site Settings", icon: "preferences-web-browser-cookies"},
-        {key: "extensions", title: "Plugins & Extensions", icon: "opus-wb-extension"},
-        {key: "shortcuts", title: "Shortcuts", icon: "preferences-desktop-keyboard-shortcut"},
-        {key: "parental", title: "Parental Controls", icon: "system-users"},
+        {key: "general", title: "General", icon: "go-home-symbolic"},
+        {key: "appearance", title: "Appearance", icon: "draw-brush-symbolic"},
+        {key: "tabs", title: "Tabs", icon: "tab-new-symbolic"},
+        {key: "browsing", title: "Browsing", icon: "globe-symbolic"},
+        {key: "engine", title: "Web Engine", icon: "run-build-configure-symbolic"},
+        {key: "search", title: "Search Engines", icon: "edit-find-symbolic"},
+        {key: "privacy", title: "Privacy", icon: "view-private-symbolic"},
+        {key: "passwords", title: "Passwords", icon: "password-copy-symbolic"},
+        {key: "adblock", title: "Content Blocking", icon: "view-filter-symbolic"},
+        {key: "downloads", title: "Downloads", icon: "download-symbolic"},
+        {key: "sites", title: "Site Settings", icon: "settings-configure-symbolic"},
+        {key: "extensions", title: "Plugins & Extensions", icon: "plugins-symbolic"},
+        {key: "shortcuts", title: "Shortcuts", icon: "input-keyboard-symbolic"},
+        {key: "parental", title: "Parental Controls", icon: "system-users-symbolic"},
     ].filter(p => p.key !== "engine" || Browser.kwebAvailable())
     // Parental controls: a child's profile that may not change settings sees the
     // pages, but can use only the ones that make the browser one's own (appearance,
@@ -379,7 +379,7 @@ ManagerWindow {
             property string iconName
             readonly property int matches: w.searchCounts[key] || 0
             text: w.searchWords.length && matches ? title + " (" + matches + ")" : title
-            icon.name: w.pageLocked(key) ? "object-locked" : iconName
+            icon.name: w.pageLocked(key) ? "object-locked-symbolic" : iconName
             checked: w.page === key
             visible: w.searchWords.length ? matches > 0 : (key !== "adblock" || !!w.get("adblock.enabled") || w.page === key)
             // (Without a search, a text the command palette marked is not marked on
@@ -830,7 +830,7 @@ ManagerWindow {
                         radius: Kirigami.Units.cornerRadius
                         color: Kirigami.Theme.alternateBackgroundColor
                         border.width: grab.activeFocus ? 2 : 1
-                        border.color: grab.activeFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                        border.color: grab.activeFocus ? Kirigami.Theme.highlightColor : WindowLook.linesHidden ? "transparent" : Qt.alpha(Kirigami.Theme.textColor, 0.2)
                         QQC2.Label {
                             anchors.centerIn: parent
                             text: recorder.seq !== "" ? Browser.keySequenceDisplay(recorder.seq) : "…"
@@ -1097,6 +1097,8 @@ ManagerWindow {
                 QQC2.Button { text: "Customize Toolbar…"; icon.name: "configure-toolbars"; enabled: !!w.app.activeWindow; onClicked: w.app.activeWindow.customizeToolbar() }
                 Check { Kirigami.FormData.label: "Status:"; text: "Show link targets when hovering links"; key: "appearance.showStatusBar" }
                 Check { Kirigami.FormData.label: "Animations:"; text: "Slide the sidebar and docked developer tools in and out"; key: "appearance.panelAnimations" }
+                Check { Kirigami.FormData.label: "Lines:"; text: "Hide lines, outlines, borders, and dividers"; key: "appearance.hideLines" }
+                Hint { text: "The line around the field in use and the marks shown while dragging stay. Buttons and most fields are drawn by your application style, with its own outlines." }
                 // (PostScreen.qml)
                 Check { Kirigami.FormData.label: "Errors:"; text: "Show crashed tabs and failed page loads as a 1990s start-up screen"; key: "appearance.retroErrorScreens" }
             }
@@ -1135,10 +1137,16 @@ ManagerWindow {
                 }
                 Check { text: "Hide the tab bar when only one tab is open"; key: "tabs.hideWhenSingle" }
                 Hint { text: "Also available by right-clicking the tab bar." }
-                Check { enabled: tabPos.currentIndex < 3; text: "Stretch tabs across the whole tab bar"; key: "tabs.fillWidth" }
-                Hint { text: "Tabs share the full width and get narrower as more are opened (horizontal tab bars)." }
-                Check { enabled: tabPos.currentIndex < 3; text: "Let the application style draw tabs"; key: "tabs.styleDrawn" }
-                Hint { text: "Tabs take their shape from your application style (System Settings → Colors & Themes → Application Style), like tabs in other KDE applications, instead of opus-wb's own (horizontal tab bars)." }
+                Check { enabled: tabPos.currentIndex < 3; text: "Full-Width Tabs"; key: "tabs.fillWidth" }
+                Hint { text: "Tabs share the whole tab bar and get narrower as more are opened (horizontal tab bars). Also available by right-clicking the tab bar." }
+                QQC2.ComboBox {
+                    Kirigami.FormData.label: "Tab style:"
+                    model: [{k: "own", t: "opus-wb"}, {k: "application", t: "Application style"}, {k: "starkly", t: "Starkly"}]
+                    textRole: "t"
+                    currentIndex: Math.max(0, model.findIndex(m => m.k === w.get("tabs.style")))
+                    onActivated: i => w.set("tabs.style", model[i].k)
+                }
+                Hint { text: "Starkly's tabs are flat and dark, with your accent colour on the current one, as in Plasma Terminal. The application style (System Settings → Colors & Themes → Application Style) draws horizontal tabs only." }
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Kirigami.Units.gridUnit * 24

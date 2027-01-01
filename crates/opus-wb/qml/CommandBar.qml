@@ -43,7 +43,7 @@ QQC2.Popup {
     background: Kirigami.ShadowedRectangle {
         color: Kirigami.Theme.backgroundColor
         radius: Kirigami.Units.cornerRadius
-        border.width: 1
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.25)
         shadow.size: Kirigami.Units.gridUnit
         shadow.color: Qt.rgba(0, 0, 0, 0.35)
@@ -164,7 +164,7 @@ QQC2.Popup {
                 TapHandler { onTapped: { field.clear(); field.forceActiveFocus() } }
             }
         }
-        Kirigami.Separator { Layout.fillWidth: true }
+        Divider { Layout.fillWidth: true }
         ListView {
             id: list
             readonly property real rowHeight: Math.round(Kirigami.Units.gridUnit * 1.45)

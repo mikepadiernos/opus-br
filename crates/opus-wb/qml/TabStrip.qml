@@ -3,6 +3,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import io.github.mikepadiernos.opuswb
+import "rowink.js" as RowInk
 
 // The tab strip, placed where "tabs.position" says: above or below
 // the toolbars or below the page (horizontal), or as a list on the left
@@ -32,7 +33,11 @@ Rectangle {
 
     implicitHeight: vertical ? 0 : Kirigami.Units.gridUnit * 2.2
     implicitWidth: vertical ? Kirigami.Units.gridUnit * 14 : 0
-    color: browser.privateMode ? Qt.darker(Kirigami.Theme.backgroundColor, 1.35) : Qt.darker(Kirigami.Theme.backgroundColor, 1.08)
+    // (A private window's bar keeps its own colour under flat tabs too.)
+    color: browser.privateMode ? Qt.darker(Kirigami.Theme.backgroundColor, 1.35)
+         : browser.flatTabs ? toColor(RowInk.flatBar(Kirigami.Theme.backgroundColor)) : Qt.darker(Kirigami.Theme.backgroundColor, 1.08)
+
+    function toColor(c) { return Qt.rgba(c.r, c.g, c.b, 1) }
 
     // Where something dropped at a place on the bar goes in the list: before the
     // tab there, or after it past its middle; at the end beside the tabs.

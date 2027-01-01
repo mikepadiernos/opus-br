@@ -95,7 +95,7 @@ QQC2.Menu {
             if (!words.includes(menu.misspelled)) Browser.setSetting("web.spellcheckWords", JSON.stringify(words.concat([menu.misspelled])))
         }
     }
-    QQC2.MenuSeparator { visible: !!menu.misspelled; height: visible ? implicitHeight : 0 }
+    MenuDivider { visible: !!menu.misspelled; height: visible ? implicitHeight : 0 }
 
     // Navigation (page)
     QQC2.MenuItem { visible: !menu.linkUrl && !menu.selection && !menu.mediaUrl && !menu.editable; height: visible ? implicitHeight : 0; text: "Reload"; icon.name: "view-refresh"; onTriggered: menu.tab.view.reload() }
@@ -152,7 +152,7 @@ QQC2.Menu {
     QQC2.MenuItem { visible: !!menu.selectionLink; height: visible ? implicitHeight : 0; text: "Open Link"; icon.name: "go-jump"; onTriggered: menu.tab.load(menu.selectionLink) }
     QQC2.MenuItem { visible: !!menu.selectionLink; height: visible ? implicitHeight : 0; text: "Open Link in New Tab"; icon.name: "tab-new"; onTriggered: menu.tab.window.openTab(menu.selectionLink, {background: !menu.tab.app.setting("tabs.switchToNewTabFromLink"), index: menu.tab.window.linkTabIndex(menu.tab), openerTabId: menu.tab.tabId, container: menu.tab.container}) }
     QQC2.MenuItem { visible: !!menu.selectionLink; height: visible ? implicitHeight : 0; text: "Open Link in Private Window"; icon.name: "view-private"; enabled: menu.tab.app.parentalSession.allows.privateWindows; onTriggered: menu.tab.app.newWindow({urls: [menu.selectionLink], privateMode: true}) }
-    QQC2.MenuSeparator { visible: !!menu.selectionLink; height: visible ? implicitHeight : 0 }
+    MenuDivider { visible: !!menu.selectionLink; height: visible ? implicitHeight : 0 }
 
     // Editing / selection
     QQC2.MenuItem { visible: menu.editable; height: visible ? implicitHeight : 0; text: "Undo"; icon.name: "edit-undo"; onTriggered: menu.act(WebEngineView.Undo) }
@@ -170,7 +170,7 @@ QQC2.Menu {
     }
 
     // Extension items
-    QQC2.MenuSeparator { visible: menu.extItems.length > 0; height: visible ? implicitHeight : 0 }
+    MenuDivider { visible: menu.extItems.length > 0; height: visible ? implicitHeight : 0 }
     // An entry, or a submenu with its entries. (Made here, one after the other: a component can't
     // start an object while another of its own is still being made, which a submenu filling
     // itself with submenus asks of it, and the first of them was left out.)
@@ -228,9 +228,9 @@ QQC2.Menu {
             icon.color: node.iconName ? palette.text : "transparent"
         }
     }
-    property Component sepComp: Component { QQC2.MenuSeparator {} }
+    property Component sepComp: Component { MenuDivider {} }
 
-    QQC2.MenuSeparator { id: lastSection }
+    MenuDivider { id: lastSection }
     QQC2.MenuItem { text: "View Page Source"; icon.name: "text-html"; enabled: !!menu.tab && !menu.tab.showsSource; onTriggered: menu.tab.window.openTab("view-source:" + menu.tab.url, {background: false, index: menu.tab.window.linkTabIndex(menu.tab), container: menu.tab.container}) }
     QQC2.MenuItem { text: "View Page Info"; icon.name: "documentinfo"; enabled: !!menu.tab; onTriggered: menu.tab.app.showPageInfo(menu.tab) }
     // (Where the blocker isn't working here, nor would a rule.)

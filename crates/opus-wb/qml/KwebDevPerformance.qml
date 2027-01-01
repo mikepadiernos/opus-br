@@ -262,7 +262,7 @@ FocusScope {
             Kirigami.FormLayout {
                 visible: !!perf.now
                 Layout.fillWidth: true
-                Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "This page" }
+                Divider { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "This page" }
                 QQC2.Label {
                     Kirigami.FormData.label: "Elements:"
                     text: perf.now ? Perf.count(perf.now.nodes) : ""
@@ -281,7 +281,7 @@ FocusScope {
                     Kirigami.FormData.label: "Its site's process:"
                     text: perf.now ? Perf.bytes(perf.now.siteKb * 1024) + " of memory, all of the site's pages" : ""
                 }
-                Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "opus-wb in all" }
+                Divider { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "opus-wb in all" }
                 QQC2.Label {
                     Kirigami.FormData.label: "Processor:"
                     text: perf.rateNow ? Perf.percent(perf.rateNow.opus_wb) + " of one core (" + (perf.now ? perf.now.cores : 1) + " cores)" : "–"

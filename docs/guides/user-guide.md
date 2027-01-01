@@ -10,7 +10,14 @@ What `opus-wb` can do, how its parts behave, and what is known not to work. Most
   tabs' icons and open over the page while the pointer is on it); pinned tabs, scroll arrows and
   wheel scrolling, drag to reorder, links/images/text dropped on the bar open in new tabs.
   A tab opened from a link goes beside the tab it came from, and closing it goes back there;
-  the tabs are `opus-wb`'s own or drawn by the application style (Settings → Tabs).
+  the tabs are `opus-wb`'s own, flat like Plasma Terminal's with Starkly, or, horizontal ones, drawn
+  by the application style (Settings → Tabs → Tab style). Horizontal tabs can share the full width
+  of the tab bar (Full-Width Tabs, there or by right-clicking the tab bar).
+* **No lines (optional):** Settings → Appearance → "Hide lines, outlines, borders, and dividers"
+  leaves out the ones `opus-wb` draws, also between a menu's groups. The line around the field in
+  use, the marks shown while dragging, the active side of a split view, and the colours of tab
+  groups and containers stay, since they say something. Buttons, most fields, and the frames of
+  menus are drawn by the application style, which has settings of its own for them.
 * **kweb, Kite's web engine (experimental, off by default):** built in Rust on
   [Servo](https://servo.org), beside QtWebEngine. Turned on in Settings → Web Engine, or for one tab
   from the command palette ("Switch this tab's engine"); the address bar shows which engine has the

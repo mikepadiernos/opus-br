@@ -19,7 +19,7 @@ Rectangle {
     width: Kirigami.Units.gridUnit * 22
     height: column.implicitHeight + Kirigami.Units.largeSpacing * 2
     color: Kirigami.Theme.backgroundColor
-    border.color: Qt.darker(Kirigami.Theme.backgroundColor, 1.4)
+    border.color: WindowLook.linesHidden ? "transparent" : Qt.darker(Kirigami.Theme.backgroundColor, 1.4)
     radius: Kirigami.Units.cornerRadius
     z: 20
     Kirigami.Theme.colorSet: Kirigami.Theme.Window

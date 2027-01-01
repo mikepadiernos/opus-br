@@ -71,8 +71,10 @@ BrowserWindow.qml
 
 `TabStripSlot.qml` holds a horizontal `TabStrip.qml`, which shows `TabButton.qml`s. In split view it
 holds one strip per pane. The tab bar's place comes from the `tabs.position` setting. `opus-wb` draws the tabs
-itself; with `tabs.styleDrawn`, a horizontal tab's shape comes from the application style instead
+itself; with `tabs.style` set to `application`, a horizontal tab's shape comes from the application style instead
 (`StyledTab.qml`, qqc2-desktop-style's `StyleItem`), and `opus-wb` keeps its own when that isn't installed.
+Its `starkly` value makes tabs in every place flat, with the amounts of accent that Plasma Terminal and
+`opus-fm` use (`rowink.js`, `flatTab`); it needs no Starkly to be installed.
 When Qt can't load the style the desktop names (`kdeglobals`' `widgetStyle`), as it isn't installed, it quietly draws with Breeze; Settings → Tabs says so under the setting
 (`cpp/desktopstyle.cpp`, the QML singleton `DesktopStyle`).
 

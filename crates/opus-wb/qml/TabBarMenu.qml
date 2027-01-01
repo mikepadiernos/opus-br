@@ -3,7 +3,7 @@ import QtQuick.Controls as QQC2
 import io.github.mikepadiernos.opuswb
 
 // Tab bar options: where it is placed and whether it hides with a single
-// tab ("tabs.position", "tabs.hideWhenSingle", "tabs.autoCollapse"). Opened by right-clicking the
+// tab ("tabs.position", "tabs.hideWhenSingle", "tabs.fillWidth", "tabs.autoCollapse"). Opened by right-clicking the
 // tab bar (with tab actions on top), and a "Tab Bar" submenu of each tab's
 // context menu.
 QQC2.Menu {
@@ -24,6 +24,7 @@ QQC2.Menu {
     onAboutToShow: {
         for (let i = 0; i < positionItems.count; ++i) positionItems.objectAt(i).checked = menu.positions[i].k === menu.browser.tabPosition
         hideSingle.checked = !!menu.browser.app.liveSettings["tabs.hideWhenSingle"]
+        fullWidth.checked = !!menu.browser.app.liveSettings["tabs.fillWidth"]
         autoCollapse.checked = !!menu.browser.app.liveSettings["tabs.autoCollapse"]
         treeStyle.checked = !!menu.browser.app.liveSettings["tabs.tree"]
     }
@@ -51,7 +52,7 @@ QQC2.Menu {
         icon.name: "edit-undo"
         onTriggered: menu.browser.reopenClosedTab(0)
     }
-    QQC2.MenuSeparator { visible: menu.withTabActions; height: visible ? implicitHeight : 0 }
+    MenuDivider { visible: menu.withTabActions; height: visible ? implicitHeight : 0 }
 
     QQC2.ButtonGroup { id: positionGroup }
     Instantiator {
@@ -67,12 +68,19 @@ QQC2.Menu {
         onObjectAdded: (i, o) => menu.insertItem(i + 3, o)
         onObjectRemoved: (i, o) => menu.removeItem(o)
     }
-    QQC2.MenuSeparator {}
+    MenuDivider {}
     QQC2.MenuItem {
         id: hideSingle
         text: "Hide When Only One Tab Is Open"
         checkable: true
         onTriggered: Browser.setSetting("tabs.hideWhenSingle", JSON.stringify(checked))
+    }
+    QQC2.MenuItem {
+        id: fullWidth
+        text: "Full-Width Tabs"
+        checkable: true
+        enabled: !autoCollapse.enabled
+        onTriggered: Browser.setSetting("tabs.fillWidth", JSON.stringify(checked))
     }
     QQC2.MenuItem {
         id: autoCollapse

@@ -37,6 +37,8 @@ pub fn defaults() -> Map<String, Value> {
         "appearance.showMenuBar": false,
         // The sidebar and docked developer tools slide in and out; off, they are there or gone at once.
         "appearance.panelAnimations": true,
+        // No lines, outlines, borders or dividers in opus-wb's windows (WindowLook).
+        "appearance.hideLines": false,
         // A crashed tab and a page that could not be loaded show a start-up screen of the
         // 1990s with what is known of it and a prompt (PostScreen.qml); off, the plain
         // message and the engine's own error page.
@@ -94,8 +96,9 @@ pub fn defaults() -> Map<String, Value> {
         "browsing.formFill": true,
         // Firefox: browser.tabs.min_inactive_duration_before_unload (10 min).
         "tabs.fillWidth": false,
-        // Horizontal tabs drawn by the application style (Breeze, Oxygen, …) instead of opus-wb.
-        "tabs.styleDrawn": false,
+        // How tabs look: "own" (opus-wb's) | "application" (horizontal ones drawn by the
+        // application style: Breeze, Oxygen, …) | "starkly" (flat, as Plasma Terminal's).
+        "tabs.style": "own",
         // Links open as children of their tab, in vertical tab lists.
         "tabs.tree": false,
         // Vertical tab lists show icons only, and the whole list while the pointer is on them.
@@ -284,6 +287,10 @@ fn migrate(values: &mut Map<String, Value>) {
         if !background {
             values.insert("tabs.switchToNewTabFromLink".into(), Value::Bool(true));
         }
+    }
+    // "Let the application style draw tabs" became one of the tab styles.
+    if values.remove("tabs.styleDrawn") == Some(Value::Bool(true)) {
+        values.insert("tabs.style".into(), "application".into());
     }
     // Picture-in-picture and reader view became plugins: their actions have new names.
     if let Some(Value::Object(keys)) = values.get_mut("shortcuts") {
@@ -568,6 +575,19 @@ mod tests {
         s.set("tabs.hideWhenSingle", true.into()).unwrap();
         let saved = std::fs::read_to_string(&p).unwrap();
         assert!(saved.contains("tabs.position") && !saved.contains("appearance.tabPosition"));
+    }
+
+    #[test]
+    fn style_drawn_tabs_become_a_tab_style() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        assert_eq!(Settings::load(p.clone()).get_str("tabs.style"), "own");
+        for (stored, style) in [("true", "application"), ("false", "own")] {
+            std::fs::write(&p, format!(r#"{{"tabs.styleDrawn": {stored}}}"#)).unwrap();
+            let s = Settings::load(p.clone());
+            assert_eq!(s.get_str("tabs.style"), style);
+            assert_eq!(s.get("tabs.styleDrawn"), Value::Null);
+        }
     }
 
     #[test]

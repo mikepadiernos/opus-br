@@ -28,6 +28,31 @@ function mix(base, over, alpha) {
     return {r: base.r + (over.r - base.r) * alpha, g: base.g + (over.g - base.g) * alpha, b: base.b + (over.b - base.b) * alpha, a: 1}
 }
 
+// Flat tabs ("tabs.style": "starkly"), with the amounts Plasma Terminal and opus-fm use:
+// dark tabs, and a darkened accent on the current one and the one under the pointer.
+const CURRENT_ACCENT = 0.32
+const HOVER_ACCENT = 0.18
+const BLACK = {r: 0, g: 0, b: 0, a: 1}
+const WHITE = {r: 1, g: 1, b: 1, a: 1}
+
+// What flat tabs lie on: black in a dark scheme, else the window's colour.
+function flatBar(background) {
+    return Math.max(background.r, background.g, background.b) + Math.min(background.r, background.g, background.b) < 1 ? BLACK : background
+}
+
+// The fill of a flat tab: the accent, light enough to be told from black, over black.
+function flatTab(background, highlight, current, hovered) {
+    if (!current && !hovered) return flatBar(background)
+    let accent = highlight
+    for (let step = 1; step < 20 && contrast(accent, BLACK) < ENOUGH_GRAPHICS; ++step) accent = mix(highlight, WHITE, step / 20)
+    return mix(BLACK, accent, current ? CURRENT_ACCENT : HOVER_ACCENT)
+}
+
+// The colour of a flat tab's title and icons on its fill.
+function flatInk(fill) {
+    return contrast(WHITE, fill) >= contrast(BLACK, fill) ? WHITE : BLACK
+}
+
 // What the row shows under its text.
 function under(background, highlight, chosen, hovered) {
     if (chosen) return highlight

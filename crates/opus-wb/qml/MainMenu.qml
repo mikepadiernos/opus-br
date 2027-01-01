@@ -33,7 +33,7 @@ QQC2.Menu {
     QQC2.MenuItem { text: "Save Page As…"; icon.name: "document-save-as"; onTriggered: win.savePage(true) }
     QQC2.MenuItem { text: "Print…"; icon.name: "document-print"; onTriggered: win.printTab() }
     QQC2.MenuItem { text: "Save Page as PDF…"; icon.name: "application-pdf"; onTriggered: win.savePdf() }
-    QQC2.MenuSeparator {}
+    MenuDivider {}
 
     QQC2.Menu {
         title: "Bookmarks"
@@ -43,7 +43,7 @@ QQC2.Menu {
         QQC2.MenuItem { text: "Manage Bookmarks"; icon.name: "bookmarks-organize"; onTriggered: app.showLibrary("bookmarks") }
         QQC2.MenuItem { text: "Bookmarks Sidebar"; icon.name: "view-sidetree"; onTriggered: win.showSidebar("bookmarks") }
         QQC2.MenuItem { text: "Show Bookmarks Toolbar"; checkable: true; checked: win.showBookmarksBar; onTriggered: Browser.setSetting("appearance.showBookmarksToolbar", JSON.stringify(checked)) }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         BookmarkFolderMenu { title: "Bookmarks Menu"; folderId: JSON.parse(Browser.bookmarkRoots()).menu; bar: win.bookmarksOpener }
         BookmarkFolderMenu { title: "Unsorted Bookmarks"; folderId: JSON.parse(Browser.bookmarkRoots()).unsorted; bar: win.bookmarksOpener }
     }
@@ -54,7 +54,7 @@ QQC2.Menu {
         QQC2.MenuItem { text: "Show All History"; icon.name: "document-open-recent"; onTriggered: app.showLibrary("history") }
         QQC2.MenuItem { text: "History Sidebar"; icon.name: "view-sidetree"; onTriggered: win.showSidebar("history") }
         QQC2.MenuItem { text: "Clear Recent History…"; icon.name: "edit-clear-history"; onTriggered: app.showPreferences("privacy") }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.Menu {
             id: closedTabsMenu
             title: "Recently Closed Tabs"
@@ -83,7 +83,7 @@ QQC2.Menu {
         }
     }
     QQC2.MenuItem { text: "Downloads"; icon.name: "download"; onTriggered: app.showLibrary("downloads") }
-    QQC2.MenuSeparator {}
+    MenuDivider {}
 
     QQC2.Menu {
         title: "View"
@@ -91,24 +91,24 @@ QQC2.Menu {
         QQC2.MenuItem { text: "Zoom In"; icon.name: "zoom-in"; onTriggered: win.currentTab.zoomStep(1) }
         QQC2.MenuItem { text: "Zoom Out"; icon.name: "zoom-out"; onTriggered: win.currentTab.zoomStep(-1) }
         QQC2.MenuItem { text: "Reset Zoom"; icon.name: "zoom-original"; onTriggered: win.currentTab.resetZoom() }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem { text: "Full Screen"; icon.name: "view-fullscreen"; checkable: true; checked: win.visibility === Window.FullScreen; onTriggered: checked ? win.showFullScreen() : win.showNormal() }
         QQC2.MenuItem { text: "Split View"; icon.name: "view-split-left-right"; checkable: true; checked: win.split; onTriggered: win.toggleSplit() }
         QQC2.MenuItem { visible: app.readerViewAvailable; height: visible ? implicitHeight : 0; text: "Reader View"; icon.name: "view-readermode"; enabled: win.currentTab && win.currentTab.canRead(); onTriggered: win.runAction("reader-view.toggle") }
         QQC2.MenuItem { text: "Page Source"; icon.name: "text-html"; enabled: !!win.currentTab && !win.currentTab.showsSource; onTriggered: win.openTab("view-source:" + win.currentTab.url, {background: false, afterCurrent: true}) }
         QQC2.MenuItem { text: "Page Info"; icon.name: "documentinfo"; enabled: !!win.currentTab; onTriggered: app.showPageInfo(win.currentTab) }
         QQC2.MenuItem { text: "Developer Tools"; icon.name: "utilities-terminal"; onTriggered: win.currentTab.showDevTools() }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem { text: "Bookmarks Sidebar"; checkable: true; checked: win.sidebar === "bookmarks"; onTriggered: win.showSidebar("bookmarks") }
         QQC2.MenuItem { text: "History Sidebar"; checkable: true; checked: win.sidebar === "history"; onTriggered: win.showSidebar("history") }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem { text: "Menu Bar"; checkable: true; checked: !!app.liveSettings["appearance.showMenuBar"]; onTriggered: Browser.setSetting("appearance.showMenuBar", JSON.stringify(checked)) }
         QQC2.MenuItem { text: "Customize Toolbar…"; icon.name: "configure-toolbars"; onTriggered: win.customizeToolbar() }
     }
     QQC2.MenuItem { text: "Find in Page…"; icon.name: "edit-find"; onTriggered: win.openFindBar() }
     QQC2.MenuItem { text: "Command Palette…"; icon.name: "search"; onTriggered: win.toggleCommandPalette() }
     QQC2.MenuItem { text: "Settings"; icon.name: "settings-configure"; onTriggered: app.showPreferences() }
-    QQC2.MenuSeparator {}
+    MenuDivider {}
     QQC2.MenuItem { text: "About opus-wb"; icon.name: "help-about"; onTriggered: win.showAbout() }
     QQC2.MenuItem { text: "Quit"; icon.name: "application-exit"; onTriggered: app.quit() }
 }
