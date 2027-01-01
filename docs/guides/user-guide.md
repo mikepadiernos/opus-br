@@ -146,7 +146,7 @@ What `opus-wb` can do, how its parts behave, and what is known not to work. Most
   and the ones that ended since you last looked (the dot on the button), to open, show in their
   folder or remove; the full list in the Library; Show in Folder opens the file manager with the file selected;
   notifications when one finishes, with a timeout of your choice; or an external download manager (like Falkon's: a program and its
-  arguments, `%d` for the address), which private windows and saved pages leave out.
+  arguments, `%d` for the address; `opus-fm` by default, while it's installed), which private windows and saved pages leave out.
 * **PDF documents:** shown in the tab by the engine's own viewer, with its page list, search,
   printing and saving; or downloaded instead, if you turn that off (Settings → Browsing).
 * **Settings:** laid out like System Settings, with changes waiting for Apply (or Cancel) at the

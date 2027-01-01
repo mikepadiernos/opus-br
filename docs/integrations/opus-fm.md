@@ -24,16 +24,17 @@ downloads.
 
 ### As the external download manager
 
-This needs no extension and hands over every ordinary download.
-
-1. In `opus-wb`, open Settings → Downloads and turn on **Use an external download
-   manager**.
-2. Set **Program** to `opus-fm` and **Arguments** to `--downloads %d`.
+This needs no extension and hands over every ordinary download. It is the
+default: Settings → Downloads has **Use an external download manager** turned
+on, with **Program** set to `opus-fm` and **Arguments** to `--downloads %d`.
+While `opus-fm` is not installed, `opus-wb` keeps its downloads without a warning,
+and Settings says why. A profile that chose another program before keeps it.
 
 `opus-fm` opens its Downloads window and offers the address. It gets the address
 only, not your sign-in, so a download that needs one can fail there. Private
 windows, saved pages, and files made by a page still download in `opus-wb`, as
-does everything if `opus-fm` cannot start.
+does everything if `opus-fm` cannot start. To keep downloads in `opus-wb`, turn
+the setting off.
 
 ### With the browser extension
 
@@ -55,6 +56,7 @@ referring page, and the cookies for the address.
 > This path has not been tried in `opus-wb`.
 
 Use one of the two ways, not both: a download could otherwise be offered twice.
+With the extension, turn off **Use an external download manager**.
 
 ## Interfaces
 

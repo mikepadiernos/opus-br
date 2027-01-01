@@ -1765,7 +1765,8 @@ QtObject {
         // An external download manager ("downloads.external", like Falkon's): it
         // gets the address, opus-wb lets the download go. Not for what only opus-wb can
         // fetch (a saved page, blob: and data: addresses), nor from private
-        // windows, as the program would keep its own record of the files.
+        // windows, as the program would keep its own record of the files. It's opus-fm
+        // by default: while that isn't installed, opus-wb keeps its downloads quietly.
         if (media) {
             download.downloadDirectory = media.path.substring(0, media.path.lastIndexOf("/"))
             download.downloadFileName = media.path.substring(media.path.lastIndexOf("/") + 1)
@@ -1788,7 +1789,7 @@ QtObject {
                 return
             }
             // (It couldn't start: opus-wb downloads the file itself.)
-            if (activeWindow) activeWindow.toast("The external download manager couldn't take it: " + handed.error + ". Downloading in opus-wb instead.", "dialog-warning", 10000)
+            if (activeWindow && !handed.missing) activeWindow.toast("The external download manager couldn't take it: " + handed.error + ". Downloading in opus-wb instead.", "dialog-warning", 10000)
         }
         const inPrivate = _privateDownloads.includes(download)
         const asked = shown ? shown.ask : Date.now() < askUntil
