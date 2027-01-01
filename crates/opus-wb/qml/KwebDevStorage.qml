@@ -369,6 +369,7 @@ FocusScope {
                         onTextChanged: if (activeFocus) editor.dirty = true
                         background: Rectangle {
                             color: Kirigami.Theme.backgroundColor
+                            border.width: valueEdit.activeFocus || !WindowLook.linesHidden ? 1 : 0
                             border.color: valueEdit.activeFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
                             radius: 3
                         }

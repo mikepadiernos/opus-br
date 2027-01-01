@@ -44,6 +44,8 @@ QQC2.TextField {
     }
     property Item _plainBackground: WindowLook.linesHidden ? plainBackground.createObject(field) : null
     Binding { target: field; property: "background"; when: !!field._plainBackground; value: field._plainBackground }
+    // (Qt Quick hides a background it replaces, and leaves it hidden when it comes back.)
+    onBackgroundChanged: if (background) background.visible = true
 
     text: editing ? text : (tab ? displayUrl(tab.url) : "")
     placeholderText: "Search with " + win.app.setting("general.searchEngine") + " or enter address"
