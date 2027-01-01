@@ -1,17 +1,17 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
+import io.github.mikepadiernos.opuswb
 
-// A toolbar whose line along its edge follows "appearance.hideLines" (the desktop
-// style's own toolbar always draws it).
+// A toolbar as the application style draws it. The style draws the line along its edge
+// itself, so with "appearance.hideLines" it gets a plain background instead.
 QQC2.ToolBar {
     id: toolBar
-    background: Rectangle {
+    readonly property Item _plainBackground: Rectangle {
         implicitHeight: 40
         color: Kirigami.Theme.backgroundColor
-        Divider {
-            width: parent.width
-            y: toolBar.position === QQC2.ToolBar.Footer ? 0 : parent.height - height
-        }
     }
+    Binding { target: toolBar; property: "background"; when: WindowLook.linesHidden; value: toolBar._plainBackground }
+    // (Qt Quick hides a background it replaces, and leaves it hidden when it comes back.)
+    onBackgroundChanged: if (background) background.visible = true
 }

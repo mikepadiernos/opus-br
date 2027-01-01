@@ -213,8 +213,10 @@ Item {
         // Flat: a fill from edge to edge, with no corners, outline or marker.
         readonly property bool flat: root.browser.flatTabs
         readonly property color flatFill: root.asColor(RowInk.flatTab(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, lifted || root.current, hover.hovered))
+        // Whether that fill is shown: the other tabs selected with it show their selection.
+        readonly property bool flatFilled: flat && (lifted || root.current || !root.selected)
         // The colour of the title and icons.
-        readonly property color ink: flat && !root.selected && (root.current || hover.hovered || !root.browser.privateMode) ? root.asColor(RowInk.flatInk(flatFill)) : Kirigami.Theme.textColor
+        readonly property color ink: flatFilled && (root.current || hover.hovered || !root.browser.privateMode) ? root.asColor(RowInk.flatInk(flatFill)) : Kirigami.Theme.textColor
         // Without lines, a tint marks the current tab in place of its marker.
         readonly property bool tinted: root.current && !styled && !flat && WindowLook.linesHidden
         corners.topLeftRadius: merged && root.placement === "bottom" ? 0 : -1
@@ -222,7 +224,7 @@ Item {
         corners.bottomLeftRadius: merged && root.placement !== "bottom" ? 0 : -1
         corners.bottomRightRadius: merged && root.placement !== "bottom" ? 0 : -1
         color: styled && !root.selected ? "transparent"
-             : flat && !root.selected ? (lifted || root.current || hover.hovered ? flatFill : "transparent")
+             : flatFilled ? (lifted || root.current || hover.hovered ? flatFill : "transparent")
              : lifted || root.current ? (tinted ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, root.activePane ? 0.25 : 0.12) : Kirigami.Theme.backgroundColor)
              : root.selected ? Qt.alpha(Kirigami.Theme.highlightColor, hover.hovered ? 0.36 : 0.28)
              : hover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.04) : "transparent"
@@ -284,7 +286,8 @@ Item {
             Kirigami.Icon {
                 visible: root.treeCount > 0 && !root.iconOnly
                 source: root.treeCollapsed ? "arrow-right" : "arrow-down"
-                opacity: twistyHover.hovered ? 1 : 0.7
+                color: bg.ink
+                opacity: twistyHover.hovered ? 1 : bg.flat ? 0.8 : 0.7
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Layout.preferredWidth
                 Accessible.role: Accessible.Button
@@ -306,6 +309,7 @@ Item {
                     // Unloaded tabs are drawn faded.
                     opacity: root.unloaded && !root.current ? 0.5 : 1
                     source: root.icon
+                    ink: bg.ink
                 }
             }
             QQC2.Label {
@@ -324,7 +328,7 @@ Item {
             }
             Item { visible: parent.centred; Layout.fillWidth: true }
             // How many tabs a collapsed tree holds.
-            QQC2.Label { visible: root.treeCollapsed && root.treeCount > 0 && !root.iconOnly; text: root.treeCount; opacity: 0.6; font: Kirigami.Theme.smallFont }
+            QQC2.Label { visible: root.treeCollapsed && root.treeCount > 0 && !root.iconOnly; text: root.treeCount; color: bg.ink; opacity: bg.flat ? 0.8 : 0.6; font: Kirigami.Theme.smallFont }
             Kirigami.Icon {
                 visible: root.capturing !== "" && !root.iconOnly
                 source: root.stateIcon
@@ -361,7 +365,7 @@ Item {
             height: width
             source: root.stateIcon
             isMask: true
-            color: root.capturing !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+            color: root.capturing !== "" ? Kirigami.Theme.negativeTextColor : bg.ink
         }
     }
 

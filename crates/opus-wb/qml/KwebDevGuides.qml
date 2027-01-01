@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
+import io.github.mikepadiernos.opuswb
 import "designgrid.js" as Grid
 
 // Rulers and layout grids over a page, for checking a layout (kweb's developer tools,
@@ -336,6 +337,7 @@ Item {
         height: label.implicitHeight + Kirigami.Units.smallSpacing
         radius: 3
         color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.3)
         Text {
             id: label

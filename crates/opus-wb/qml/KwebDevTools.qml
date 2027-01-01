@@ -288,6 +288,7 @@ FocusScope {
                 height: tipText.implicitHeight + Kirigami.Units.smallSpacing
                 radius: 3
                 color: Kirigami.Theme.backgroundColor
+                border.width: WindowLook.linesHidden ? 0 : 1
                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.3)
                 Text {
                     id: tipText

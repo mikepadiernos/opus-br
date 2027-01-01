@@ -13,6 +13,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import io.github.mikepadiernos.opuswb
 
 ColumnLayout {
     id: fonts
@@ -303,6 +304,7 @@ ColumnLayout {
         implicitHeight: lines.implicitHeight + Kirigami.Units.smallSpacing * 2
         radius: 4
         color: Qt.alpha(Kirigami.Theme.textColor, 0.04)
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
         Component.onCompleted: if (web) fonts.askFile(modelData.location)
         FontLoader {
