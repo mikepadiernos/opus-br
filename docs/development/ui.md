@@ -84,7 +84,8 @@ which `Main.qml` keeps up to date: `linesHidden` (`appearance.hideLines`, see `D
 `radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale` (or a number of pixels times
 `WindowLook.cornerScale`); a round shape, as `width / 2`, is not a corner and isn't scaled. The
 `opus:` pages get theirs from `ffi::serve`, which scales the `border-radius` of their style
-sheets (`opus_wb_core::corners`); a circle there is `50%`, which stays.
+sheets (`opus_wb_core::corners`), and kweb's start page, which doesn't go through it, from
+`startpage::render_for_kweb`; a circle there is `50%`, which stays.
 
 A tab's drag is `TabButton.qml`'s `dragHandler`. Along its strip it reorders the tab. In split view,
 over the other pane's strip or page, it moves the tab there (`BrowserWindow.paneDropAt`, `dragToPane`).

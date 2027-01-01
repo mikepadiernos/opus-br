@@ -302,6 +302,9 @@ pub(crate) fn render_for_kweb(url: &str, in_private: bool) -> String {
         .replace("href=\"?", &format!("href=\"{own}?k={secret}&amp;"))
         .replace("location.replace('?", &format!("location.replace('{own}?k={secret}&"))
         .replace("a[href^=\"?\"]", &format!("a[href^=\"{own}?\"]"));
+    // (With the corners as round as Settings → Appearance has them, as `ffi::serve` does
+    // for the pages it serves: kweb's start page doesn't go through it.)
+    let html = opus_wb_core::corners::scale_page(&html, opus_wb_core::corners::percent(&app().shared.settings()));
     inline_icons(&html)
 }
 
