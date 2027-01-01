@@ -8,6 +8,8 @@ import org.kde.kirigami as Kirigami
 Item {
     id: button
     property string text: "Close"
+    // The colour of the ×.
+    property color ink: Kirigami.Theme.textColor
     signal clicked()
     implicitWidth: Kirigami.Units.iconSizes.small
     implicitHeight: Kirigami.Units.iconSizes.small
@@ -22,7 +24,7 @@ Item {
         anchors.margins: closeHover.hovered ? 3 : 2
         source: "window-close-symbolic"
         isMask: true
-        color: closeHover.hovered ? "white" : Kirigami.Theme.textColor
+        color: closeHover.hovered ? "white" : button.ink
     }
     Accessible.role: Accessible.Button
     Accessible.name: button.text

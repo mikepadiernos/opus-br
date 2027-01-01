@@ -175,7 +175,7 @@ RowLayout {
                 }
             }
             ManageButton { text: "Manage Plugins"; onManage: root.win.app.showPreferences("extensions") }
-            Kirigami.Separator { visible: panel.extensionsOn; Layout.fillWidth: true; Layout.topMargin: Kirigami.Units.smallSpacing }
+            Divider { visible: panel.extensionsOn; Layout.fillWidth: true; Layout.topMargin: Kirigami.Units.smallSpacing }
             SectionTitle { visible: panel.extensionsOn; text: "Extensions" }
             QQC2.Label {
                 visible: panel.extensionsOn && panel.exts.length === 0

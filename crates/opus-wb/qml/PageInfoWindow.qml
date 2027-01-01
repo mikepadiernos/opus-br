@@ -488,7 +488,7 @@ ManagerWindow {
                         }
                     }
                 }
-                Kirigami.Separator { Layout.fillWidth: true; visible: w.isSite }
+                Divider { Layout.fillWidth: true; visible: w.isSite }
                 Kirigami.Heading { level: 5; text: "Privacy and history"; visible: w.isSite }
                 QQC2.Label {
                     Layout.fillWidth: true

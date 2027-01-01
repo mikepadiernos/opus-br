@@ -31,6 +31,20 @@ QQC2.TextField {
     // its end, where a page can write anything.
     SiteInView { id: siteInView; field: field }
 
+    // The application style draws the field with its outline; without lines, only the field in
+    // use has one.
+    Component {
+        id: plainBackground
+        Rectangle {
+            radius: Kirigami.Units.cornerRadius
+            color: Kirigami.Theme.backgroundColor
+            border.width: field.activeFocus ? 1 : 0
+            border.color: Kirigami.Theme.highlightColor
+        }
+    }
+    property Item _plainBackground: WindowLook.linesHidden ? plainBackground.createObject(field) : null
+    Binding { target: field; property: "background"; when: !!field._plainBackground; value: field._plainBackground }
+
     text: editing ? text : (tab ? displayUrl(tab.url) : "")
     placeholderText: "Search with " + win.app.setting("general.searchEngine") + " or enter address"
     leftPadding: securityButton.width + (win.privateMode ? privateIcon.width + Kirigami.Units.smallSpacing : 0) + Kirigami.Units.smallSpacing * 2
@@ -277,7 +291,7 @@ QQC2.TextField {
                     text: "Unlock Saved Logins…"; icon.name: "object-unlocked"
                     onTriggered: field.win.app.unlockPasswords(ok => { if (ok) field.tab.refreshLogins() })
                 }
-                QQC2.MenuSeparator {}
+                MenuDivider {}
                 QQC2.MenuItem { text: "Manage Passwords…"; icon.name: "configure"; onTriggered: field.win.app.showPreferences("passwords") }
             }
         }
@@ -519,14 +533,14 @@ QQC2.TextField {
                 }
                 Item { Layout.fillWidth: true }
             }
-            Kirigami.Separator { Layout.fillWidth: true }
+            Divider { Layout.fillWidth: true }
             QQC2.CheckBox {
                 visible: Browser.contentBlocker(field.win.privateMode) === ""
                 text: "Block ads and trackers on this site"
                 checked: !field.shieldAllowed
                 onToggled: { Browser.adblockAllow(Browser.hostOf(field.tab.url), !checked); field.shieldAllowed = !checked; field.tab.view.reload() }
             }
-            Kirigami.Separator { Layout.fillWidth: true; visible: siteInfo.hasPermissions }
+            Divider { Layout.fillWidth: true; visible: siteInfo.hasPermissions }
             Kirigami.Heading { level: 5; text: "Permissions"; visible: siteInfo.hasPermissions }
             Repeater {
                 model: siteInfo.permissions
@@ -556,7 +570,7 @@ QQC2.TextField {
                 visible: siteInfo.hasPermissions
                 onClicked: { field.win.app.showPageInfo(field.tab, "permissions"); siteInfo.close() }
             }
-            Kirigami.Separator { Layout.fillWidth: true; visible: siteInfo.hasPermissions }
+            Divider { Layout.fillWidth: true; visible: siteInfo.hasPermissions }
             QQC2.Button { text: "Clear zoom setting"; visible: siteInfo.site.zoom > 0; onClicked: { const h = Browser.hostOf(field.tab.url); Browser.setSiteSetting(h, "zoom", -1); field.win.app.siteSettingsChanged(h); siteInfo.close() } }
             // Keeps the site's custom CSS and JavaScript (written by the user).
             QQC2.Button { text: "Clear site data and permissions…"; icon.name: "edit-clear-history"; onClicked: { const h = Browser.hostOf(field.tab.url); Browser.resetSiteSettings(h); field.win.app.forgetMidi(h); field.win.app.siteSettingsChanged(h); for (const p of field.tab.sitePermissions()) field.tab.setPermissionState(p, 0); siteInfo.close(); field.win.toast("Site settings cleared", "edit-clear-history") } }

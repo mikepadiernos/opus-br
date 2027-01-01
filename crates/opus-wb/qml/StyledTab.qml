@@ -3,7 +3,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.qqc2desktopstyle.private as StylePrivate
 
 // A tab's shape as the application style draws it (Breeze, Oxygen, …), behind
-// opus-wb's own icon, title and buttons ("tabs.styleDrawn", TabButton.qml). Loaded
+// opus-wb's own icon, title and buttons ("tabs.style", TabButton.qml). Loaded
 // only when asked for, so opus-wb still runs where KDE's Qt Quick style isn't
 // installed: the tab then keeps opus-wb's own look.
 StylePrivate.StyleItem {

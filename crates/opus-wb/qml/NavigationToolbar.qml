@@ -9,7 +9,7 @@ import io.github.mikepadiernos.opuswb
 // changed with the Customize Toolbar dialog). The address bar, extension
 // buttons, downloads button and menu button register themselves with the
 // window (win.locationBar, …), which refers to them.
-QQC2.ToolBar {
+OpusWbToolBar {
     id: toolbar
     property var win
     PrivateColors { target: toolbar; active: win.purple; palette: win.purpleColors.chrome }
@@ -25,7 +25,7 @@ QQC2.ToolBar {
         id: toolbarMenu
         QQC2.MenuItem { text: "Menu Bar"; checkable: true; checked: !!toolbar.win.app.liveSettings["appearance.showMenuBar"]; onTriggered: Browser.setSetting("appearance.showMenuBar", JSON.stringify(checked)) }
         QQC2.MenuItem { text: "Bookmarks Toolbar"; checkable: true; checked: toolbar.win.showBookmarksBar; onTriggered: Browser.setSetting("appearance.showBookmarksToolbar", JSON.stringify(checked)) }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem { text: "Customize Toolbar…"; icon.name: "configure-toolbars"; onTriggered: toolbar.win.customizeToolbar() }
     }
 
@@ -143,7 +143,7 @@ QQC2.ToolBar {
                 closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutsideParent
                 QQC2.MenuItem { text: "Bookmark This Page"; icon.name: "bookmark-new"; onTriggered: toolbar.win.toggleBookmarkFromMenu() }
                 QQC2.MenuItem { text: "Manage Bookmarks"; icon.name: "bookmarks-organize"; onTriggered: toolbar.win.app.showLibrary("bookmarks") }
-                QQC2.MenuSeparator {}
+                MenuDivider {}
                 BookmarkFolderMenu { title: "Bookmarks Toolbar"; folderId: JSON.parse(Browser.bookmarkRoots()).toolbar; bar: toolbar.win.bookmarksOpener }
                 BookmarkFolderMenu { title: "Bookmarks Menu"; folderId: JSON.parse(Browser.bookmarkRoots()).menu; bar: toolbar.win.bookmarksOpener }
                 BookmarkFolderMenu { title: "Unsorted Bookmarks"; folderId: JSON.parse(Browser.bookmarkRoots()).unsorted; bar: toolbar.win.bookmarksOpener }

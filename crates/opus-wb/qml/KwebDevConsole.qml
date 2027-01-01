@@ -700,7 +700,7 @@ FocusScope {
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
-        Kirigami.Separator { Layout.fillWidth: true }
+        Divider { Layout.fillWidth: true }
         ListView {
             id: view
             Layout.fillWidth: true
@@ -960,7 +960,7 @@ FocusScope {
                 }
             }
         }
-        Kirigami.Separator { Layout.fillWidth: true }
+        Divider { Layout.fillWidth: true }
         // (As the lines above.)
         Rectangle {
             Layout.fillWidth: true

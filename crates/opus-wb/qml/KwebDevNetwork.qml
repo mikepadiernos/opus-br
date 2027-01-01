@@ -900,7 +900,7 @@ FocusScope {
                 }
             }
         }
-        Kirigami.Separator { Layout.fillWidth: true }
+        Divider { Layout.fillWidth: true }
         QQC2.SplitView {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -956,7 +956,7 @@ FocusScope {
                         }
                     }
                 }
-                Kirigami.Separator { Layout.fillWidth: true }
+                Divider { Layout.fillWidth: true }
                 ListView {
                     id: view
                     Layout.fillWidth: true
@@ -1108,7 +1108,7 @@ FocusScope {
                         Item { Layout.fillWidth: true }
                     }
                 }
-                Kirigami.Separator { Layout.fillWidth: true }
+                Divider { Layout.fillWidth: true }
                 StackLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -1191,7 +1191,7 @@ FocusScope {
                                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                                 }
                             }
-                            Kirigami.Separator { Layout.fillWidth: true }
+                            Divider { Layout.fillWidth: true }
                             ListView {
                                 id: tree
                                 Layout.fillWidth: true
@@ -1346,7 +1346,7 @@ FocusScope {
                                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                                 }
                             }
-                            Kirigami.Separator { Layout.fillWidth: true }
+                            Divider { Layout.fillWidth: true }
                             KwebDevCode {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
@@ -1426,7 +1426,7 @@ FocusScope {
                 }
             }
         }
-        Kirigami.Separator { Layout.fillWidth: true }
+        Divider { Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing

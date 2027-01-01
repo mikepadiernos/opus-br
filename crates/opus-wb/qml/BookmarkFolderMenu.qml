@@ -21,7 +21,7 @@ QQC2.Menu {
         onObjectAdded: (i, o) => { if (o.item instanceof QQC2.Menu) menu.insertMenu(i, o.item); else menu.insertItem(i, o.item) }
         onObjectRemoved: (i, o) => { if (o.item instanceof QQC2.Menu) menu.removeMenu(o.item); else menu.removeItem(o.item); o.item.destroy() }
     }
-    QQC2.MenuSeparator { visible: menu.items.length > 0 }
+    MenuDivider { visible: menu.items.length > 0 }
     QQC2.MenuItem {
         text: "Open All in Tabs"
         icon.name: "tab-new"
@@ -37,5 +37,5 @@ QQC2.Menu {
         }
     }
     property Component subComp: Qt.createComponent("io.github.mikepadiernos.opuswb", "BookmarkFolderMenu")
-    property Component sepComp: Component { QQC2.MenuSeparator {} }
+    property Component sepComp: Component { MenuDivider {} }
 }
