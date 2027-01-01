@@ -2456,6 +2456,12 @@ ManagerWindow {
                     onEditingFinished: w.set("downloads.externalArguments", text)
                 }
                 Hint { text: "%d is replaced with the file's address and %f with its name; without %d, the address goes last. Quotes group words, as in a terminal." }
+                Hint {
+                    readonly property string program: externalProgram.text.trim()
+                    readonly property bool opusFm: program === "opus-fm"
+                    visible: externalOn.checked && program !== "" && !Browser.programFound(program)
+                    text: opusFm ? "opus-fm isn't installed, so downloads stay in opus-wb until it is." : "This program wasn't found, so downloads stay in opus-wb."
+                }
                 Hint { text: "The program gets only the address, not your sign-in to the site, so downloads that need you to be signed in may fail there. Private windows, saved pages and files made by a page still download in opus-wb." }
             }
         }

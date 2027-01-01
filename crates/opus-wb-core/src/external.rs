@@ -53,6 +53,16 @@ fn mark_close_on_exec() {
     }
 }
 
+/// The suite's file manager: the download manager by default (`opus-fm --downloads %d`).
+pub const OPUS_FM: &str = "opus-fm";
+
+/// Whether the download manager set is opus-fm and it isn't installed: then downloads
+/// stay in opus-wb without a word, as if none were set up. (Another program that
+/// can't be found was chosen by hand, and its downloads stay with a warning.)
+pub fn opus_fm_missing(program: &str) -> bool {
+    program.trim() == OPUS_FM && find_program(OPUS_FM).is_none()
+}
+
 /// A program by its path, or its name looked up on PATH.
 pub fn find_program(program: &str) -> Option<PathBuf> {
     let program = program.trim();
@@ -289,6 +299,13 @@ mod tests {
         let file = dir.path().join("not-runnable");
         std::fs::write(&file, "x").unwrap();
         assert!(find_program(file.to_str().unwrap()).is_none(), "not executable");
+    }
+
+    #[test]
+    fn only_opus_fm_can_be_missing_quietly() {
+        assert!(!opus_fm_missing("no-such-program-opus-wb"), "one chosen by hand is reported");
+        assert!(!opus_fm_missing(""));
+        assert_eq!(opus_fm_missing(" opus-fm "), find_program(OPUS_FM).is_none());
     }
 
     #[test]
