@@ -125,7 +125,7 @@ FocusScope {
             anchors.margins: -1
             color: "transparent"
             border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
-            radius: 3
+            radius: 3 * WindowLook.cornerScale
         }
         Column {
             id: column
@@ -1078,7 +1078,7 @@ FocusScope {
         height: Math.min(9, con.completions.length) * rowHeight + 2
         color: Kirigami.Theme.backgroundColor
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.25)
-        radius: 3
+        radius: 3 * WindowLook.cornerScale
         Kirigami.Theme.colorSet: Kirigami.Theme.View
         Kirigami.Theme.inherit: false
         FontMetrics { id: compMetrics; font.family: con.dev.mono }

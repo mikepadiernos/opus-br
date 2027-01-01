@@ -370,7 +370,7 @@ FocusScope {
                         background: Rectangle {
                             color: Kirigami.Theme.backgroundColor
                             border.color: valueEdit.activeFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)
-                            radius: 3
+                            radius: 3 * WindowLook.cornerScale
                         }
                         // Ctrl+S saves (taken from the window, whose Ctrl+S saves the page).
                         Keys.onShortcutOverride: event => event.accepted = editor.isSave(event)

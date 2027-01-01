@@ -423,7 +423,10 @@ pub unsafe extern "C" fn opus_wb_certificate_page(host: *const c_char, chain_jso
         // SAFETY: `host` is null or a NUL-terminated string C++ keeps for the call;
         // `chain_json` is null or a NUL-terminated string C++ keeps for the call; `error` is
         // null or a NUL-terminated string C++ keeps for the call.
-        unsafe { OpusWbBuf::from_vec(opus_wb_core::certview::page_from_json(s(&host), s(&chain_json), s(&error)).into_bytes()) }
+        let page = unsafe { opus_wb_core::certview::page_from_json(s(&host), s(&chain_json), s(&error)) };
+        // (With the corners as round as Settings → Appearance has them, as serve's pages.)
+        let percent = opus_wb_core::corners::percent(&app().shared.settings());
+        OpusWbBuf::from_vec(opus_wb_core::corners::scale_page(&page, percent).into_bytes())
     })
 }
 
@@ -532,90 +535,108 @@ pub(crate) fn serve(url: &str, initiator: &str, in_private: bool) -> (i32, Strin
         if !from_opus_wb && page != "dangerous" && page != "blocked" {
             return (403, "text/plain".into(), vec![]);
         }
-        return match page {
-            "start" | "speeddial" | "newtab" | "home" => {
-                let (msg, undo) = crate::startpage::edit(url, initiator).unwrap_or_default();
-                (200, "text/html".into(), crate::startpage::render(&msg, &undo, in_private).into_bytes())
+        let (status, mime, body) = opus_page(url, rest, page, initiator, from_opus_wb, in_private);
+        // With the corners as round as Settings → Appearance has them; not the custom
+        // start page's files, which are the user's own.
+        if mime == "text/html" && !page.starts_with("startpage") {
+            let percent = opus_wb_core::corners::percent(&app().shared.settings());
+            if percent != opus_wb_core::corners::DEFAULT {
+                let html = String::from_utf8_lossy(&body);
+                return (status, mime, opus_wb_core::corners::scale_page(&html, percent).into_bytes());
             }
-            "search" => {
-                // opus:search?q=... from the start page form
-                let q = url::Url::parse(url).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "q").map(|(_, v)| v.into_owned())).unwrap_or_default();
-                let target = crate::browser::address_to_load(&q);
-                // Another program's address: a link to click (anything can link
-                // to this page, and a click on it still asks before opening).
-                if opus_wb_core::search::is_external_url(&target) {
-                    let shown = target.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-                    let html = format!("<!DOCTYPE html><meta charset=utf-8><title>Open in Another App</title><p style=\"font:16px sans-serif;margin:3em\"><a href=\"{shown}\">Open {shown} in another app</a></p>");
-                    return (200, "text/html".into(), html.into_bytes());
-                }
-                // From the start page's search box: a search or a web address
-                // (or another app's, above), never an opus: or file: one.
-                if !initiator.is_empty() && !(target.starts_with("https://") || target.starts_with("http://")) {
-                    return (403, "text/plain".into(), vec![]);
-                }
-                let html = format!("<!DOCTYPE html><meta http-equiv=\"refresh\" content=\"0;url={}\">", target.replace('"', "%22"));
-                (200, "text/html".into(), html.into_bytes())
+        }
+        return (status, mime, body);
+    }
+    serve_extension(url, initiator, in_private)
+}
+
+/// An `opus:` page, once the request may have it (`serve`).
+fn opus_page(url: &str, rest: &str, page: &str, initiator: &str, from_opus_wb: bool, in_private: bool) -> (i32, String, Vec<u8>) {
+    match page {
+        "start" | "speeddial" | "newtab" | "home" => {
+            let (msg, undo) = crate::startpage::edit(url, initiator).unwrap_or_default();
+            (200, "text/html".into(), crate::startpage::render(&msg, &undo, in_private).into_bytes())
+        }
+        "search" => {
+            // opus:search?q=... from the start page form
+            let q = url::Url::parse(url).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "q").map(|(_, v)| v.into_owned())).unwrap_or_default();
+            let target = crate::browser::address_to_load(&q);
+            // Another program's address: a link to click (anything can link
+            // to this page, and a click on it still asks before opening).
+            if opus_wb_core::search::is_external_url(&target) {
+                let shown = target.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+                let html = format!("<!DOCTYPE html><meta charset=utf-8><title>Open in Another App</title><p style=\"font:16px sans-serif;margin:3em\"><a href=\"{shown}\">Open {shown} in another app</a></p>");
+                return (200, "text/html".into(), html.into_bytes());
             }
-            // Cached site icons for the speed dial: opus:favicon?url=<page url>
-            "favicon" => {
-                let page = url::Url::parse(url).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "url").map(|(_, v)| v.into_owned())).unwrap_or_default();
-                match opus_wb_core::favicons::for_url(&app().shared.db(), &page) {
-                    Ok(Some(png)) => (200, "image/png".into(), png),
-                    _ => (404, "text/plain".into(), vec![]),
-                }
+            // From the start page's search box: a search or a web address
+            // (or another app's, above), never an opus: or file: one.
+            if !initiator.is_empty() && !(target.starts_with("https://") || target.starts_with("http://")) {
+                return (403, "text/plain".into(), vec![]);
             }
-            // The custom start page copied into the profile, and its files.
-            p if p == "startpage" || p.starts_with("startpage/") => {
-                let rel = rest.strip_prefix("startpage").unwrap_or("");
-                match opus_wb_core::startpage::resolve(app().shared.profile.root(), rel) {
-                    Some(file) => match std::fs::read(&file) {
-                        Ok(body) => (200, mime_guess::from_path(&file).first_or_octet_stream().essence_str().to_owned(), body),
-                        Err(_) => (404, "text/plain".into(), vec![]),
-                    },
-                    None => (404, "text/html".into(), b"<h1>Not found</h1><p>The start page copy has no such file.</p>".to_vec()),
-                }
+            let html = format!("<!DOCTYPE html><meta http-equiv=\"refresh\" content=\"0;url={}\">", target.replace('"', "%22"));
+            (200, "text/html".into(), html.into_bytes())
+        }
+        // Cached site icons for the speed dial: opus:favicon?url=<page url>
+        "favicon" => {
+            let page = url::Url::parse(url).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "url").map(|(_, v)| v.into_owned())).unwrap_or_default();
+            match opus_wb_core::favicons::for_url(&app().shared.db(), &page) {
+                Ok(Some(png)) => (200, "image/png".into(), png),
+                _ => (404, "text/plain".into(), vec![]),
             }
-            // An article in reader view (opus_wb_core::reader).
-            "reader" => {
-                let prefs = opus_wb_core::reader::Prefs::from_settings(&app().shared.settings());
-                (200, "text/html".into(), opus_wb_core::reader::page(url, &prefs).into_bytes())
+        }
+        // The custom start page copied into the profile, and its files.
+        p if p == "startpage" || p.starts_with("startpage/") => {
+            let rel = rest.strip_prefix("startpage").unwrap_or("");
+            match opus_wb_core::startpage::resolve(app().shared.profile.root(), rel) {
+                Some(file) => match std::fs::read(&file) {
+                    Ok(body) => (200, mime_guess::from_path(&file).first_or_octet_stream().essence_str().to_owned(), body),
+                    Err(_) => (404, "text/plain".into(), vec![]),
+                },
+                None => (404, "text/html".into(), b"<h1>Not found</h1><p>The start page copy has no such file.</p>".to_vec()),
             }
-            // A known phishing or malware site (dangerous-site protection).
-            "dangerous" => (200, "text/html".into(), dangerous_page(&web_address(&query_param(url, "url")), &query_param(url, "threat")).into_bytes()),
-            // A site that doesn't open in a child's profile (parental controls).
-            "blocked" => (200, "text/html".into(), blocked_page(&web_address(&query_param(url, "url")), &query_param(url, "why")).into_bytes()),
-            // Every setting. It holds what's needed to change them, so no web page gets it.
-            // (Not in a child's profile that may not change settings.)
-            "config" if from_opus_wb && !app().parental.allows(opus_wb_core::parental::Permission::Settings) => {
-                let html = "<!DOCTYPE html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><title>Settings are locked</title><body style=\"font:15px/1.5 system-ui,sans-serif;max-width:38em;margin:12vh auto;padding:0 1.5em\"><h1 style=\"font-size:1.5em;font-weight:600\">Settings are locked</h1><p>This is a child's profile. A parent can unlock its settings in Settings → Parental Controls.</p>";
-                (200, "text/html".into(), html.as_bytes().to_vec())
-            }
-            "config" if from_opus_wb => (
+        }
+        // An article in reader view (opus_wb_core::reader).
+        "reader" => {
+            let prefs = opus_wb_core::reader::Prefs::from_settings(&app().shared.settings());
+            (200, "text/html".into(), opus_wb_core::reader::page(url, &prefs).into_bytes())
+        }
+        // A known phishing or malware site (dangerous-site protection).
+        "dangerous" => (200, "text/html".into(), dangerous_page(&web_address(&query_param(url, "url")), &query_param(url, "threat")).into_bytes()),
+        // A site that doesn't open in a child's profile (parental controls).
+        "blocked" => (200, "text/html".into(), blocked_page(&web_address(&query_param(url, "url")), &query_param(url, "why")).into_bytes()),
+        // Every setting. It holds what's needed to change them, so no web page gets it.
+        // (Not in a child's profile that may not change settings.)
+        "config" if from_opus_wb && !app().parental.allows(opus_wb_core::parental::Permission::Settings) => {
+            let html = "<!DOCTYPE html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><title>Settings are locked</title><body style=\"font:15px/1.5 system-ui,sans-serif;max-width:38em;margin:12vh auto;padding:0 1.5em\"><h1 style=\"font-size:1.5em;font-weight:600\">Settings are locked</h1><p>This is a child's profile. A parent can unlock its settings in Settings → Parental Controls.</p>";
+            (200, "text/html".into(), html.as_bytes().to_vec())
+        }
+        "config" if from_opus_wb => (
+            200,
+            "text/html".into(),
+            opus_wb_core::config::page(&crate::browser::config_entries(), crate::state::config_token(), &opus_wb_core::config::secret()).into_bytes(),
+        ),
+        "config" => (403, "text/plain".into(), vec![]),
+        // The first-launch page (opus_wb_core::welcome).
+        "welcome" => {
+            let sources = crate::browser::import_sources();
+            // The web search engines this profile has, to choose from.
+            let have: Vec<String> = opus_wb_core::search::load_engines(&app().shared.db()).unwrap_or_default().into_iter().map(|e| e.name).collect();
+            let engines: Vec<String> = opus_wb_core::search::WEB_SEARCH.iter().filter(|n| have.iter().any(|h| h == *n)).map(|n| n.to_string()).collect();
+            let engine = app().shared.settings().get_str("general.searchEngine");
+            (
                 200,
                 "text/html".into(),
-                opus_wb_core::config::page(&crate::browser::config_entries(), crate::state::config_token(), &opus_wb_core::config::secret()).into_bytes(),
-            ),
-            "config" => (403, "text/plain".into(), vec![]),
-            // The first-launch page (opus_wb_core::welcome).
-            "welcome" => {
-                let sources = crate::browser::import_sources();
-                // The web search engines this profile has, to choose from.
-                let have: Vec<String> = opus_wb_core::search::load_engines(&app().shared.db()).unwrap_or_default().into_iter().map(|e| e.name).collect();
-                let engines: Vec<String> = opus_wb_core::search::WEB_SEARCH.iter().filter(|n| have.iter().any(|h| h == *n)).map(|n| n.to_string()).collect();
-                let engine = app().shared.settings().get_str("general.searchEngine");
-                (
-                    200,
-                    "text/html".into(),
-                    opus_wb_core::welcome::page(crate::state::welcome_token(), &opus_wb_core::config::secret(), &sources, &engines, &engine).into_bytes(),
-                )
-            }
-            // HTTPS-only: the site has no working https version.
-            "https-only" => {
-                (200, "text/html".into(), https_only_page(&web_address(&query_param(url, "url")), &web_address(&query_param(url, "to"))).into_bytes())
-            }
-            _ => (404, "text/html".into(), b"<h1>Not found</h1>".to_vec()),
-        };
+                opus_wb_core::welcome::page(crate::state::welcome_token(), &opus_wb_core::config::secret(), &sources, &engines, &engine).into_bytes(),
+            )
+        }
+        // HTTPS-only: the site has no working https version.
+        "https-only" => (200, "text/html".into(), https_only_page(&web_address(&query_param(url, "url")), &web_address(&query_param(url, "to"))).into_bytes()),
+        _ => (404, "text/html".into(), b"<h1>Not found</h1>".to_vec()),
     }
+}
+
+/// A `moz-extension://` address (`serve`).
+fn serve_extension(url: &str, initiator: &str, in_private: bool) -> (i32, String, Vec<u8>) {
     let Ok(u) = url::Url::parse(url) else { return (400, "text/plain".into(), vec![]) };
     let uuid = u.host_str().unwrap_or("");
     let Some(path) = extension_path(&u) else { return (404, "text/plain".into(), vec![]) };

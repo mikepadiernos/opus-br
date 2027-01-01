@@ -95,7 +95,7 @@ Item {
         x: 1; y: 1
         width: root.groupTabWidth - 2
         height: parent.height - 2
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: groupTabHover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.04) : "transparent"
         RowLayout {
             anchors.fill: parent
@@ -127,7 +127,7 @@ Item {
         visible: root.groupFirst && root.vertical
         width: parent.width
         height: root.headerHeight
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: Kirigami.Units.cornerRadius; visible: headerHover.hovered; color: Qt.lighter(Kirigami.Theme.backgroundColor, 1.06) }
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale; visible: headerHover.hovered; color: Qt.lighter(Kirigami.Theme.backgroundColor, 1.06) }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: Kirigami.Units.smallSpacing * (root.iconOnly ? 2 : 1)
@@ -175,7 +175,7 @@ Item {
         x: slotX + 1; y: root.face.y + 1
         width: root.face.x + root.face.width - slotX - 2; height: root.face.height - 2
         visible: dragHandler.active
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Qt.alpha(Kirigami.Theme.highlightColor, 0.12)
         border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.5)
     }
@@ -203,7 +203,7 @@ Item {
         shadow.yOffset: lifted ? 2 : 0
         shadow.color: Qt.rgba(0, 0, 0, 0.35)
         Behavior on shadow.size { NumberAnimation { duration: Kirigami.Units.shortDuration } }
-        radius: flat ? 0 : Kirigami.Units.cornerRadius
+        radius: flat ? 0 : Kirigami.Units.cornerRadius * WindowLook.cornerScale
         // The current tab merges into the toolbar/page next to the strip:
         // square corners on that side, so its side borders reach the edge.
         readonly property bool merged: root.current && !root.vertical && !lifted && !styled && !flat
@@ -259,7 +259,7 @@ Item {
             y: root.vertical ? 0 : root.placement === "bottom" ? parent.height - 2 : 0
             width: root.vertical ? 3 : parent.width
             height: root.vertical ? parent.height : 2
-            radius: 1
+            radius: 1 * WindowLook.cornerScale
             color: root.containerInfo ? root.containerInfo.color : Kirigami.Theme.highlightColor
         }
 

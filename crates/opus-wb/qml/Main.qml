@@ -418,10 +418,12 @@ QtObject {
     // right away.
     readonly property var liveKeys: ["web.javascript", "web.autoplay", "web.autoloadImages", "web.localStorage",
         "web.spatialNavigation", "web.smoothScrolling", "web.dnsPrefetch", "web.printBackgrounds", "web.pdfViewer", "appearance.forceDarkMode",
-        "appearance.showBookmarksToolbar", "appearance.showStatusBar", "appearance.showMenuBar", "appearance.panelAnimations", "appearance.retroErrorScreens", "appearance.hideLines", "toolbar.items", "extensions.enabled", "extensions.unpinned", "tabs.position", "tabs.hideWhenSingle", "tabs.fillWidth", "tabs.style", "tabs.tree", "tabs.autoCollapse", "shortcuts", "privacy.webrtcPublicOnly", "privacy.blockPings", "privacy.privateWindowColor", "privacy.privateWindowHideFromCapture", "privacy.containers", "privacy.containerList", "privacy.siteCookieRules", "privacy.antiFingerprinting", "tabs.unloadInactive", "general.homepageMode", "general.newTabPageMode", "startpage.home.file", "startpage.home.copy", "startpage.newtab.file", "startpage.newtab.copy"]
+        "appearance.showBookmarksToolbar", "appearance.showStatusBar", "appearance.showMenuBar", "appearance.panelAnimations", "appearance.retroErrorScreens", "appearance.hideLines", "appearance.cornerRoundness", "toolbar.items", "extensions.enabled", "extensions.unpinned", "tabs.position", "tabs.hideWhenSingle", "tabs.fillWidth", "tabs.style", "tabs.tree", "tabs.autoCollapse", "shortcuts", "privacy.webrtcPublicOnly", "privacy.blockPings", "privacy.privateWindowColor", "privacy.privateWindowHideFromCapture", "privacy.containers", "privacy.containerList", "privacy.siteCookieRules", "privacy.antiFingerprinting", "tabs.unloadInactive", "general.homepageMode", "general.newTabPageMode", "startpage.home.file", "startpage.home.copy", "startpage.newtab.file", "startpage.newtab.copy"]
     readonly property var profileKeys: ["web.userAgent", "web.languages", "web.spellcheck", "web.spellcheckLanguages", "downloads.directory"]
     property var liveSettings: liveKeys.reduce((o, k) => { o[k] = setting(k); return o }, {})
     property Binding _linesHidden: Binding { target: WindowLook; property: "linesHidden"; value: !!app.liveSettings["appearance.hideLines"] }
+    // (As opus_wb_core::corners::percent: 100 unless a whole number is set, kept within 0 to 300.)
+    property Binding _cornerScale: Binding { target: WindowLook; property: "cornerScale"; value: (v => Number.isInteger(v) ? Math.max(0, Math.min(300, v)) : 100)(app.liveSettings["appearance.cornerRoundness"]) / 100 }
     property Connections _settingsConn: Connections {
         target: Browser
         function onSettingChanged(key, json) {

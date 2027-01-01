@@ -18,6 +18,12 @@ What `opus-wb` can do, how its parts behave, and what is known not to work. Most
   use, the marks shown while dragging, the active side of a split view, and the colours of tab
   groups and containers stay, since they say something. Buttons, most fields, and the frames of
   menus are drawn by the application style, which has settings of its own for them.
+* **Corner roundness:** Settings → Appearance → Corner roundness makes the corners `opus-wb` draws
+  rounder or squarer, from 0% (square) to 300%: its panels, popups, tabs, address bar, developer
+  tools, and its own pages (`opus:start`, the welcome page, reader view, warnings). Round buttons
+  and dots stay round. Buttons, fields, and menus are drawn by the application style, websites
+  keep their own corners, and the profile picker, which opens before a profile's settings are
+  read, keeps the usual ones.
 * **kweb, Kite's web engine (experimental, off by default):** built in Rust on
   [Servo](https://servo.org), beside QtWebEngine. Turned on in Settings → Web Engine, or for one tab
   from the command palette ("Switch this tab's engine"); the address bar shows which engine has the

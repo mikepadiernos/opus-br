@@ -278,7 +278,7 @@ ManagerWindow {
             width: textWidth + 2 * Kirigami.Units.smallSpacing
             height: textHeight + 2 * Kirigami.Units.smallSpacing
             z: -1
-            radius: Kirigami.Units.cornerRadius
+            radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
             color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
             border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.7)
             border.width: 1
@@ -287,7 +287,7 @@ ManagerWindow {
     Rectangle {
         id: searchFlash
         color: Kirigami.Theme.highlightColor
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         opacity: 0
         z: -1
         SequentialAnimation on opacity {
@@ -827,7 +827,7 @@ ManagerWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Kirigami.Units.gridUnit * 3
-                        radius: Kirigami.Units.cornerRadius
+                        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
                         color: Kirigami.Theme.alternateBackgroundColor
                         border.width: grab.activeFocus ? 2 : 1
                         border.color: grab.activeFocus ? Kirigami.Theme.highlightColor : WindowLook.linesHidden ? "transparent" : Qt.alpha(Kirigami.Theme.textColor, 0.2)
@@ -1099,6 +1099,9 @@ ManagerWindow {
                 Check { Kirigami.FormData.label: "Animations:"; text: "Slide the sidebar and docked developer tools in and out"; key: "appearance.panelAnimations" }
                 Check { Kirigami.FormData.label: "Lines:"; text: "Hide lines, outlines, borders, and dividers"; key: "appearance.hideLines" }
                 Hint { text: "The line around the field in use and the marks shown while dragging stay. Buttons and most fields are drawn by your application style, with its own outlines." }
+                // ("appearance.cornerRoundness": WindowLook.cornerScale, opus_wb_core::corners)
+                QQC2.SpinBox { Kirigami.FormData.label: "Corner roundness:"; from: 0; to: 300; stepSize: 25; editable: true; value: w.get("appearance.cornerRoundness"); onValueModified: w.set("appearance.cornerRoundness", value); textFromValue: v => v + "%"; valueFromText: t => parseInt(t) || 0 }
+                Hint { text: "How round the corners opus-wb draws are: its panels, popups, tabs, address bar, developer tools and its own pages. 100% is as designed and 0% square; round buttons and dots stay round. Buttons, fields and menus are drawn by your application style." }
                 // (PostScreen.qml)
                 Check { Kirigami.FormData.label: "Errors:"; text: "Show crashed tabs and failed page loads as a 1990s start-up screen"; key: "appearance.retroErrorScreens" }
             }

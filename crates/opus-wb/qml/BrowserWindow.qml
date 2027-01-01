@@ -559,7 +559,7 @@ QQC2.ApplicationWindow {
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: Kirigami.Units.gridUnit * 2 }
         width: Math.min(noticeLabel.implicitWidth + Kirigami.Units.gridUnit * 2, parent.width - Kirigami.Units.gridUnit * 2)
         height: noticeLabel.implicitHeight + Kirigami.Units.largeSpacing * 2
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Kirigami.Theme.textColor
         QQC2.Label {
             id: noticeLabel
@@ -1348,7 +1348,7 @@ QQC2.ApplicationWindow {
         y: bw.tabTear ? Math.max(0, Math.min(bw.tabTear.y + Kirigami.Units.gridUnit, bw.height - height)) : 0
         width: Math.min(tearRow.implicitWidth + Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 18)
         height: tearRow.implicitHeight + Kirigami.Units.largeSpacing * 2
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Kirigami.Theme.backgroundColor
         border.color: WindowLook.linesHidden ? "transparent" : Kirigami.Theme.highlightColor
         RowLayout {
@@ -1656,7 +1656,7 @@ QQC2.ApplicationWindow {
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Kirigami.Units.gridUnit * 2 }
                 width: Math.min(toastRow.implicitWidth + Kirigami.Units.gridUnit * 2, parent.width - Kirigami.Units.gridUnit * 2)
                 height: toastRow.implicitHeight + Kirigami.Units.largeSpacing * 2
-                radius: Kirigami.Units.cornerRadius
+                radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
                 color: Kirigami.Theme.textColor
                 RowLayout {
                     id: toastRow

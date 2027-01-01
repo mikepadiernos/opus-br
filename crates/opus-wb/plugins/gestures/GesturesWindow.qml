@@ -96,7 +96,7 @@ Item {
             visible: root.stroke !== ""
             width: hint.implicitWidth + Kirigami.Units.gridUnit * 2
             height: hint.implicitHeight + Kirigami.Units.gridUnit
-            radius: Kirigami.Units.cornerRadius
+            radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
             color: Kirigami.Theme.backgroundColor
             border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
             QQC2.Label {

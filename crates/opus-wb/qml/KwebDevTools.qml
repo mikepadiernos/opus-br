@@ -286,7 +286,7 @@ FocusScope {
                 y: boxTop - height - 4 >= 0 ? boxTop - height - 4 : boxBottom + height + 4 <= over.height ? boxBottom + 4 : Math.max(2, Math.min(over.height - height - 2, boxTop + 4))
                 width: tipText.implicitWidth + Kirigami.Units.smallSpacing * 2
                 height: tipText.implicitHeight + Kirigami.Units.smallSpacing
-                radius: 3
+                radius: 3 * WindowLook.cornerScale
                 color: Kirigami.Theme.backgroundColor
                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.3)
                 Text {

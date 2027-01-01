@@ -167,7 +167,7 @@ ColumnLayout {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 14
-                radius: Kirigami.Units.cornerRadius
+                radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
                 color: Kirigami.Theme.alternateBackgroundColor
                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
                 clip: true

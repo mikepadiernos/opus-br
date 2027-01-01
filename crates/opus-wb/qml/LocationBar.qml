@@ -36,7 +36,7 @@ QQC2.TextField {
     Component {
         id: plainBackground
         Rectangle {
-            radius: Kirigami.Units.cornerRadius
+            radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
             color: Kirigami.Theme.backgroundColor
             border.width: field.activeFocus ? 1 : 0
             border.color: Kirigami.Theme.highlightColor

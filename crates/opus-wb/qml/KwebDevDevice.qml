@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import io.github.mikepadiernos.opuswb
 import "devicesizes.js" as Sizes
 
 // The device sizes of kweb's developer tools: the page shown at a device's size, for
@@ -142,7 +143,7 @@ Item {
         property int across: 0
         property int down: 0
         color: grab.pressed || grab.containsMouse ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.35)
-        radius: 2
+        radius: 2 * WindowLook.cornerScale
         MouseArea {
             id: grab
             anchors.fill: parent
