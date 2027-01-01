@@ -6,7 +6,7 @@
 
 use crate::search::LoadAction;
 use crate::search::{self, SearchEngine};
-use crate::settings::{defaults, Settings};
+use crate::settings::{defaults, tab_style_from_style_drawn, Settings};
 use crate::sitesettings::{self, SiteSettings};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -69,6 +69,7 @@ pub fn parse(text: &str) -> anyhow::Result<Backup> {
     let kind = value.get("opusWbSettings").and_then(Value::as_u64).ok_or_else(|| anyhow::anyhow!("This isn't an opus-wb settings file."))?;
     anyhow::ensure!(kind <= VERSION as u64, "This settings file is from a newer version of opus-wb.");
     let mut backup: Backup = serde_json::from_value(value).map_err(|e| anyhow::anyhow!("This settings file is damaged: {e}"))?;
+    tab_style_from_style_drawn(&mut backup.settings);
     let defs = defaults();
     backup.settings.retain(|k, v| !belongs_here(k, v) && !v.is_null() && defs.get(k).is_none_or(|d| std::mem::discriminant(d) == std::mem::discriminant(v)));
     // Addresses opus-wb goes to by itself are the web's or its own pages: a `javascript:`
@@ -367,6 +368,21 @@ mod tests {
         assert_eq!(of("browsing.safeBrowsingKey"), None);
         assert_eq!(of("window.width"), None);
         assert_eq!(of("appearance.showStatusBar"), None, "unchanged");
+    }
+
+    #[test]
+    fn an_older_file_brings_its_tab_style() {
+        let dir = tempfile::tempdir().unwrap();
+        for (settings_then, style) in [
+            (json!({"tabs.styleDrawn": true}), Some(json!("application"))),
+            (json!({"tabs.styleDrawn": false}), None),
+            (json!({"tabs.styleDrawn": true, "tabs.style": "starkly"}), Some(json!("starkly"))),
+        ] {
+            let b = parse(&json!({"opusWbSettings": 1, "settings": settings_then}).to_string()).unwrap();
+            let c = changes(settings(&dir).all(), &b);
+            assert_eq!(c.iter().find(|(k, _)| k == "tabs.style").map(|(_, v)| v.clone()), style);
+            assert!(c.iter().all(|(k, _)| k != "tabs.styleDrawn"), "the old name is not stored");
+        }
     }
 
     #[test]
