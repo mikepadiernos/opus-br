@@ -299,6 +299,14 @@ fn keep_chosen_download_manager(stored: &mut Map<String, Value>) {
     stored.insert(OPUS_FM_DEFAULT_KNOWN.into(), Value::Bool(true));
 }
 
+/// "Let the application style draw tabs" became one of the tab styles. `stored` is what a
+/// profile or a settings file holds, without the defaults: a style chosen there is kept.
+pub(crate) fn tab_style_from_style_drawn(stored: &mut Map<String, Value>) {
+    if stored.remove("tabs.styleDrawn") == Some(Value::Bool(true)) {
+        stored.entry("tabs.style").or_insert_with(|| "application".into());
+    }
+}
+
 fn migrate(values: &mut Map<String, Value>) {
     // "Open links in background tabs" was the opposite of "Switch to tabs
     // opened from links"; only the latter is left.
@@ -306,10 +314,6 @@ fn migrate(values: &mut Map<String, Value>) {
         if !background {
             values.insert("tabs.switchToNewTabFromLink".into(), Value::Bool(true));
         }
-    }
-    // "Let the application style draw tabs" became one of the tab styles.
-    if values.remove("tabs.styleDrawn") == Some(Value::Bool(true)) {
-        values.insert("tabs.style".into(), "application".into());
     }
     // Picture-in-picture and reader view became plugins: their actions have new names.
     if let Some(Value::Object(keys)) = values.get_mut("shortcuts") {
@@ -392,6 +396,7 @@ impl Settings {
             }
         }
         keep_chosen_download_manager(&mut stored);
+        tab_style_from_style_drawn(&mut stored);
         values.extend(stored);
         migrate(&mut values);
         let s = Self { path, values };
@@ -640,6 +645,9 @@ mod tests {
             assert_eq!(s.get_str("tabs.style"), style);
             assert_eq!(s.get("tabs.styleDrawn"), Value::Null);
         }
+        // A style chosen since is kept.
+        std::fs::write(&p, r#"{"tabs.styleDrawn": true, "tabs.style": "starkly"}"#).unwrap();
+        assert_eq!(Settings::load(p).get_str("tabs.style"), "starkly");
     }
 
     #[test]
