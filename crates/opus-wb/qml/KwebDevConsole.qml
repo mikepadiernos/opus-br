@@ -124,6 +124,7 @@ FocusScope {
             anchors.fill: column
             anchors.margins: -1
             color: "transparent"
+            border.width: WindowLook.linesHidden ? 0 : 1
             border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
             radius: 3 * WindowLook.cornerScale
         }
@@ -146,7 +147,7 @@ FocusScope {
                              : tr.index % 2 === 0 ? Qt.alpha(Kirigami.Theme.textColor, 0.045) : "transparent"
                     }
                     Rectangle {
-                        visible: !tr.heading
+                        visible: !tr.heading && !WindowLook.linesHidden
                         width: parent.width
                         height: 1
                         color: Qt.alpha(Kirigami.Theme.textColor, 0.07)
@@ -185,7 +186,7 @@ FocusScope {
                                 }
                                 // the line between this column and the next
                                 Rectangle {
-                                    visible: cell.index < tbl.headers.length - 1
+                                    visible: cell.index < tbl.headers.length - 1 && !WindowLook.linesHidden
                                     anchors.right: parent.right
                                     width: 1
                                     height: tr.height
@@ -767,7 +768,7 @@ FocusScope {
                                     : line.info ? line.infoColor : line.debugColor, line.debug ? 0.16 : 0.12)
                 }
                 Rectangle {
-                    visible: line.depth === 0 && line.index > 0
+                    visible: line.depth === 0 && line.index > 0 && !WindowLook.linesHidden
                     width: parent.width
                     height: 1
                     color: Qt.alpha(Kirigami.Theme.textColor, 0.08)
@@ -1076,7 +1077,9 @@ FocusScope {
         readonly property real rowHeight: compMetrics.height + 4
         width: Math.min(con.width, Math.max(Kirigami.Units.gridUnit * 12, compMetrics.advanceWidth(con.completions.reduce((m, e) => e.n.length > m.length ? e.n : m, "")) + compMark.width + Kirigami.Units.gridUnit * 2.5))
         height: Math.min(9, con.completions.length) * rowHeight + 2
-        color: Kirigami.Theme.backgroundColor
+        // (Without its outline, told from the console by its ground.)
+        color: WindowLook.linesHidden ? Kirigami.Theme.alternateBackgroundColor : Kirigami.Theme.backgroundColor
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.25)
         radius: 3 * WindowLook.cornerScale
         Kirigami.Theme.colorSet: Kirigami.Theme.View

@@ -337,6 +337,7 @@ Item {
         height: label.implicitHeight + Kirigami.Units.smallSpacing
         radius: 3 * WindowLook.cornerScale
         color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.3)
         Text {
             id: label

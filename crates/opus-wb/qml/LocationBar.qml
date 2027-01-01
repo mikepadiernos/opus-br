@@ -33,17 +33,15 @@ QQC2.TextField {
 
     // The application style draws the field with its outline; without lines, only the field in
     // use has one.
-    Component {
-        id: plainBackground
-        Rectangle {
-            radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
-            color: Kirigami.Theme.backgroundColor
-            border.width: field.activeFocus ? 1 : 0
-            border.color: Kirigami.Theme.highlightColor
-        }
+    readonly property Item _plainBackground: Rectangle {
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
+        color: Kirigami.Theme.backgroundColor
+        border.width: field.activeFocus ? 1 : 0
+        border.color: Kirigami.Theme.highlightColor
     }
-    property Item _plainBackground: WindowLook.linesHidden ? plainBackground.createObject(field) : null
-    Binding { target: field; property: "background"; when: !!field._plainBackground; value: field._plainBackground }
+    Binding { target: field; property: "background"; when: WindowLook.linesHidden; value: field._plainBackground }
+    // (Qt Quick hides a background it replaces, and leaves it hidden when it comes back.)
+    onBackgroundChanged: if (background) background.visible = true
 
     text: editing ? text : (tab ? displayUrl(tab.url) : "")
     placeholderText: "Search with " + win.app.setting("general.searchEngine") + " or enter address"

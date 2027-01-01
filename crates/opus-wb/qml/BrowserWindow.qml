@@ -1485,7 +1485,7 @@ QQC2.ApplicationWindow {
             id: plainHandle
             Item {
                 implicitWidth: 1
-                containmentMask: Item { x: -Kirigami.Units.smallSpacing; width: parent.width + 2 * Kirigami.Units.smallSpacing; height: parent.height }
+                containmentMask: Item { x: -Kirigami.Units.smallSpacing; width: (parent ? parent.width : 0) + 2 * Kirigami.Units.smallSpacing; height: parent ? parent.height : 0 }
             }
         }
         Binding { target: splitView; property: "handle"; when: WindowLook.linesHidden; value: plainHandle }

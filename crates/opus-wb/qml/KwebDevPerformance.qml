@@ -113,6 +113,7 @@ FocusScope {
         implicitHeight: column.implicitHeight + Kirigami.Units.largeSpacing * 2
         radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Kirigami.Theme.alternateBackgroundColor
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
         ColumnLayout {
             id: column
