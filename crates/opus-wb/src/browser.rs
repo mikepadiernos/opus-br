@@ -191,10 +191,15 @@ pub mod qobject {
         fn crashed_last_time(self: &Browser) -> bool;
         /// The last crash's report (crash.rs), or "".
         /// Hand a download to the external download manager (Settings →
-        /// Downloads): {"name": the program} or {"error": why not}.
+        /// Downloads): {"name": the program}, {"error": why not}, or {"missing": true}
+        /// when it's opus-fm, the default, and that isn't installed.
         #[qinvokable]
         #[cxx_name = "startExternalDownload"]
         fn start_external_download(self: &Browser, url: &QString, file_name: &QString) -> QString;
+        /// Whether `program` (a path, or a name on PATH) is there to be run.
+        #[qinvokable]
+        #[cxx_name = "programFound"]
+        fn program_found(self: &Browser, program: &QString) -> bool;
         #[qinvokable]
         #[cxx_name = "crashReport"]
         fn crash_report(self: &Browser) -> QString;
@@ -1940,6 +1945,9 @@ impl qobject::Browser {
         if !on || !(url_text.starts_with("https://") || url_text.starts_with("http://")) {
             return js(&json!({"error": "no external download manager is set up"}));
         }
+        if opus_wb_core::external::opus_fm_missing(&program) {
+            return js(&json!({"missing": true}));
+        }
         js(&match opus_wb_core::external::start_download_manager(&program, &arguments, &url.to_string(), &file_name.to_string()) {
             Ok(name) => json!({"name": name}),
             Err(e) => {
@@ -1947,6 +1955,9 @@ impl qobject::Browser {
                 json!({"error": e})
             }
         })
+    }
+    fn program_found(&self, program: &QString) -> bool {
+        opus_wb_core::external::find_program(&program.to_string()).is_some()
     }
     fn crash_report(&self) -> QString {
         q(crate::crash::report().unwrap_or_default())
