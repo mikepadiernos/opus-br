@@ -24,6 +24,12 @@ test('the palette only names what Settings has, in its words', () => {
   for (const t of P.TOGGLES) assert.strictEqual(there.get(t.key), t.text, t.key);
 });
 
+test('the settings sidebar has symbolic icons', () => {
+  const icons = [...prefs.matchAll(/\{key: "\w+", title: "[^"]+", icon: "([^"]+)"\}/g)].map((m) => m[1]);
+  assert.ok(icons.length > 10, 'found the pages: ' + icons.length);
+  assert.deepStrictEqual(icons.filter((icon) => !icon.endsWith('-symbolic')), []);
+});
+
 test('settings exist, and are switches', () => {
   const defaults = fs.readFileSync(__dirname + '/../../opus-wb-core/src/settings.rs', 'utf8');
   for (const t of P.TOGGLES) {

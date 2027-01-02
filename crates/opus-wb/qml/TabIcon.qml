@@ -7,6 +7,8 @@ import org.kde.kirigami as Kirigami
 Item {
     id: tabIcon
     property string source: ""
+    // The colour of a monochrome icon from the theme.
+    property color ink: Kirigami.Theme.textColor
     readonly property bool cached: source.startsWith("data:")
 
     Image {
@@ -22,5 +24,6 @@ Item {
         visible: !tabIcon.cached
         source: tabIcon.source !== "" && !tabIcon.cached ? tabIcon.source : "text-html"
         fallback: "text-html"
+        color: tabIcon.ink
     }
 }

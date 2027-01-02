@@ -71,10 +71,21 @@ BrowserWindow.qml
 
 `TabStripSlot.qml` holds a horizontal `TabStrip.qml`, which shows `TabButton.qml`s. In split view it
 holds one strip per pane. The tab bar's place comes from the `tabs.position` setting. `opus-wb` draws the tabs
-itself; with `tabs.styleDrawn`, a horizontal tab's shape comes from the application style instead
+itself; with `tabs.style` set to `application`, a horizontal tab's shape comes from the application style instead
 (`StyledTab.qml`, qqc2-desktop-style's `StyleItem`), and `opus-wb` keeps its own when that isn't installed.
+Its `starkly` value makes tabs in every place flat, with the amounts of accent that Plasma Terminal and
+`opus-fm` use (`rowink.js`, `flatTab`); it needs no Starkly to be installed.
 When Qt can't load the style the desktop names (`kdeglobals`' `widgetStyle`), as it isn't installed, it quietly draws with Breeze; Settings → Tabs says so under the setting
 (`cpp/desktopstyle.cpp`, the QML singleton `DesktopStyle`).
+
+The look settings reach every window through the QML singleton `WindowLook` (`cpp/windowlook.h`),
+which `Main.qml` keeps up to date: `linesHidden` (`appearance.hideLines`, see `Divider.qml`) and
+`cornerScale` (`appearance.cornerRoundness` / 100). A corner `opus-wb` rounds is
+`radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale` (or a number of pixels times
+`WindowLook.cornerScale`); a round shape, as `width / 2`, is not a corner and isn't scaled. The
+`opus:` pages get theirs from `ffi::serve`, which scales the `border-radius` of their style
+sheets (`opus_wb_core::corners`), and kweb's start page, which doesn't go through it, from
+`startpage::render_for_kweb`; a circle there is `50%`, which stays.
 
 A tab's drag is `TabButton.qml`'s `dragHandler`. Along its strip it reorders the tab. In split view,
 over the other pane's strip or page, it moves the tab there (`BrowserWindow.paneDropAt`, `dragToPane`).

@@ -206,7 +206,7 @@ input:focus {{ border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srg
 .cell.dragging {{ opacity:.35; }}
 .cell .tile {{ width:100%; box-sizing:border-box; height:100%; }}
 .mine .ic {{ box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }}
-.x {{ position:absolute; top:4px; right:4px; width:22px; height:22px; border-radius:11px; display:flex; align-items:center; justify-content:center; text-decoration:none; color:var(--muted); font-size:16px; line-height:1; opacity:0; transition:opacity .1s; }}
+.x {{ position:absolute; top:4px; right:4px; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; text-decoration:none; color:var(--muted); font-size:16px; line-height:1; opacity:0; transition:opacity .1s; }}
 .cell:hover .x, .x:focus {{ opacity:1; }}
 .x:hover {{ background:color-mix(in srgb, var(--fg) 12%, transparent); color:var(--fg); }}
 button.tile {{ border:2px dashed color-mix(in srgb, var(--fg) 18%, transparent); background:transparent; box-shadow:none; cursor:pointer; font:inherit; }}
@@ -302,6 +302,9 @@ pub(crate) fn render_for_kweb(url: &str, in_private: bool) -> String {
         .replace("href=\"?", &format!("href=\"{own}?k={secret}&amp;"))
         .replace("location.replace('?", &format!("location.replace('{own}?k={secret}&"))
         .replace("a[href^=\"?\"]", &format!("a[href^=\"{own}?\"]"));
+    // (With the corners as round as Settings → Appearance has them, as `ffi::serve` does
+    // for the pages it serves: kweb's start page doesn't go through it.)
+    let html = opus_wb_core::corners::scale_page(&html, opus_wb_core::corners::percent(&app().shared.settings()));
     inline_icons(&html)
 }
 

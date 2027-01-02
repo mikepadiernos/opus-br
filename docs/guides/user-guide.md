@@ -10,7 +10,20 @@ What `opus-wb` can do, how its parts behave, and what is known not to work. Most
   tabs' icons and open over the page while the pointer is on it); pinned tabs, scroll arrows and
   wheel scrolling, drag to reorder, links/images/text dropped on the bar open in new tabs.
   A tab opened from a link goes beside the tab it came from, and closing it goes back there;
-  the tabs are `opus-wb`'s own or drawn by the application style (Settings → Tabs).
+  the tabs are `opus-wb`'s own, flat like Plasma Terminal's with Starkly, or, horizontal ones, drawn
+  by the application style (Settings → Tabs → Tab style). Horizontal tabs can share the full width
+  of the tab bar (Full-Width Tabs, there or by right-clicking the tab bar).
+* **No lines (optional):** Settings → Appearance → "Hide lines, outlines, borders, and dividers"
+  leaves out the ones `opus-wb` draws, also between a menu's groups. The line around the field in
+  use, the marks shown while dragging, the active side of a split view, and the colours of tab
+  groups and containers stay, since they say something. Buttons, most fields, and the frames of
+  menus are drawn by the application style, which has settings of its own for them.
+* **Corner roundness:** Settings → Appearance → Corner roundness makes the corners `opus-wb` draws
+  rounder or squarer, from 0% (square) to 300%: its panels, popups, tabs, address bar, developer
+  tools, and its own pages (`opus:start`, the welcome page, reader view, warnings). Round buttons
+  and dots stay round. Buttons, fields, and menus are drawn by the application style, websites
+  keep their own corners, and the profile picker, which opens before a profile's settings are
+  read, keeps the usual ones.
 * **kweb, Kite's web engine (experimental, off by default):** built in Rust on
   [Servo](https://servo.org), beside QtWebEngine. Turned on in Settings → Web Engine, or for one tab
   from the command palette ("Switch this tab's engine"); the address bar shows which engine has the
@@ -133,7 +146,7 @@ What `opus-wb` can do, how its parts behave, and what is known not to work. Most
   and the ones that ended since you last looked (the dot on the button), to open, show in their
   folder or remove; the full list in the Library; Show in Folder opens the file manager with the file selected;
   notifications when one finishes, with a timeout of your choice; or an external download manager (like Falkon's: a program and its
-  arguments, `%d` for the address), which private windows and saved pages leave out.
+  arguments, `%d` for the address; `opus-fm` by default, while it's installed), which private windows and saved pages leave out.
 * **PDF documents:** shown in the tab by the engine's own viewer, with its page list, search,
   printing and saving; or downloaded instead, if you turn that off (Settings → Browsing).
 * **Settings:** laid out like System Settings, with changes waiting for Apply (or Cancel) at the

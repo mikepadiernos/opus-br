@@ -84,8 +84,8 @@ QQC2.Popup {
 
     background: Kirigami.ShadowedRectangle {
         color: Kirigami.Theme.backgroundColor
-        radius: Kirigami.Units.cornerRadius
-        border.width: 1
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
         shadow.size: Kirigami.Units.largeSpacing
         shadow.color: Qt.rgba(0, 0, 0, 0.25)
@@ -141,7 +141,7 @@ QQC2.Popup {
                 }
             }
         }
-        Kirigami.Separator { Layout.fillWidth: true }
+        Divider { Layout.fillWidth: true }
         QQC2.ItemDelegate {
             Layout.fillWidth: true
             focusPolicy: Qt.NoFocus

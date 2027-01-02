@@ -638,15 +638,15 @@ FocusScope {
             text: "Copy Link Address"; icon.name: "edit-copy"; visible: menu.address !== ""; height: visible ? implicitHeight : 0
             onTriggered: el.dev.call("resolveUrl", [menu.nid, menu.address], url => Browser.copyText(url || menu.address))
         }
-        QQC2.MenuSeparator { visible: menu.address !== ""; height: visible ? implicitHeight : 0 }
+        MenuDivider { visible: menu.address !== ""; height: visible ? implicitHeight : 0 }
         QQC2.MenuItem { text: menu.t === 1 ? "Edit Attributes" : "Edit Text"; icon.name: "document-edit"; enabled: menu.t === 1 || menu.t === 3 || menu.t === 8; onTriggered: el.edit(menu.nid, "tag") }
         QQC2.MenuItem { text: "Edit Text"; icon.name: "edit-rename"; visible: menu.t === 1 && menu.inl; height: visible ? implicitHeight : 0; onTriggered: el.edit(menu.nid, "text") }
         QQC2.MenuItem { text: "Edit as HTML…"; icon.name: "text-html"; enabled: menu.t === 1; onTriggered: htmlEditor.edit(menu.nid) }
         QQC2.MenuItem { text: "Delete Node"; icon.name: "edit-delete"; enabled: menu.t !== 9 && menu.t !== 11; onTriggered: el.removeNode(menu.nid) }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem { text: "Copy Outer HTML"; icon.name: "edit-copy"; onTriggered: el.copy("outer", menu.nid) }
         QQC2.MenuItem { text: "Copy Selector"; icon.name: "edit-copy"; enabled: menu.t === 1; onTriggered: el.copy("selector", menu.nid) }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem { text: "Scroll into View"; icon.name: "go-jump"; onTriggered: el.dev.call("scrollTo", [menu.nid], null) }
         QQC2.MenuItem { text: "Show in Console"; icon.name: "utilities-terminal"; onTriggered: el.dev.logNode(menu.nid) }
         QQC2.MenuItem {
@@ -735,7 +735,7 @@ FocusScope {
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.textColor
                 HoverHandler { id: sideHover; cursorShape: Qt.IBeamCursor }
-                Rectangle { anchors.fill: parent; anchors.margins: -2; z: -1; color: sideHover.hovered ? Qt.alpha(Kirigami.Theme.highlightColor, 0.25) : "transparent"; radius: 2 }
+                Rectangle { anchors.fill: parent; anchors.margins: -2; z: -1; color: sideHover.hovered ? Qt.alpha(Kirigami.Theme.highlightColor, 0.25) : "transparent"; radius: 2 * WindowLook.cornerScale }
                 TapHandler { onTapped: ring.editing = side.index }
             }
         }
@@ -805,7 +805,7 @@ FocusScope {
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
-        Kirigami.Separator { Layout.fillWidth: true }
+        Divider { Layout.fillWidth: true }
         QQC2.SplitView {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -983,7 +983,7 @@ FocusScope {
                                     height: rowText.height + 2
                                     color: el.dev.codeBackground
                                     border.color: Kirigami.Theme.highlightColor
-                                    radius: 3
+                                    radius: 3 * WindowLook.cornerScale
                                 }
                                 Component.onCompleted: {
                                     forceActiveFocus()
@@ -1022,7 +1022,7 @@ FocusScope {
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.neutralTextColor
                 }
-                Kirigami.Separator { Layout.fillWidth: true; visible: crumbs.count > 0 }
+                Divider { Layout.fillWidth: true; visible: crumbs.count > 0 }
                 // Where the chosen node is: from the page's root down to it.
                 ListView {
                     id: crumbs
@@ -1060,7 +1060,7 @@ FocusScope {
                 QQC2.SplitView.minimumHeight: Kirigami.Units.gridUnit * 5
                 QQC2.SplitView.minimumWidth: Kirigami.Units.gridUnit * 12
                 spacing: 0
-                Kirigami.Separator { Layout.fillWidth: true }
+                Divider { Layout.fillWidth: true }
                 // Styles, the box and the computed style in one column that scrolls; every
                 // value can be rewritten, and what is written shows in the page at once.
                 QQC2.ScrollView {
@@ -1139,7 +1139,7 @@ FocusScope {
                                 anchors.verticalCenter: nameText.verticalCenter
                                 width: Math.round(treeMetrics.height * 0.7)
                                 height: width
-                                radius: 2
+                                radius: 2 * WindowLook.cornerScale
                                 color: "transparent"
                                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.4)
                                 Text { anchors.centerIn: parent; visible: decl.kind === "decl" && decl.modelData.on; text: "✓"; font.pixelSize: parent.height; color: Kirigami.Theme.textColor }

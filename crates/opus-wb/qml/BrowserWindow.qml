@@ -295,14 +295,18 @@ QQC2.ApplicationWindow {
     function openGroupMenu(gid, item) { groupMenu.gid = gid; groupMenu.popup(item, 0, item.height) }
     function renameGroup(gid) { groupRename.gid = gid; groupRename.open() }
 
+    // Who draws the tabs ("tabs.style"): the application style, for horizontal ones
+    // (StyledTab.qml), or opus-wb, in its own look or flat, as Plasma Terminal's tabs
+    // are with Starkly (TabButton.qml).
+    readonly property bool styledTabs: app.liveSettings["tabs.style"] === "application"
+    readonly property bool flatTabs: app.liveSettings["tabs.style"] === "starkly"
+
     // ---- tree-style tabs ("tabs.tree") ---------------------------------------
     // In vertical lists, a link opens as a child of its tab. The "treeParent"
     // role holds the links (a tab id, -1 = none) and "treeCollapsed" whether a
     // tab's descendants are hidden; tabtree.js gives the rest ("treeDepth",
     // "treeCount", "treeHidden"). A tab's descendants are always right after it.
     // Other tab bars show a flat list; the links wait for the list to return.
-    // Tabs drawn by the application style ("tabs.styleDrawn"; TabButton.qml, horizontal strips).
-    readonly property bool styledTabs: !!app.liveSettings["tabs.styleDrawn"]
     readonly property bool treeEnabled: !!app.liveSettings["tabs.tree"] && (tabPosition === "vertical" || tabPosition === "verticalRight")
     onTreeEnabledChanged: updateTree()
     // While dragging (any tab, in any tab bar), tabs pass through places they
@@ -555,7 +559,7 @@ QQC2.ApplicationWindow {
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: Kirigami.Units.gridUnit * 2 }
         width: Math.min(noticeLabel.implicitWidth + Kirigami.Units.gridUnit * 2, parent.width - Kirigami.Units.gridUnit * 2)
         height: noticeLabel.implicitHeight + Kirigami.Units.largeSpacing * 2
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Kirigami.Theme.textColor
         QQC2.Label {
             id: noticeLabel
@@ -1344,9 +1348,9 @@ QQC2.ApplicationWindow {
         y: bw.tabTear ? Math.max(0, Math.min(bw.tabTear.y + Kirigami.Units.gridUnit, bw.height - height)) : 0
         width: Math.min(tearRow.implicitWidth + Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 18)
         height: tearRow.implicitHeight + Kirigami.Units.largeSpacing * 2
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Kirigami.Theme.backgroundColor
-        border.color: Kirigami.Theme.highlightColor
+        border.color: WindowLook.linesHidden ? "transparent" : Kirigami.Theme.highlightColor
         RowLayout {
             id: tearRow
             anchors.centerIn: parent
@@ -1467,7 +1471,7 @@ QQC2.ApplicationWindow {
                     const wanted = sideTabs.side === "left" ? at : overPages.width - at
                     sideTabs.savedWidth = Math.max(Kirigami.Units.gridUnit * 8, Math.min(wanted, overPages.width * 0.8))
                 }
-                Kirigami.Separator { x: sideTabs.side === "left" ? parent.width - width : 0; height: parent.height }
+                Divider { x: sideTabs.side === "left" ? parent.width - width : 0; height: parent.height }
             }
         }
     }
@@ -1476,6 +1480,15 @@ QQC2.ApplicationWindow {
         id: splitView
         anchors.fill: parent
         orientation: Qt.Horizontal
+        // Without lines, the handle is a gap as wide as the style's that is dragged as before.
+        Component {
+            id: plainHandle
+            Item {
+                implicitWidth: 1
+                containmentMask: Item { x: -Kirigami.Units.smallSpacing; width: (parent ? parent.width : 0) + 2 * Kirigami.Units.smallSpacing; height: parent ? parent.height : 0 }
+            }
+        }
+        Binding { target: splitView; property: "handle"; when: WindowLook.linesHidden; value: plainHandle }
 
         SideTabs { side: "left" }
 
@@ -1607,7 +1620,7 @@ QQC2.ApplicationWindow {
                 width: Math.min(statusSite.implicitWidth + statusText.implicitWidth + Kirigami.Units.largeSpacing, parent.width * 0.6)
                 height: statusText.implicitHeight + Kirigami.Units.smallSpacing * 2
                 color: Kirigami.Theme.backgroundColor
-                border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
+                border.color: WindowLook.linesHidden ? "transparent" : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
                 Row {
                     id: statusRow
                     anchors.centerIn: parent
@@ -1643,7 +1656,7 @@ QQC2.ApplicationWindow {
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Kirigami.Units.gridUnit * 2 }
                 width: Math.min(toastRow.implicitWidth + Kirigami.Units.gridUnit * 2, parent.width - Kirigami.Units.gridUnit * 2)
                 height: toastRow.implicitHeight + Kirigami.Units.largeSpacing * 2
-                radius: Kirigami.Units.cornerRadius
+                radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
                 color: Kirigami.Theme.textColor
                 RowLayout {
                     id: toastRow
@@ -1921,7 +1934,7 @@ QQC2.ApplicationWindow {
             after: newTabInGroupItem
             tabs: () => bw.groupTabs(groupMenu.gid)
         }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem { text: "Ungroup"; icon.name: "object-ungroup"; onTriggered: bw.ungroup(groupMenu.gid) }
         QQC2.MenuItem { text: "Close Group"; icon.name: "tab-close"; onTriggered: bw.closeGroup(groupMenu.gid) }
     }

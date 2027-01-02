@@ -24,7 +24,7 @@ QQC2.Menu {
         onObjectAdded: (i, o) => menu.insertItem(i, o)
         onObjectRemoved: (i, o) => menu.removeItem(o)
     }
-    QQC2.MenuSeparator { visible: menu.sessions.length > 0; height: visible ? implicitHeight : 0 }
+    MenuDivider { visible: menu.sessions.length > 0; height: visible ? implicitHeight : 0 }
     QQC2.MenuItem { text: "Save Current Session…"; icon.name: "document-save"; onTriggered: menu.win.saveSessionAs() }
     QQC2.MenuItem { text: "Manage Sessions…"; icon.name: "configure"; onTriggered: menu.win.manageSessions() }
 }

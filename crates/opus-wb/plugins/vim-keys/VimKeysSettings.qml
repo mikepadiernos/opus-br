@@ -265,7 +265,7 @@ ColumnLayout {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 3
-                radius: Kirigami.Units.cornerRadius
+                radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
                 color: Kirigami.Theme.alternateBackgroundColor
                 border.width: grab.activeFocus ? 2 : 1
                 border.color: grab.activeFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.2)

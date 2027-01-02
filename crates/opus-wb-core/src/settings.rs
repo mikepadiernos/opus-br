@@ -37,6 +37,11 @@ pub fn defaults() -> Map<String, Value> {
         "appearance.showMenuBar": false,
         // The sidebar and docked developer tools slide in and out; off, they are there or gone at once.
         "appearance.panelAnimations": true,
+        // No lines, outlines, borders or dividers in opus-wb's windows (WindowLook).
+        "appearance.hideLines": false,
+        // How round the corners opus-wb draws are, in percent of their own radius: 0
+        // square, up to 300 (corners.rs; WindowLook.cornerScale).
+        "appearance.cornerRoundness": 100,
         // A crashed tab and a page that could not be loaded show a start-up screen of the
         // 1990s with what is known of it and a prompt (PostScreen.qml); off, the plain
         // message and the engine's own error page.
@@ -94,8 +99,9 @@ pub fn defaults() -> Map<String, Value> {
         "browsing.formFill": true,
         // Firefox: browser.tabs.min_inactive_duration_before_unload (10 min).
         "tabs.fillWidth": false,
-        // Horizontal tabs drawn by the application style (Breeze, Oxygen, …) instead of opus-wb.
-        "tabs.styleDrawn": false,
+        // How tabs look: "own" (opus-wb's) | "application" (horizontal ones drawn by the
+        // application style: Breeze, Oxygen, …) | "starkly" (flat, as Plasma Terminal's).
+        "tabs.style": "own",
         // Links open as children of their tab, in vertical tab lists.
         "tabs.tree": false,
         // Vertical tab lists show icons only, and the whole list while the pointer is on them.
@@ -240,9 +246,11 @@ pub fn defaults() -> Map<String, Value> {
         // download has failed. (Not in Settings.)
         "downloads.autoRetryDelays": [2, 5, 15, 30, 60],
         "downloads.notificationTimeout": 0,    // seconds a notification stays; 0 = the desktop's default
-        "downloads.external": false,           // hand downloads to another program (external.rs)
-        "downloads.externalProgram": "",
-        "downloads.externalArguments": "%d",   // %d the address, %f the file's name
+        // Hand downloads to another program (external.rs): opus-fm's Downloads window,
+        // and opus-wb's own while it isn't installed (external::opus_fm_missing).
+        "downloads.external": true,
+        "downloads.externalProgram": crate::external::OPUS_FM,
+        "downloads.externalArguments": "--downloads %d", // %d the address, %f the file's name
         // Content blocking
         "adblock.enabled": true,
         "adblock.subscriptions": [
@@ -276,6 +284,23 @@ const RENAMED: &[(&str, &str)] = &[("appearance.tabPosition", "tabs.position")];
 
 /// Settings whose meaning moved elsewhere.
 const UBLOCK_LISTS_KNOWN: &str = "adblock.ublockLists";
+/// (Under "downloads.external", so a settings file neither takes nor brings it: backup.rs.)
+const OPUS_FM_DEFAULT_KNOWN: &str = "downloads.externalOpusFmKnown";
+
+/// opus-fm became the download manager by default, turned on (2026-12-30). A profile
+/// that chose a program of its own before keeps what the defaults were then: off
+/// unless it was turned on, and the address alone as the arguments. (Once: what's
+/// stored from then on is measured against the new defaults.)
+fn keep_chosen_download_manager(stored: &mut Map<String, Value>) {
+    if stored.contains_key(OPUS_FM_DEFAULT_KNOWN) {
+        return;
+    }
+    if stored.contains_key("downloads.externalProgram") {
+        stored.entry("downloads.external").or_insert(Value::Bool(false));
+        stored.entry("downloads.externalArguments").or_insert(Value::String("%d".into()));
+    }
+    stored.insert(OPUS_FM_DEFAULT_KNOWN.into(), Value::Bool(true));
+}
 
 fn migrate(values: &mut Map<String, Value>) {
     // "Open links in background tabs" was the opposite of "Switch to tabs
@@ -284,6 +309,10 @@ fn migrate(values: &mut Map<String, Value>) {
         if !background {
             values.insert("tabs.switchToNewTabFromLink".into(), Value::Bool(true));
         }
+    }
+    // "Let the application style draw tabs" became one of the tab styles.
+    if values.remove("tabs.styleDrawn") == Some(Value::Bool(true)) {
+        values.insert("tabs.style".into(), "application".into());
     }
     // Picture-in-picture and reader view became plugins: their actions have new names.
     if let Some(Value::Object(keys)) = values.get_mut("shortcuts") {
@@ -357,13 +386,16 @@ impl Settings {
         // session (after --factory, the session is still there). It's written
         // down at once, so quitting halfway brings the page back next time.
         let new = !path.exists() && !path.with_file_name("session.json").exists();
+        let mut stored = Map::new();
         if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&text) {
-                for (k, v) in stored {
-                    values.insert(RENAMED.iter().find(|(old, _)| *old == k).map_or(k, |(_, new)| (*new).to_owned()), v);
+            if let Ok(Value::Object(file)) = serde_json::from_str::<Value>(&text) {
+                for (k, v) in file {
+                    stored.insert(RENAMED.iter().find(|(old, _)| *old == k).map_or(k, |(_, new)| (*new).to_owned()), v);
                 }
             }
         }
+        keep_chosen_download_manager(&mut stored);
+        values.extend(stored);
         migrate(&mut values);
         let s = Self { path, values };
         if new {
@@ -559,6 +591,36 @@ mod tests {
     }
 
     #[test]
+    fn opus_fm_is_the_download_manager_unless_another_was_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let fresh = Settings::load(dir.path().join("new.json"));
+        assert!(fresh.get_bool("downloads.external"));
+        assert_eq!(fresh.get_str("downloads.externalProgram"), "opus-fm");
+        assert_eq!(fresh.get_str("downloads.externalArguments"), "--downloads %d");
+        // A profile that never chose a program gets opus-fm, even with the setting left on.
+        let p = dir.path().join("none.json");
+        std::fs::write(&p, r#"{"downloads.external": true}"#).unwrap();
+        assert_eq!(Settings::load(p).get_str("downloads.externalProgram"), "opus-fm");
+        // One that chose its own keeps what the defaults were: off, and the address alone.
+        let p = dir.path().join("kget.json");
+        std::fs::write(&p, r#"{"downloads.externalProgram": "kget"}"#).unwrap();
+        let mut s = Settings::load(p.clone());
+        assert!(!s.get_bool("downloads.external"));
+        assert_eq!(s.get_str("downloads.externalArguments"), "%d");
+        // Turned on afterwards (now the default, so not written down), it stays on.
+        s.set("downloads.external", true.into()).unwrap();
+        let s = Settings::load(p.clone());
+        assert!(s.get_bool("downloads.external"));
+        assert_eq!(s.get_str("downloads.externalProgram"), "kget");
+        assert_eq!(s.get_str("downloads.externalArguments"), "%d");
+        // And one turned on with its own arguments keeps all of it.
+        std::fs::write(&p, r#"{"downloads.external": true, "downloads.externalProgram": "uget-gtk", "downloads.externalArguments": "--quiet %d"}"#).unwrap();
+        let s = Settings::load(p);
+        assert!(s.get_bool("downloads.external"));
+        assert_eq!(s.get_str("downloads.externalArguments"), "--quiet %d");
+    }
+
+    #[test]
     fn renamed_settings_carry_over() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("settings.json");
@@ -571,6 +633,19 @@ mod tests {
     }
 
     #[test]
+    fn style_drawn_tabs_become_a_tab_style() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        assert_eq!(Settings::load(p.clone()).get_str("tabs.style"), "own");
+        for (stored, style) in [("true", "application"), ("false", "own")] {
+            std::fs::write(&p, format!(r#"{{"tabs.styleDrawn": {stored}}}"#)).unwrap();
+            let s = Settings::load(p.clone());
+            assert_eq!(s.get_str("tabs.style"), style);
+            assert_eq!(s.get("tabs.styleDrawn"), Value::Null);
+        }
+    }
+
+    #[test]
     fn roundtrip_only_changed() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("s.json");
@@ -578,10 +653,11 @@ mod tests {
         assert_eq!(s.get_str("general.searchEngine"), "Startpage");
         s.set("general.searchEngine", "Wikipedia".into()).unwrap();
         let stored: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        // (And that this new profile hasn't been through its welcome page.)
+        // (And that this new profile hasn't been through its welcome page, and starts with
+        // opus-fm as its download manager.)
         let mut keys: Vec<_> = stored.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["general.searchEngine", "general.welcome"]);
+        assert_eq!(keys, ["downloads.externalOpusFmKnown", "general.searchEngine", "general.welcome"]);
         assert_eq!(Settings::load(p).get_str("general.searchEngine"), "Wikipedia");
     }
 

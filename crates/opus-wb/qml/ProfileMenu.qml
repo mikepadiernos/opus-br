@@ -30,6 +30,6 @@ QQC2.Menu {
         onObjectAdded: (i, o) => menu.insertItem(i, o)
         onObjectRemoved: (i, o) => menu.removeItem(o)
     }
-    QQC2.MenuSeparator {}
+    MenuDivider {}
     QQC2.MenuItem { text: "Manage Profiles…"; icon.name: "configure"; onTriggered: Browser.manageProfiles() }
 }

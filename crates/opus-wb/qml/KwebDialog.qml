@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import io.github.mikepadiernos.opuswb
 
 // A message or a question of a page that kweb shows (KwebView.dialogRequested): `alert`,
 // `confirm` and `prompt`, and whether to leave a page that asks first (`beforeunload`). The page's script stands still until it is answered, so this lies
@@ -75,8 +76,8 @@ FocusScope {
         width: Math.min(root.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 26)
         height: Math.min(root.height - Kirigami.Units.largeSpacing * 2, content.implicitHeight + Kirigami.Units.largeSpacing * 2)
         color: Kirigami.Theme.backgroundColor
-        radius: Kirigami.Units.cornerRadius
-        border.width: 1
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
         shadow.size: Kirigami.Units.gridUnit
         shadow.color: Qt.rgba(0, 0, 0, 0.35)

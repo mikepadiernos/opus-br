@@ -175,7 +175,7 @@ RowLayout {
                 }
             }
             ManageButton { text: "Manage Plugins"; onManage: root.win.app.showPreferences("extensions") }
-            Kirigami.Separator { visible: panel.extensionsOn; Layout.fillWidth: true; Layout.topMargin: Kirigami.Units.smallSpacing }
+            Divider { visible: panel.extensionsOn; Layout.fillWidth: true; Layout.topMargin: Kirigami.Units.smallSpacing }
             SectionTitle { visible: panel.extensionsOn; text: "Extensions" }
             QQC2.Label {
                 visible: panel.extensionsOn && panel.exts.length === 0
@@ -330,7 +330,7 @@ RowLayout {
         anchors { right: parent.right; bottom: parent.bottom; rightMargin: 1; bottomMargin: 1 }
         height: badgeLabel.implicitHeight + 1
         width: Math.max(height, badgeLabel.implicitWidth + 4)
-        radius: 3
+        radius: 3 * WindowLook.cornerScale
         color: action && action.badgeBg || "#d92626"
         QQC2.Label {
             id: badgeLabel

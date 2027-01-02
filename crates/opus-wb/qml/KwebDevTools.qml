@@ -286,8 +286,9 @@ FocusScope {
                 y: boxTop - height - 4 >= 0 ? boxTop - height - 4 : boxBottom + height + 4 <= over.height ? boxBottom + 4 : Math.max(2, Math.min(over.height - height - 2, boxTop + 4))
                 width: tipText.implicitWidth + Kirigami.Units.smallSpacing * 2
                 height: tipText.implicitHeight + Kirigami.Units.smallSpacing
-                radius: 3
+                radius: 3 * WindowLook.cornerScale
                 color: Kirigami.Theme.backgroundColor
+                border.width: WindowLook.linesHidden ? 0 : 1
                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.3)
                 Text {
                     id: tipText
@@ -387,7 +388,7 @@ FocusScope {
             checked: tools.rulers
             onTriggered: { tools.setGuide("rulers", !tools.rulers); checked = Qt.binding(() => tools.rulers) }
         }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.Menu {
             title: "Columns"
             Repeater {
@@ -401,7 +402,7 @@ FocusScope {
                     onTriggered: { tools.setGuide("columns", modelData.id); checked = Qt.binding(() => on) }
                 }
             }
-            QQC2.MenuSeparator {}
+            MenuDivider {}
             QQC2.MenuItem { text: "Set Custom Columns…"; onTriggered: customDialog.open() }
         }
         QQC2.Menu {
@@ -446,7 +447,7 @@ FocusScope {
                 }
             }
         }
-        QQC2.MenuSeparator {}
+        MenuDivider {}
         QQC2.MenuItem {
             text: tools.anyGuides ? "Clear Guides (" + (tools.guidesAcross.length + tools.guidesUpright.length) + ")" : "Clear Guides"
             enabled: tools.anyGuides
@@ -628,7 +629,7 @@ FocusScope {
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
-                Kirigami.Separator { Layout.fillHeight: true; Layout.topMargin: Kirigami.Units.smallSpacing; Layout.bottomMargin: Kirigami.Units.smallSpacing }
+                Divider { Layout.fillHeight: true; Layout.topMargin: Kirigami.Units.smallSpacing; Layout.bottomMargin: Kirigami.Units.smallSpacing }
                 Repeater {
                     model: bar.parts
                     delegate: OpusWbToolButton {

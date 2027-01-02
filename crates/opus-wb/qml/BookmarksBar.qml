@@ -6,7 +6,7 @@ import io.github.mikepadiernos.opuswb
 
 // Falkon's BookmarksToolbar: the "Bookmarks Toolbar" folder as buttons,
 // sub-folders as menus.
-QQC2.ToolBar {
+OpusWbToolBar {
     id: bar
     property var win
     PrivateColors { target: bar; active: win.purple; palette: win.purpleColors.chrome }
@@ -51,7 +51,7 @@ QQC2.ToolBar {
         }
     }
 
-    Component { id: sepComp; Kirigami.Separator { height: Kirigami.Units.gridUnit; width: 1 } }
+    Component { id: sepComp; Divider { height: Kirigami.Units.gridUnit; width: 1 } }
     Component {
         id: urlComp
         OpusWbToolButton {

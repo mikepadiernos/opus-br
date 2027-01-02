@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import io.github.mikepadiernos.opuswb
 import "plaintext.js" as PlainText
+import "rowink.js" as RowInk
 
 // One tab in the tab strip (horizontal or vertical, see TabStrip.qml). Supports drag-to-reorder, middle-click close,
 // pinning, audio indicator and a context menu (Falkon's TabContextMenu).
@@ -41,6 +42,7 @@ Item {
     // Selected with Ctrl/Shift+click (BrowserWindow.selectedTabs).
     readonly property bool selected: browser.selectedTabs.includes(tabId)
     readonly property bool hovered: hover.hovered
+    function asColor(c) { return Qt.rgba(c.r, c.g, c.b, 1) }
 
     // Tab groups: the group, whether this is its first tab (showing the
     // group's chip, its tree header, or the group itself when collapsed).
@@ -56,6 +58,8 @@ Item {
     // group's tabs indented under it.
     readonly property real groupTabWidth: groupFirst && !vertical ? Kirigami.Units.gridUnit * 8 : 0
     readonly property real headerHeight: groupFirst && vertical ? Kirigami.Units.gridUnit * 1.8 : 0
+    // A row in a vertical list; flat ones are as high as the horizontal bar.
+    readonly property real rowHeight: Kirigami.Units.gridUnit * (browser.flatTabs ? 2.2 : 2)
     readonly property real indent: groupInfo && vertical && !iconOnly ? Kirigami.Units.gridUnit * 1.4 : 0
 
     // The camera or microphone in use, or else its sound.
@@ -75,12 +79,12 @@ Item {
     visible: inStrip && !hiddenTab
 
     width: !inStrip || hiddenTab ? 0 : vertical ? tabList.itemWidth : collapsedTab ? groupTabWidth : pinned ? Kirigami.Units.gridUnit * 2.4 : tabList.normalWidth + groupTabWidth
-    height: !inStrip || hiddenTab ? 0 : vertical ? (collapsedTab ? headerHeight : Kirigami.Units.gridUnit * 2 + headerHeight) : tabList.height
+    height: !inStrip || hiddenTab ? 0 : vertical ? (collapsedTab ? headerHeight : rowHeight + headerHeight) : tabList.height
     z: dragHandler.active ? 10 : 0
 
     // The tab's face: its slot, after the group's chip or header.
     readonly property real treeIndent: iconOnly ? 0 : shownDepth * treeStep
-    readonly property rect face: vertical ? Qt.rect(indent + treeIndent, headerHeight, width - indent - treeIndent, Kirigami.Units.gridUnit * 2) : Qt.rect(groupTabWidth, 0, width - groupTabWidth, height)
+    readonly property rect face: vertical ? Qt.rect(indent + treeIndent, headerHeight, width - indent - treeIndent, rowHeight) : Qt.rect(groupTabWidth, 0, width - groupTabWidth, height)
 
     function toggleGroup() { browser.setGroupCollapsed(group, !groupCollapsed) }
 
@@ -91,7 +95,7 @@ Item {
         x: 1; y: 1
         width: root.groupTabWidth - 2
         height: parent.height - 2
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: groupTabHover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.04) : "transparent"
         RowLayout {
             anchors.fill: parent
@@ -123,7 +127,7 @@ Item {
         visible: root.groupFirst && root.vertical
         width: parent.width
         height: root.headerHeight
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: Kirigami.Units.cornerRadius; visible: headerHover.hovered; color: Qt.lighter(Kirigami.Theme.backgroundColor, 1.06) }
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale; visible: headerHover.hovered; color: Qt.lighter(Kirigami.Theme.backgroundColor, 1.06) }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: Kirigami.Units.smallSpacing * (root.iconOnly ? 2 : 1)
@@ -159,7 +163,7 @@ Item {
             width: 1
             height: root.height - root.headerHeight
             color: Kirigami.Theme.textColor
-            opacity: 0.2
+            opacity: WindowLook.linesHidden ? 0 : 0.2
         }
     }
 
@@ -171,7 +175,7 @@ Item {
         x: slotX + 1; y: root.face.y + 1
         width: root.face.x + root.face.width - slotX - 2; height: root.face.height - 2
         visible: dragHandler.active
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Qt.alpha(Kirigami.Theme.highlightColor, 0.12)
         border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.5)
     }
@@ -199,28 +203,38 @@ Item {
         shadow.yOffset: lifted ? 2 : 0
         shadow.color: Qt.rgba(0, 0, 0, 0.35)
         Behavior on shadow.size { NumberAnimation { duration: Kirigami.Units.shortDuration } }
-        radius: Kirigami.Units.cornerRadius
+        radius: flat ? 0 : Kirigami.Units.cornerRadius * WindowLook.cornerScale
         // The current tab merges into the toolbar/page next to the strip:
         // square corners on that side, so its side borders reach the edge.
-        readonly property bool merged: root.current && !root.vertical && !lifted && !styled
-        // The application style draws its shape instead ("tabs.styleDrawn",
+        readonly property bool merged: root.current && !root.vertical && !lifted && !styled && !flat
+        // The application style draws its shape instead ("tabs.style",
         // horizontal strips; lifted for a drag, it's opus-wb's own again).
         readonly property bool styled: !lifted && styleLoader.status === Loader.Ready
+        // Flat: a fill from edge to edge, with no corners, outline or marker.
+        readonly property bool flat: root.browser.flatTabs
+        readonly property color flatFill: root.asColor(RowInk.flatTab(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, lifted || root.current, hover.hovered))
+        // Whether that fill is shown: the other tabs selected with it show their selection.
+        readonly property bool flatFilled: flat && (lifted || root.current || !root.selected)
+        // The colour of the title and icons.
+        readonly property color ink: flatFilled && (root.current || hover.hovered || !root.browser.privateMode) ? root.asColor(RowInk.flatInk(flatFill)) : Kirigami.Theme.textColor
+        // Without lines, a tint marks the current tab in place of its marker.
+        readonly property bool tinted: root.current && !styled && !flat && WindowLook.linesHidden
         corners.topLeftRadius: merged && root.placement === "bottom" ? 0 : -1
         corners.topRightRadius: merged && root.placement === "bottom" ? 0 : -1
         corners.bottomLeftRadius: merged && root.placement !== "bottom" ? 0 : -1
         corners.bottomRightRadius: merged && root.placement !== "bottom" ? 0 : -1
         color: styled && !root.selected ? "transparent"
-             : lifted || root.current ? Kirigami.Theme.backgroundColor
+             : flatFilled ? (lifted || root.current || hover.hovered ? flatFill : "transparent")
+             : lifted || root.current ? (tinted ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, root.activePane ? 0.25 : 0.12) : Kirigami.Theme.backgroundColor)
              : root.selected ? Qt.alpha(Kirigami.Theme.highlightColor, hover.hovered ? 0.36 : 0.28)
              : hover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.04) : "transparent"
-        border.width: styled ? 0 : 1
+        border.width: styled || flat || WindowLook.linesHidden ? 0 : 1
         border.color: root.selected ? Qt.alpha(Kirigami.Theme.highlightColor, 0.7)
                     : lifted || root.current ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.15) : "transparent"
         // ...and has no border line on that edge (only between its side
         // borders); it is marked on the opposite edge.
         Rectangle {
-            visible: bg.merged
+            visible: bg.merged && !WindowLook.linesHidden
             anchors { left: parent.left; right: parent.right; leftMargin: parent.border.width; rightMargin: parent.border.width }
             anchors.top: root.placement === "bottom" ? parent.top : undefined
             anchors.bottom: root.placement === "bottom" ? undefined : parent.bottom
@@ -239,7 +253,7 @@ Item {
         // The current tab's marker; container tabs always show theirs, in
         // the container's colour. (A style marks the current tab its own way.)
         Rectangle {
-            visible: (root.current && !bg.styled) || !!root.containerInfo
+            visible: (root.current && !bg.styled && !bg.flat && !bg.tinted) || !!root.containerInfo
             // (Softer for the current tab of the pane that isn't active.)
             opacity: root.current && root.activePane ? 1 : 0.5
             // (A list on the right marks the side facing the page.)
@@ -247,7 +261,7 @@ Item {
             y: root.vertical ? 0 : root.placement === "bottom" ? parent.height - 2 : 0
             width: root.vertical ? 3 : parent.width
             height: root.vertical ? parent.height : 2
-            radius: 1
+            radius: 1 * WindowLook.cornerScale
             color: root.containerInfo ? root.containerInfo.color : Kirigami.Theme.highlightColor
         }
 
@@ -263,13 +277,17 @@ Item {
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: Kirigami.Units.smallSpacing * 2
-            anchors.rightMargin: Kirigami.Units.smallSpacing * (root.iconOnly ? 2 : 1)
-            spacing: Kirigami.Units.smallSpacing
+            anchors.rightMargin: Kirigami.Units.smallSpacing * (root.iconOnly || bg.flat ? 2 : 1)
+            spacing: Kirigami.Units.smallSpacing * (bg.flat ? 2 : 1)
+            // Flat tabs across the window have their icon and title in the middle.
+            readonly property bool centred: bg.flat && !root.vertical && !root.pinned
+            Item { visible: parent.centred; Layout.fillWidth: true }
             // Tree-style tabs: collapse or expand what is under the tab.
             Kirigami.Icon {
                 visible: root.treeCount > 0 && !root.iconOnly
                 source: root.treeCollapsed ? "arrow-right" : "arrow-down"
-                opacity: twistyHover.hovered ? 1 : 0.7
+                color: bg.ink
+                opacity: twistyHover.hovered ? 1 : bg.flat ? 0.8 : 0.7
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Layout.preferredWidth
                 Accessible.role: Accessible.Button
@@ -291,20 +309,26 @@ Item {
                     // Unloaded tabs are drawn faded.
                     opacity: root.unloaded && !root.current ? 0.5 : 1
                     source: root.icon
+                    ink: bg.ink
                 }
             }
             QQC2.Label {
                 visible: !root.pinned && !root.iconOnly
                 Layout.fillWidth: true
+                // (No wider than its text, for the room beside it to be shared.)
+                Layout.maximumWidth: parent.centred ? Math.ceil(implicitWidth) : Number.POSITIVE_INFINITY
+                Layout.preferredWidth: parent.centred ? Math.ceil(implicitWidth) : -1
                 text: root.title
+                color: bg.ink
                 // A page's title is its own text: never markup.
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 opacity: root.current ? 1 : root.unloaded ? 0.55 : 0.8
                 font.italic: root.unloaded && !root.current
             }
+            Item { visible: parent.centred; Layout.fillWidth: true }
             // How many tabs a collapsed tree holds.
-            QQC2.Label { visible: root.treeCollapsed && root.treeCount > 0 && !root.iconOnly; text: root.treeCount; opacity: 0.6; font: Kirigami.Theme.smallFont }
+            QQC2.Label { visible: root.treeCollapsed && root.treeCount > 0 && !root.iconOnly; text: root.treeCount; color: bg.ink; opacity: bg.flat ? 0.8 : 0.6; font: Kirigami.Theme.smallFont }
             Kirigami.Icon {
                 visible: root.capturing !== "" && !root.iconOnly
                 source: root.stateIcon
@@ -317,17 +341,19 @@ Item {
             OpusWbToolButton {
                 visible: (root.audible || root.muted) && !root.iconOnly
                 icon.name: root.muted ? "audio-volume-muted" : "audio-volume-high"
+                iconTint: bg.ink
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing * 2
                 Layout.preferredHeight: Layout.preferredWidth
                 padding: 0
                 onClicked: { const t = root.browser.tabById(root.tabId); t.view.audioMuted = !t.view.audioMuted }
             }
             CloseButton {
-                visible: !root.pinned && !root.iconOnly && (hover.hovered || root.current)
+                visible: !root.pinned && !root.iconOnly && (hover.hovered || root.current || bg.flat)
                 text: "Close Tab"
+                ink: bg.ink
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                Layout.rightMargin: Kirigami.Units.smallSpacing / 2
+                Layout.rightMargin: bg.flat ? 0 : Kirigami.Units.smallSpacing / 2
                 onClicked: root.browser.closeTab(root.index)
             }
         }
@@ -339,7 +365,7 @@ Item {
             height: width
             source: root.stateIcon
             isMask: true
-            color: root.capturing !== "" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+            color: root.capturing !== "" ? Kirigami.Theme.negativeTextColor : bg.ink
         }
     }
 
@@ -510,7 +536,7 @@ Item {
             }
             function inGroup() { return targets.some(id => root.browser.groupOf(id) !== "") }
             QQC2.MenuItem { text: "New Tab"; icon.name: "list-add"; onTriggered: root.browser.openTab(root.browser.app.newTabUrl(), {index: root.index + 1}) }
-            QQC2.MenuSeparator {}
+            MenuDivider {}
             QQC2.MenuItem { text: "Reload Tab"; icon.name: "view-refresh"; onTriggered: root.browser.tabById(root.tabId).view.reload() }
             QQC2.MenuItem { id: duplicateItem; text: "Duplicate Tab"; icon.name: "tab-duplicate"; onTriggered: { const t = root.browser.tabById(root.tabId); root.browser.openTab(t.url, {container: t.container, index: root.index + 1}) } }
             // Split view: the tab to the other pane (starting split view).
@@ -521,7 +547,7 @@ Item {
                 onTriggered: root.browser.moveTabsToOtherPane(menu.targets)
             }
             // Tab groups.
-            QQC2.MenuSeparator {}
+            MenuDivider {}
             QQC2.MenuItem {
                 id: newGroupItem
                 visible: !root.pinned && (menu.n > 1 || !root.group)
@@ -613,13 +639,13 @@ Item {
             }
             QQC2.MenuItem { text: "Bookmark Tab…"; icon.name: "bookmark-new"; onTriggered: { const t = root.browser.tabById(root.tabId); Browser.addBookmark(t.url, t.title, ""); root.browser.toast("Bookmarked " + t.title, "bookmarks") } }
             QQC2.MenuItem { text: "Bookmark All Tabs"; icon.name: "bookmarks"; onTriggered: root.browser.bookmarkAllTabs() }
-            QQC2.MenuSeparator {}
+            MenuDivider {}
             QQC2.MenuItem { text: "Close Other Tabs"; onTriggered: root.browser.closeOtherTabs(root.index) }
             QQC2.MenuItem { text: "Close Tabs to the Right"; onTriggered: root.browser.closeTabsToRight(root.index) }
             QQC2.MenuItem { text: "Reopen Closed Tab"; icon.name: "edit-undo"; onTriggered: root.browser.reopenClosedTab(0) }
-            QQC2.MenuSeparator {}
+            MenuDivider {}
             QQC2.MenuItem { text: "Close " + menu.tabsWord; icon.name: "tab-close"; onTriggered: root.browser.closeTabs(menu.targets) }
-            QQC2.MenuSeparator {}
+            MenuDivider {}
             TabBarMenu { browser: root.browser }
         }
     }

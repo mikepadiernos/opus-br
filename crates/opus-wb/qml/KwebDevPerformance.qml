@@ -111,8 +111,9 @@ FocusScope {
         Layout.fillHeight: true
         Layout.preferredWidth: Kirigami.Units.gridUnit * 14
         implicitHeight: column.implicitHeight + Kirigami.Units.largeSpacing * 2
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Kirigami.Theme.alternateBackgroundColor
+        border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
         ColumnLayout {
             id: column
@@ -262,7 +263,7 @@ FocusScope {
             Kirigami.FormLayout {
                 visible: !!perf.now
                 Layout.fillWidth: true
-                Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "This page" }
+                Divider { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "This page" }
                 QQC2.Label {
                     Kirigami.FormData.label: "Elements:"
                     text: perf.now ? Perf.count(perf.now.nodes) : ""
@@ -281,7 +282,7 @@ FocusScope {
                     Kirigami.FormData.label: "Its site's process:"
                     text: perf.now ? Perf.bytes(perf.now.siteKb * 1024) + " of memory, all of the site's pages" : ""
                 }
-                Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "opus-wb in all" }
+                Divider { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "opus-wb in all" }
                 QQC2.Label {
                     Kirigami.FormData.label: "Processor:"
                     text: perf.rateNow ? Perf.percent(perf.rateNow.opus_wb) + " of one core (" + (perf.now ? perf.now.cores : 1) + " cores)" : "–"

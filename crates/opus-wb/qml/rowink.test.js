@@ -24,6 +24,8 @@ const dark = {
   highlightColor: rgb(61, 174, 233), highlightedTextColor: rgb(252, 252, 252),
 };
 
+const FLAT = new Function(fs.readFileSync(__dirname + '/rowink.js', 'utf8').replace('.pragma library', '') + '\nreturn {flatTab, flatInk, contrast};')();
+
 test('contrast is 21 for black on white and 1 for a colour on itself', () => {
   assert.ok(Math.abs(R.contrast(rgb(0, 0, 0), rgb(255, 255, 255)) - 21) < 0.01);
   assert.ok(Math.abs(R.contrast(hello.linkColor, hello.linkColor) - 1) < 1e-9);
@@ -86,4 +88,21 @@ test('graphics need less contrast than text', () => {
   assert.ok(R.contrast(grey, hello.backgroundColor) >= 3 && R.contrast(grey, hello.backgroundColor) < 4.5);
   same(R.pressedInk(hello, grey, hello.backgroundColor), grey);
   same(R.ink(grey, hello.backgroundColor, [hello.textColor]), hello.textColor);
+});
+
+test('flat tabs: dark, with a darkened accent on the current and the hovered one', () => {
+  const hex = (h) => ({ r: parseInt(h.slice(1, 3), 16) / 255, g: parseInt(h.slice(3, 5), 16) / 255, b: parseInt(h.slice(5, 7), 16) / 255, a: 1 });
+  const level = (c) => Math.round(c.r * 255);
+  const black = hex('#000000'), gray = hex('#7e7e7e'), light = hex('#eff0f1');
+  assert.strictEqual(level(FLAT.flatTab(black, gray, true, false)), 40);
+  assert.strictEqual(level(FLAT.flatTab(black, gray, false, true)), 23);
+  assert.strictEqual(level(FLAT.flatTab(hex('#202326'), gray, false, false)), 0);
+  assert.deepStrictEqual(FLAT.flatTab(light, gray, false, false), light);
+  // An accent too dark to be seen on black is lightened first.
+  assert.ok(FLAT.flatTab(black, hex('#000040'), true, false).r > 0);
+  // Titles read on every fill.
+  for (const bg of [black, light]) for (const accent of [gray, hex('#3daee9'), hex('#ffff00'), hex('#000040')]) for (const [on, over] of [[true, false], [false, true], [false, false]]) {
+    const fill = FLAT.flatTab(bg, accent, on, over);
+    assert.ok(FLAT.contrast(FLAT.flatInk(fill), fill) >= 4.5);
+  }
 });
