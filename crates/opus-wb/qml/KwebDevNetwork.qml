@@ -602,7 +602,7 @@ FocusScope {
                 width: Math.max(modelData.key === "queued" ? 1 : 2, (modelData.to - modelData.from) / net.span * bars.width)
                 y: modelData.key === "queued" ? bars.height / 2 - 1 : 3
                 height: modelData.key === "queued" ? 2 : bars.height - 6
-                radius: modelData.key === "queued" ? 0 : 1
+                radius: (modelData.key === "queued" ? 0 : 1) * WindowLook.cornerScale
                 color: net.stepColors[modelData.key]
             }
         }
@@ -1405,7 +1405,7 @@ FocusScope {
                                         Rectangle {
                                             x: stepRow.modelData.from / timing.whole * parent.width
                                             width: Math.max(2, (stepRow.modelData.to - stepRow.modelData.from) / timing.whole * parent.width)
-                                            y: 3; height: parent.height - 6; radius: 1
+                                            y: 3; height: parent.height - 6; radius: 1 * WindowLook.cornerScale
                                             color: net.stepColors[stepRow.modelData.key]
                                         }
                                     }

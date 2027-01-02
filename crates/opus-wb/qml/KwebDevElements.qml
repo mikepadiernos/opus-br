@@ -735,7 +735,7 @@ FocusScope {
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.textColor
                 HoverHandler { id: sideHover; cursorShape: Qt.IBeamCursor }
-                Rectangle { anchors.fill: parent; anchors.margins: -2; z: -1; color: sideHover.hovered ? Qt.alpha(Kirigami.Theme.highlightColor, 0.25) : "transparent"; radius: 2 }
+                Rectangle { anchors.fill: parent; anchors.margins: -2; z: -1; color: sideHover.hovered ? Qt.alpha(Kirigami.Theme.highlightColor, 0.25) : "transparent"; radius: 2 * WindowLook.cornerScale }
                 TapHandler { onTapped: ring.editing = side.index }
             }
         }
@@ -983,7 +983,7 @@ FocusScope {
                                     height: rowText.height + 2
                                     color: el.dev.codeBackground
                                     border.color: Kirigami.Theme.highlightColor
-                                    radius: 3
+                                    radius: 3 * WindowLook.cornerScale
                                 }
                                 Component.onCompleted: {
                                     forceActiveFocus()
@@ -1139,7 +1139,7 @@ FocusScope {
                                 anchors.verticalCenter: nameText.verticalCenter
                                 width: Math.round(treeMetrics.height * 0.7)
                                 height: width
-                                radius: 2
+                                radius: 2 * WindowLook.cornerScale
                                 color: "transparent"
                                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.4)
                                 Text { anchors.centerIn: parent; visible: decl.kind === "decl" && decl.modelData.on; text: "✓"; font.pixelSize: parent.height; color: Kirigami.Theme.textColor }

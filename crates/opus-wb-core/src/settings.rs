@@ -39,6 +39,9 @@ pub fn defaults() -> Map<String, Value> {
         "appearance.panelAnimations": true,
         // No lines, outlines, borders or dividers in opus-wb's windows (WindowLook).
         "appearance.hideLines": false,
+        // How round the corners opus-wb draws are, in percent of their own radius: 0
+        // square, up to 300 (corners.rs; WindowLook.cornerScale).
+        "appearance.cornerRoundness": 100,
         // A crashed tab and a page that could not be loaded show a start-up screen of the
         // 1990s with what is known of it and a prompt (PostScreen.qml); off, the plain
         // message and the engine's own error page.

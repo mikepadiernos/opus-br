@@ -78,6 +78,15 @@ Its `starkly` value makes tabs in every place flat, with the amounts of accent t
 When Qt can't load the style the desktop names (`kdeglobals`' `widgetStyle`), as it isn't installed, it quietly draws with Breeze; Settings → Tabs says so under the setting
 (`cpp/desktopstyle.cpp`, the QML singleton `DesktopStyle`).
 
+The look settings reach every window through the QML singleton `WindowLook` (`cpp/windowlook.h`),
+which `Main.qml` keeps up to date: `linesHidden` (`appearance.hideLines`, see `Divider.qml`) and
+`cornerScale` (`appearance.cornerRoundness` / 100). A corner `opus-wb` rounds is
+`radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale` (or a number of pixels times
+`WindowLook.cornerScale`); a round shape, as `width / 2`, is not a corner and isn't scaled. The
+`opus:` pages get theirs from `ffi::serve`, which scales the `border-radius` of their style
+sheets (`opus_wb_core::corners`), and kweb's start page, which doesn't go through it, from
+`startpage::render_for_kweb`; a circle there is `50%`, which stays.
+
 A tab's drag is `TabButton.qml`'s `dragHandler`. Along its strip it reorders the tab. In split view,
 over the other pane's strip or page, it moves the tab there (`BrowserWindow.paneDropAt`, `dragToPane`).
 Away from the tab bar, or outside the window, it gives the tab a window of its own (`tabTearAt`,

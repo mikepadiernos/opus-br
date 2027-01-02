@@ -76,7 +76,7 @@ FocusScope {
         width: Math.min(root.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 26)
         height: Math.min(root.height - Kirigami.Units.largeSpacing * 2, content.implicitHeight + Kirigami.Units.largeSpacing * 2)
         color: Kirigami.Theme.backgroundColor
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
         shadow.size: Kirigami.Units.gridUnit

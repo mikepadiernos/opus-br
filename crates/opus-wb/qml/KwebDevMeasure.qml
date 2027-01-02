@@ -199,6 +199,7 @@ Item {
     onSecondChanged: sheet.requestPaint()
     onShootingChanged: sheet.requestPaint()
     onInkChanged: sheet.requestPaint()
+    Connections { target: WindowLook; function onCornerScaleChanged() { sheet.requestPaint() } }
 
     Canvas {
         id: sheet
@@ -217,7 +218,7 @@ Item {
                 const lx = Math.max(2, Math.min(width - w - 2, x - w / 2)), ly = Math.max(2, Math.min(height - h - 2, y - h / 2))
                 ctx.fillStyle = m.ink
                 ctx.beginPath()
-                ctx.roundedRect(lx, ly, w, h, 4, 4)
+                ctx.roundedRect(lx, ly, w, h, 4 * WindowLook.cornerScale, 4 * WindowLook.cornerScale)
                 ctx.fill()
                 ctx.fillStyle = "white"
                 ctx.textBaseline = "middle"

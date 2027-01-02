@@ -34,7 +34,7 @@ QQC2.TextField {
     // The application style draws the field with its outline; without lines, only the field in
     // use has one.
     readonly property Item _plainBackground: Rectangle {
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         color: Kirigami.Theme.backgroundColor
         border.width: field.activeFocus ? 1 : 0
         border.color: Kirigami.Theme.highlightColor

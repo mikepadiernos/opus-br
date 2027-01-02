@@ -12,7 +12,7 @@ Rectangle {
 
     width: buttons.implicitWidth
     height: buttons.implicitHeight
-    radius: Kirigami.Units.cornerRadius
+    radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
     color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.9)
     border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
 

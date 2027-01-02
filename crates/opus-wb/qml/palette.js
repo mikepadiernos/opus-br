@@ -114,6 +114,7 @@ const CHOICES = [
     {page: "general", text: "Default search engine"},
     {page: "appearance", text: "Show home button"},
     {page: "appearance", text: "Default zoom"},
+    {page: "appearance", text: "Corner roundness"},
     {page: "tabs", text: "Tab bar position"},
     {page: "tabs", text: "Where tabs from links open"},
     {page: "appearance", text: "Customize toolbar"},

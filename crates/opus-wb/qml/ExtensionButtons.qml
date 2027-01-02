@@ -330,7 +330,7 @@ RowLayout {
         anchors { right: parent.right; bottom: parent.bottom; rightMargin: 1; bottomMargin: 1 }
         height: badgeLabel.implicitHeight + 1
         width: Math.max(height, badgeLabel.implicitWidth + 4)
-        radius: 3
+        radius: 3 * WindowLook.cornerScale
         color: action && action.badgeBg || "#d92626"
         QQC2.Label {
             id: badgeLabel

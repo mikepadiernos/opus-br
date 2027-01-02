@@ -302,7 +302,7 @@ ColumnLayout {
         Layout.leftMargin: Kirigami.Units.smallSpacing
         Layout.rightMargin: Kirigami.Units.smallSpacing
         implicitHeight: lines.implicitHeight + Kirigami.Units.smallSpacing * 2
-        radius: 4
+        radius: 4 * WindowLook.cornerScale
         color: Qt.alpha(Kirigami.Theme.textColor, 0.04)
         border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)

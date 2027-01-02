@@ -42,7 +42,7 @@ QQC2.Popup {
 
     background: Kirigami.ShadowedRectangle {
         color: Kirigami.Theme.backgroundColor
-        radius: Kirigami.Units.cornerRadius
+        radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
         border.width: WindowLook.linesHidden ? 0 : 1
         border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.25)
         shadow.size: Kirigami.Units.gridUnit
@@ -198,7 +198,7 @@ QQC2.Popup {
                 height: list.rowHeight
                 Rectangle {
                     anchors.fill: parent
-                    radius: Kirigami.Units.cornerRadius
+                    radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
                     color: row.isSelected ? Qt.alpha(Kirigami.Theme.highlightColor, 0.3) : "transparent"
                 }
                 HoverHandler { id: rowHover }
@@ -254,7 +254,7 @@ QQC2.Popup {
                             Rectangle {
                                 visible: parent.isKey
                                 anchors.fill: parent
-                                radius: Kirigami.Units.cornerRadius
+                                radius: Kirigami.Units.cornerRadius * WindowLook.cornerScale
                                 color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
                             }
                             QQC2.Label {
