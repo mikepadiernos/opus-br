@@ -13,6 +13,14 @@ What `opus-wb` can do, how its parts behave, and what is known not to work. Most
   the tabs are `opus-wb`'s own, flat like Plasma Terminal's with Starkly, or, horizontal ones, drawn
   by the application style (Settings → Tabs → Tab style). Horizontal tabs can share the full width
   of the tab bar (Full-Width Tabs, there or by right-clicking the tab bar).
+* **Tab size and pinned tabs:** Settings → Tabs → Tab padding gives tabs the room around their
+  icon and title they have by default, Arc's sidebar's, or as many pixels across and above and
+  below as you choose; the tab bar grows or shrinks with them. Pinned tabs can be a grid of
+  tiles above a vertical list, as Arc's favourites are (Pinned tabs, or "Pinned Tabs in a Grid"
+  by right-clicking the tab bar): as many columns as fit, sharing the list's width, or one to
+  eight; drag a tile to move it. Their padding is the tabs', Arc-like, or your own, which sets
+  a pinned tab's width in a row and a tile's least width and height. Horizontal tab bars keep
+  pinned tabs in their row.
 * **No lines (optional):** Settings → Appearance → "Hide lines, outlines, borders, and dividers"
   leaves out the ones `opus-wb` draws, also between a menu's groups. The line around the field in
   use, the marks shown while dragging, the active side of a split view, and the colours of tab

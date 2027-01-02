@@ -1162,6 +1162,60 @@ ManagerWindow {
                 Check { text: "Tree-style tabs in vertical lists"; key: "tabs.tree" }
                 Hint { text: "Links open as children of their tab. Drag a tab sideways to change its level; its children move with it." }
             }
+            // ("tabs.padding", "tabs.pinned…": tablook.js, TabButton.qml, PinnedGrid.qml)
+            SectionHeader { text: "Tab Size" }
+            Form {
+                QQC2.ComboBox {
+                    Kirigami.FormData.label: "Tab padding:"
+                    model: [{k: "default", t: "Default"}, {k: "arc", t: "Arc-like"}, {k: "custom", t: "Custom"}]
+                    textRole: "t"
+                    currentIndex: Math.max(0, model.findIndex(m => m.k === w.get("tabs.padding")))
+                    onActivated: i => w.set("tabs.padding", model[i].k)
+                }
+                RowLayout {
+                    Kirigami.FormData.label: "Custom tab padding:"
+                    enabled: w.get("tabs.padding") === "custom"
+                    QQC2.SpinBox { from: 0; to: 40; editable: true; value: w.get("tabs.paddingX"); onValueModified: w.set("tabs.paddingX", value); Accessible.name: "Tab padding across, in pixels" }
+                    QQC2.Label { text: "px across" }
+                    QQC2.SpinBox { from: 0; to: 40; editable: true; value: w.get("tabs.paddingY"); onValueModified: w.set("tabs.paddingY", value); Accessible.name: "Tab padding above and below, in pixels" }
+                    QQC2.Label { text: "px above and below" }
+                }
+                Hint { text: "The room around a tab's icon and title, which makes tabs and the tab bar taller or lower. Arc-like gives them the room of Arc's sidebar." }
+            }
+            SectionHeader { text: "Pinned Tabs" }
+            Form {
+                QQC2.ComboBox {
+                    Kirigami.FormData.label: "Pinned tabs:"
+                    model: [{k: "row", t: "In a row with the other tabs"}, {k: "grid", t: "In a grid above vertical lists"}]
+                    textRole: "t"
+                    currentIndex: Math.max(0, model.findIndex(m => m.k === w.get("tabs.pinnedLayout")))
+                    onActivated: i => w.set("tabs.pinnedLayout", model[i].k)
+                }
+                QQC2.ComboBox {
+                    Kirigami.FormData.label: "Grid columns:"
+                    enabled: w.get("tabs.pinnedLayout") === "grid"
+                    model: ["As many as fit", "1", "2", "3", "4", "5", "6", "7", "8"]
+                    currentIndex: Math.max(0, Math.min(8, w.get("tabs.pinnedColumns") || 0))
+                    onActivated: i => w.set("tabs.pinnedColumns", i)
+                }
+                Hint { text: "As in Arc's sidebar, pinned tabs are tiles above the other tabs of a vertical list, sharing its width. Drag a tile to move it. Horizontal tab bars keep pinned tabs in their row." }
+                QQC2.ComboBox {
+                    Kirigami.FormData.label: "Pinned tab padding:"
+                    model: [{k: "tabs", t: "Like the tabs"}, {k: "arc", t: "Arc-like"}, {k: "custom", t: "Custom"}]
+                    textRole: "t"
+                    currentIndex: Math.max(0, model.findIndex(m => m.k === w.get("tabs.pinnedPadding")))
+                    onActivated: i => w.set("tabs.pinnedPadding", model[i].k)
+                }
+                RowLayout {
+                    Kirigami.FormData.label: "Custom pinned padding:"
+                    enabled: w.get("tabs.pinnedPadding") === "custom"
+                    QQC2.SpinBox { from: 0; to: 40; editable: true; value: w.get("tabs.pinnedPaddingX"); onValueModified: w.set("tabs.pinnedPaddingX", value); Accessible.name: "Pinned tab padding across, in pixels" }
+                    QQC2.Label { text: "px across" }
+                    QQC2.SpinBox { from: 0; to: 40; editable: true; value: w.get("tabs.pinnedPaddingY"); onValueModified: w.set("tabs.pinnedPaddingY", value); Accessible.name: "Pinned tab padding above and below, in pixels" }
+                    QQC2.Label { text: "px above and below" }
+                }
+                Hint { text: "The room around a pinned tab's icon: its width in a row, and a tile's least width and its height in the grid." }
+            }
             SectionHeader { text: "Opening" }
             Form {
                 Check { Kirigami.FormData.label: "New tabs:"; text: "Open new tabs after the current tab"; key: "tabs.newTabAfterActive" }

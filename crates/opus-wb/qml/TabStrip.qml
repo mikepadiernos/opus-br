@@ -25,13 +25,17 @@ Rectangle {
     // In use although the pointer may be elsewhere: one of its menus is open, or one of
     // its tabs is being dragged. It isn't closed then.
     readonly property bool busy: barMenu.visible || browser.groupMenuShown || !!strip.draggedTab || (!!strip.openedMenu && strip.openedMenu.visible)
+                                 || (!!pinnedTiles.item && (!!pinnedTiles.item.draggedTab || (!!pinnedTiles.item.openedMenu && pinnedTiles.item.openedMenu.visible)))
+    // Pinned tabs as a grid above a vertical list ("tabs.pinnedLayout"; PinnedGrid.qml).
+    readonly property bool pinnedGrid: vertical && browser.tabLook.grid
     // New tabs from this strip go to its pane.
     readonly property int newTabPane: pane < 0 ? browser.activePane : pane
     // Side the current tab merges into: the page below it, or above it for
     // a strip under the page.
     readonly property string placement: vertical ? position : position === "bottom" ? "bottom" : "top"
 
-    implicitHeight: vertical ? 0 : Kirigami.Units.gridUnit * 2.2
+    // ("tabs.padding": by default 2.2 grid units.)
+    implicitHeight: vertical ? 0 : browser.tabLook.barHeight
     implicitWidth: vertical ? Kirigami.Units.gridUnit * 14 : 0
     // (A private window's bar keeps its own colour under flat tabs too.)
     color: browser.privateMode ? Qt.darker(Kirigami.Theme.backgroundColor, 1.35)
@@ -43,6 +47,8 @@ Rectangle {
     // tab there, or after it past its middle; at the end beside the tabs.
     function indexAtPoint(x, y) {
         const p = strip.mapFromItem(stripRoot, x, y)
+        // (Over the pinned tabs' grid: the first of the other tabs, where a new one can go.)
+        if (pinnedGrid && p.y < 0) return 0
         if (p.x < 0 || p.y < 0 || p.x > strip.width || p.y > strip.height) return strip.count
         const cx = p.x + strip.contentX, cy = p.y + strip.contentY
         const i = strip.indexAt(cx, cy)
@@ -150,6 +156,27 @@ Rectangle {
         rowSpacing: 0
         columnSpacing: 0
 
+        // The pinned tabs' grid, above the list's other tabs: made only while it is asked for.
+        Loader {
+            id: pinnedTiles
+            active: stripRoot.pinnedGrid
+            visible: active && !!item && item.order.length > 0
+            Layout.fillWidth: true
+            // (Room around it as between its tiles; shrunk to icons, as wide as the list.)
+            readonly property real margin: stripRoot.collapsed ? 0 : stripRoot.browser.tabLook.tileGap
+            Layout.leftMargin: margin
+            Layout.rightMargin: margin
+            Layout.topMargin: visible ? margin : 0
+            Layout.bottomMargin: visible ? margin : 0
+            Layout.preferredHeight: visible ? item.implicitHeight : 0
+            sourceComponent: PinnedGrid {
+                browser: stripRoot.browser
+                pane: stripRoot.pane
+                placement: stripRoot.placement
+                iconsOnly: stripRoot.collapsed
+            }
+        }
+
         // Scroll arrows, shown when there are more tabs than fit.
         OpusWbToolButton {
             visible: strip.overflowing
@@ -179,6 +206,8 @@ Rectangle {
             property QtObject openedMenu: null
             // This strip's pane's current tab.
             readonly property int pane: stripRoot.pane
+            // Its pinned tabs are in the grid above it (TabButton leaves them out here).
+            readonly property bool pinnedInGrid: stripRoot.pinnedGrid
             currentIndex: { stripRoot.browser.currentIndex; return stripRoot.browser.indexOfTab(stripRoot.browser.paneTab[stripRoot.pane < 0 ? stripRoot.browser.activePane : stripRoot.pane]) }
             highlightFollowsCurrentItem: false
             boundsBehavior: Flickable.StopAtBounds
@@ -200,16 +229,18 @@ Rectangle {
                     if (m.get(i).pinned) pinned++
                 }
                 // Leave room for the new-tab button at the end.
-                const avail = width - pinned * Kirigami.Units.gridUnit * 2.4 - groupTabs * Kirigami.Units.gridUnit * 8 - (footerItem ? footerItem.width : 0)
+                const avail = width - pinned * stripRoot.browser.tabLook.pinnedWidth - groupTabs * Kirigami.Units.gridUnit * 8 - (footerItem ? footerItem.width : 0)
                 const each = avail / Math.max(1, shown - pinned)
                 // "tabs.fillWidth": tabs share the whole strip, however few;
                 // otherwise they stop growing at a comfortable width.
                 if (stripRoot.browser.app.liveSettings["tabs.fillWidth"]) return Math.max(Kirigami.Units.gridUnit * 5, Math.floor(each))
                 return Math.max(Kirigami.Units.gridUnit * 5, Math.min(Kirigami.Units.gridUnit * 14, each))
             }
-            QQC2.ScrollBar.vertical: QQC2.ScrollBar { id: verticalScrollBar; active: stripRoot.vertical; visible: stripRoot.vertical && !stripRoot.collapsed && strip.contentHeight > strip.height }
+            QQC2.ScrollBar.vertical: QQC2.ScrollBar { id: verticalScrollBar; active: stripRoot.vertical; visible: stripRoot.vertical && !stripRoot.collapsed && strip.height > 0 && strip.contentHeight > strip.height }
             // Width for tabs in the vertical list: the scroll bar, when shown,
-            // gets its own lane instead of covering the close buttons.
+            // gets its own lane instead of covering the close buttons. (Not before the list
+            // has a height: any tab is taller than none, and the lane it took while the
+            // layout gave room to the pinned tabs' grid stayed, in a loop with the rows.)
             readonly property real itemWidth: width - (verticalScrollBar.visible ? verticalScrollBar.width : 0)
             // Tabs slide aside for a dragged tab. Only then: moves by the group
             // logic can come with a tab growing a group's header, and a tab
@@ -241,6 +272,9 @@ Rectangle {
             // Fewer tabs or a wider window: don't leave the strip scrolled past
             // its end (nor let a running scroll animation take it there).
             onMaxContentXChanged: if (contentX > maxContentX || scrollAnimation.targetValue > maxContentX) contentX = maxContentX
+            // ...nor before its start: tabs changing width (a tab pinned, "tabs.padding") move
+            // where the list starts, and it would stay scrolled to where it started before.
+            onOriginXChanged: if (!stripRoot.vertical && contentX < originX) contentX = originX
             // A resized strip (e.g. the window reaching its size at startup)
             // keeps the current tab in view. (A list's rows are where they were at any
             // width: one that opens under the pointer is not to scroll away from it.)

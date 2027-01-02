@@ -3,7 +3,7 @@ import QtQuick.Controls as QQC2
 import io.github.mikepadiernos.opuswb
 
 // Tab bar options: where it is placed and whether it hides with a single
-// tab ("tabs.position", "tabs.hideWhenSingle", "tabs.fillWidth", "tabs.autoCollapse"). Opened by right-clicking the
+// tab ("tabs.position", "tabs.hideWhenSingle", "tabs.fillWidth", "tabs.autoCollapse", "tabs.pinnedLayout"). Opened by right-clicking the
 // tab bar (with tab actions on top), and a "Tab Bar" submenu of each tab's
 // context menu.
 QQC2.Menu {
@@ -26,6 +26,7 @@ QQC2.Menu {
         hideSingle.checked = !!menu.browser.app.liveSettings["tabs.hideWhenSingle"]
         fullWidth.checked = !!menu.browser.app.liveSettings["tabs.fillWidth"]
         autoCollapse.checked = !!menu.browser.app.liveSettings["tabs.autoCollapse"]
+        pinnedGrid.checked = menu.browser.app.liveSettings["tabs.pinnedLayout"] === "grid"
         treeStyle.checked = !!menu.browser.app.liveSettings["tabs.tree"]
     }
 
@@ -88,6 +89,13 @@ QQC2.Menu {
         checkable: true
         enabled: menu.browser.tabPosition === "vertical" || menu.browser.tabPosition === "verticalRight"
         onTriggered: Browser.setSetting("tabs.autoCollapse", JSON.stringify(checked))
+    }
+    QQC2.MenuItem {
+        id: pinnedGrid
+        text: "Pinned Tabs in a Grid"
+        checkable: true
+        enabled: autoCollapse.enabled
+        onTriggered: Browser.setSetting("tabs.pinnedLayout", JSON.stringify(checked ? "grid" : "row"))
     }
     QQC2.MenuItem {
         id: treeStyle

@@ -32,6 +32,12 @@ Item {
     readonly property bool vertical: placement === "vertical" || placement === "verticalRight"
     // In a list shrunk to its tabs' icons ("tabs.autoCollapse").
     readonly property bool iconOnly: tabList.iconsOnly
+    // A tile of the pinned tabs' grid (PinnedGrid.qml), or a pinned tab that the grid
+    // shows instead of this list ("tabs.pinnedLayout"). A tile is only for a pinned tab.
+    readonly property bool tile: !!tabList.tiles
+    readonly property bool inGrid: pinned && !tile && !!tabList.pinnedInGrid
+    // How big tabs are ("tabs.padding", …: tablook.js).
+    readonly property var look: browser.tabLook
     // Split view: the pane the tab is in; a strip of one pane doesn't show
     // the other's tabs (they take no space).
     required property int pane
@@ -58,8 +64,9 @@ Item {
     // group's tabs indented under it.
     readonly property real groupTabWidth: groupFirst && !vertical ? Kirigami.Units.gridUnit * 8 : 0
     readonly property real headerHeight: groupFirst && vertical ? Kirigami.Units.gridUnit * 1.8 : 0
-    // A row in a vertical list; flat ones are as high as the horizontal bar.
-    readonly property real rowHeight: Kirigami.Units.gridUnit * (browser.flatTabs ? 2.2 : 2)
+    // A row in a vertical list ("tabs.padding"; by default flat ones are as high as the
+    // horizontal bar).
+    readonly property real rowHeight: look.rowHeight
     readonly property real indent: groupInfo && vertical && !iconOnly ? Kirigami.Units.gridUnit * 1.4 : 0
 
     // The camera or microphone in use, or else its sound.
@@ -75,16 +82,19 @@ Item {
     required property bool treeHidden
     readonly property real treeStep: Kirigami.Units.gridUnit * 0.9
     readonly property int shownDepth: Math.min(treeDepth, 6)
-    readonly property bool hiddenTab: hiddenInGroup || treeHidden
+    readonly property bool hiddenTab: hiddenInGroup || treeHidden || inGrid || (tile && !pinned)
     visible: inStrip && !hiddenTab
 
-    width: !inStrip || hiddenTab ? 0 : vertical ? tabList.itemWidth : collapsedTab ? groupTabWidth : pinned ? Kirigami.Units.gridUnit * 2.4 : tabList.normalWidth + groupTabWidth
-    height: !inStrip || hiddenTab ? 0 : vertical ? (collapsedTab ? headerHeight : rowHeight + headerHeight) : tabList.height
+    width: !inStrip || hiddenTab ? 0 : tile ? tabList.normalWidth : vertical ? tabList.itemWidth : collapsedTab ? groupTabWidth : pinned ? look.pinnedWidth : tabList.normalWidth + groupTabWidth
+    height: !inStrip || hiddenTab ? 0 : tile ? tabList.tileHeight : vertical ? (collapsedTab ? headerHeight : rowHeight + headerHeight) : tabList.height
+    // Tiles make room for one dragged among them.
+    Behavior on x { enabled: root.tile && !!root.tabList.placed && !dragHandler.active; NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic } }
+    Behavior on y { enabled: root.tile && !!root.tabList.placed && !dragHandler.active; NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic } }
     z: dragHandler.active ? 10 : 0
 
     // The tab's face: its slot, after the group's chip or header.
     readonly property real treeIndent: iconOnly ? 0 : shownDepth * treeStep
-    readonly property rect face: vertical ? Qt.rect(indent + treeIndent, headerHeight, width - indent - treeIndent, rowHeight) : Qt.rect(groupTabWidth, 0, width - groupTabWidth, height)
+    readonly property rect face: tile ? Qt.rect(0, 0, width, height) : vertical ? Qt.rect(indent + treeIndent, headerHeight, width - indent - treeIndent, rowHeight) : Qt.rect(groupTabWidth, 0, width - groupTabWidth, height)
 
     function toggleGroup() { browser.setGroupCollapsed(group, !groupCollapsed) }
 
@@ -188,9 +198,11 @@ Item {
         // settles into its slot.
         readonly property bool lifted: dragHandler.active
         readonly property real dragOffset: lifted ? dragHandler.pos - (root.vertical ? root.y : root.x) : 0
-        x: root.face.x + (root.vertical ? 0 : dragOffset)
+        x: root.tile ? root.face.x + (lifted ? dragHandler.startX + dragHandler.activeTranslation.x - root.x : 0)
+           : root.face.x + (root.vertical ? 0 : dragOffset)
         // (Lifted, it stays under the pointer as a group's header comes or goes.)
-        y: lifted ? dragHandler.startFaceY + (root.vertical ? dragOffset : 0) : root.face.y
+        y: root.tile ? root.face.y + (lifted ? dragHandler.startY + dragHandler.activeTranslation.y - root.y : 0)
+           : lifted ? dragHandler.startFaceY + (root.vertical ? dragOffset : 0) : root.face.y
         width: root.face.width
         height: root.face.height
         Behavior on x { enabled: !bg.lifted; NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic } }
@@ -224,10 +236,12 @@ Item {
         corners.bottomLeftRadius: merged && root.placement !== "bottom" ? 0 : -1
         corners.bottomRightRadius: merged && root.placement !== "bottom" ? 0 : -1
         color: styled && !root.selected ? "transparent"
-             : flatFilled ? (lifted || root.current || hover.hovered ? flatFill : "transparent")
+             : flatFilled ? (lifted || root.current || hover.hovered ? flatFill : root.tile ? Qt.alpha(ink, 0.08) : "transparent")
              : lifted || root.current ? (tinted ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, root.activePane ? 0.25 : 0.12) : Kirigami.Theme.backgroundColor)
              : root.selected ? Qt.alpha(Kirigami.Theme.highlightColor, hover.hovered ? 0.36 : 0.28)
-             : hover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.04) : "transparent"
+             : hover.hovered ? Qt.lighter(Kirigami.Theme.backgroundColor, 1.04)
+             // (A tile is a tile at rest too, as Arc's favourites are.)
+             : root.tile ? Qt.alpha(Kirigami.Theme.textColor, 0.07) : "transparent"
         border.width: styled || flat || WindowLook.linesHidden ? 0 : 1
         border.color: root.selected ? Qt.alpha(Kirigami.Theme.highlightColor, 0.7)
                     : lifted || root.current ? Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.15) : "transparent"
@@ -256,11 +270,12 @@ Item {
             visible: (root.current && !bg.styled && !bg.flat && !bg.tinted) || !!root.containerInfo
             // (Softer for the current tab of the pane that isn't active.)
             opacity: root.current && root.activePane ? 1 : 0.5
-            // (A list on the right marks the side facing the page.)
-            x: root.placement === "verticalRight" ? parent.width - width : 0
-            y: root.vertical ? 0 : root.placement === "bottom" ? parent.height - 2 : 0
-            width: root.vertical ? 3 : parent.width
-            height: root.vertical ? parent.height : 2
+            // (A list on the right marks the side facing the page; a tile its lower edge.)
+            readonly property bool side: root.vertical && !root.tile
+            x: side && root.placement === "verticalRight" ? parent.width - width : 0
+            y: side ? 0 : root.tile || root.placement === "bottom" ? parent.height - 2 : 0
+            width: side ? 3 : parent.width
+            height: side ? parent.height : 2
             radius: 1 * WindowLook.cornerScale
             color: root.containerInfo ? root.containerInfo.color : Kirigami.Theme.highlightColor
         }
@@ -276,8 +291,9 @@ Item {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: Kirigami.Units.smallSpacing * 2
-            anchors.rightMargin: Kirigami.Units.smallSpacing * (root.iconOnly || bg.flat ? 2 : 1)
+            // (Shrunk to icons, every row has the list's; a pinned tab otherwise its own.)
+            anchors.leftMargin: root.pinned && !root.iconOnly ? root.look.pinnedLeftPad : root.look.leftPad
+            anchors.rightMargin: root.iconOnly ? root.look.roomyRightPad : root.pinned ? root.look.pinnedRightPad : root.look.rightPad
             spacing: Kirigami.Units.smallSpacing * (bg.flat ? 2 : 1)
             // Flat tabs across the window have their icon and title in the middle.
             readonly property bool centred: bg.flat && !root.vertical && !root.pinned
@@ -428,6 +444,9 @@ Item {
         // dragging sideways, and the one the tab would get here.
         // Where its face was in it at drag start.
         property real startFaceY: 0
+        // A tile: where it was in the grid at drag start.
+        property real startX: 0
+        property real startY: 0
         property int startDepth: 0
         property int wantedDepth: 0
         property int dropDepth: 0
@@ -437,6 +456,8 @@ Item {
             root.tabList.draggedTab = active ? root : null
             if (active) {
                 startFaceY = root.face.y
+                startX = root.x
+                startY = root.y
                 startDepth = wantedDepth = dropDepth = root.treeDepth
                 root.browser.treeDragging = true
                 scenePos = centroid.scenePosition
@@ -461,7 +482,8 @@ Item {
             }
         }
         onAlongChanged: if (active) Qt.callLater(update)
-        onActiveTranslationChanged: if (active && root.browser.treeEnabled) Qt.callLater(update)
+        // (Sideways too: for a tree's depth, and for a tile, which moves across its row.)
+        onActiveTranslationChanged: if (active && (root.browser.treeEnabled || root.tile)) Qt.callLater(update)
         function update() {
             if (!active) return
             pos = startPos + along + root.tabList.scrollPos - startScroll
@@ -472,6 +494,15 @@ Item {
             const away = !drop && tearing()
             root.browser.tabTear = away ? {x: scenePos.x, y: scenePos.y, text: wholeGroup ? root.groupInfo.name + " (" + root.groupSize + ")" : root.treeCount > 0 ? root.title + " and " + root.treeCount + " more" : root.title} : null
             if (drop || away) { root.tabList.autoScroll = 0; return }
+            // A tile goes to the place under its middle, across rows too (pinned tabs stay
+            // among themselves, and have no tree or group).
+            if (root.tile) {
+                const at = root.tabList.indexAt(startX + activeTranslation.x + root.width / 2, startY + activeTranslation.y + root.height / 2)
+                if (at < 0) return
+                const to = root.browser.clampToSection(root.index, at)
+                if (to !== root.index) root.browser.moveRangeTo(root.index, root.index, to)
+                return
+            }
             const centre = pos + size / 2
             let to = root.vertical ? root.tabList.indexAt(root.width / 2, centre) : root.tabList.indexAt(centre, root.height / 2)
             if (to < 0) to = centre < 0 ? 0 : root.browser.count - 1

@@ -106,6 +106,20 @@ pub fn defaults() -> Map<String, Value> {
         "tabs.tree": false,
         // Vertical tab lists show icons only, and the whole list while the pointer is on them.
         "tabs.autoCollapse": false,
+        // The room around a tab's icon and title: "default" | "arc" (as Arc's sidebar) |
+        // "custom", with tabs.paddingX across and tabs.paddingY above and below, in pixels
+        // (qml/tablook.js).
+        "tabs.padding": "default",
+        "tabs.paddingX": 12,
+        "tabs.paddingY": 9,
+        // Pinned tabs: in a "row" with the others, or a "grid" of tiles above a vertical
+        // list, as Arc's favourites; its columns (0: as many as fit); and their room:
+        // "tabs" (like the tabs') | "arc" | "custom", with tabs.pinnedPaddingX and Y.
+        "tabs.pinnedLayout": "row",
+        "tabs.pinnedColumns": 0,
+        "tabs.pinnedPadding": "tabs",
+        "tabs.pinnedPaddingX": 20,
+        "tabs.pinnedPaddingY": 15,
         // Speed dial: tiles the user added ([{url, title}], shown first) and
         // most-visited sites the user removed ([url]).
         "speeddial.showTiles": true,
