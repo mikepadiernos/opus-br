@@ -68,6 +68,7 @@ fn main() {
         "qml/devperf.js",
         "qml/sourcemap.js",
         "qml/rowink.js",
+        "qml/tablook.js",
     ] {
         icons.push(js.to_owned());
     }

@@ -1,7 +1,8 @@
 // Every unsafe operation in an `unsafe` block of its own, with a `// SAFETY:` comment
 // saying why it holds (the audit of 2026-12-17).
 #![warn(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
-#![recursion_limit = "512"]
+// (The settings' defaults are one `json!`, which grows with each setting.)
+#![recursion_limit = "1024"]
 //! opus-wb browser backend.
 //!
 //! Everything that does not need a GUI lives here so it can be unit tested

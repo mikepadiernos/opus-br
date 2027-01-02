@@ -8,6 +8,7 @@ import QtWebChannel
 import org.kde.kirigami as Kirigami
 import io.github.mikepadiernos.opuswb
 import "tabtree.js" as TabTree
+import "tablook.js" as TabLook
 import "mediafile.js" as MediaFile
 import "plaintext.js" as PlainText
 
@@ -300,6 +301,9 @@ QQC2.ApplicationWindow {
     // are with Starkly (TabButton.qml).
     readonly property bool styledTabs: app.liveSettings["tabs.style"] === "application"
     readonly property bool flatTabs: app.liveSettings["tabs.style"] === "starkly"
+    // How big tabs are, and where pinned tabs go ("tabs.padding", "tabs.pinnedLayout", …):
+    // tablook.js. The grid is for vertical lists; horizontal bars keep pinned tabs in their row.
+    readonly property var tabLook: TabLook.metrics(app.liveSettings, {gridUnit: Kirigami.Units.gridUnit, smallSpacing: Kirigami.Units.smallSpacing, icon: Kirigami.Units.iconSizes.small}, flatTabs)
 
     // ---- tree-style tabs ("tabs.tree") ---------------------------------------
     // In vertical lists, a link opens as a child of its tab. The "treeParent"
@@ -1402,7 +1406,7 @@ QQC2.ApplicationWindow {
         property real savedWidth: Kirigami.Units.gridUnit * 14
         readonly property bool collapses: !!bw.app.liveSettings["tabs.autoCollapse"]
         // (An icon with the margins it has in the open list: opening it moves none.)
-        readonly property real iconsWidth: Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing * 4
+        readonly property real iconsWidth: bw.tabLook.iconsWidth
         property real shownWidth: !shown ? 0 : collapses ? iconsWidth : savedWidth
         Behavior on shownWidth { NumberAnimation { id: sideTabsAnimation; duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic } }
         visible: inUse && shownWidth > 0

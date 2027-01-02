@@ -75,6 +75,12 @@ itself; with `tabs.style` set to `application`, a horizontal tab's shape comes f
 (`StyledTab.qml`, qqc2-desktop-style's `StyleItem`), and `opus-wb` keeps its own when that isn't installed.
 Its `starkly` value makes tabs in every place flat, with the amounts of accent that Plasma Terminal and
 `opus-fm` use (`rowink.js`, `flatTab`); it needs no Starkly to be installed.
+How big tabs are comes from `tablook.js` (tested with node), as `BrowserWindow.tabLook`: the
+room around a tab's icon and title (`tabs.padding`), which sets a row's and the bar's height, and
+the pinned tabs' (`tabs.pinnedPadding`). With `tabs.pinnedLayout` set to `grid`, a vertical
+`TabStrip` loads `PinnedGrid.qml` above its list: the pinned tabs as `TabButton` tiles, which take
+the grid for their `tabList` (it has what they ask of the `ListView`) and are dragged across rows;
+the list leaves them out (`pinnedInGrid`). Its columns fit the width, or are `tabs.pinnedColumns`.
 When Qt can't load the style the desktop names (`kdeglobals`' `widgetStyle`), as it isn't installed, it quietly draws with Breeze; Settings → Tabs says so under the setting
 (`cpp/desktopstyle.cpp`, the QML singleton `DesktopStyle`).
 
