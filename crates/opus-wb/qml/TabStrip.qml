@@ -241,6 +241,9 @@ Rectangle {
             // Fewer tabs or a wider window: don't leave the strip scrolled past
             // its end (nor let a running scroll animation take it there).
             onMaxContentXChanged: if (contentX > maxContentX || scrollAnimation.targetValue > maxContentX) contentX = maxContentX
+            // ...nor before its start: tabs changing width (a tab pinned, "tabs.padding") move
+            // where the list starts, and it would stay scrolled to where it started before.
+            onOriginXChanged: if (!stripRoot.vertical && contentX < originX) contentX = originX
             // A resized strip (e.g. the window reaching its size at startup)
             // keeps the current tab in view. (A list's rows are where they were at any
             // width: one that opens under the pointer is not to scroll away from it.)
